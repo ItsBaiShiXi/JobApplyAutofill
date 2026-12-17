@@ -1,0 +1,27 @@
+# Apply Autofill
+
+Chrome MV3 扩展（WXT + React + TypeScript），在 ATS 申请页自动填表。完整设计见 PLAN.md。
+
+## 硬规则
+- 永远不写自动点击 Submit / Next 的代码
+- 敏感题（工作授权、sponsorship、公民身份、EEO、背景调查）规则优先（lib/mapping/rules.ts）；规则认不出、交给 LLM 的敏感题只附固定事实，必须进 Review 并标“敏感”，任何自动化级别都不能直接写入页面
+- 薪资期望不交给 LLM
+- 规则只求准不求全：拿不准就放弃，交给下一层；pickOption / pickBoolean 有歧义时返回 undefined，不猜
+- API key 只存在扩展自己的 IndexedDB，只在 background 和 options 页访问，不进 content script
+- content script 不用 IndexedDB（那是页面的），只用 WXT storage 或给 background 发消息
+- adapter 只管定位，写值一律走 lib/engine/
+- entrypoints/ 下只放入口文件，其余代码放 lib/ 或 utils/
+- content script 里的定时器和事件监听用 ctx.* 版本
+
+## 命令
+- npm run dev    # wxt：自动打开已加载扩展的 Chrome，热更新
+- npm run build  # 产物在 .output/chrome-mv3
+- npm test       # vitest
+- npm run e2e    # playwright，加载 .output/chrome-mv3
+
+## 约定
+- TypeScript strict，不用 any
+- 每个 adapter 必须有 fixtures/<ats>/ 下的测试
+- 日志统一用 [autofill] 前缀
+- 个人数据（profile 备份、简历、投递记录导出）放 private/，不进仓库
+- 按 PLAN.md 分阶段推进，每完成一步停下来等我确认；commit 前先问我

@@ -1,0 +1,766 @@
+# Job Apply Autofill — Chrome 扩展实施计划
+
+Dec 7, 2026 · @sz
+
+> 修订 Dec 16, 2026：按评审意见调整了敏感题处理、字段匹配策略、投递记录结构、API key 存储位置和仓库布局。
+
+## 目标与范围
+
+做一个自用的 Chrome MV3 扩展：打开申请页后一键填完所有字段，并上传简历；最后由我检查、手动点 Submit。岗位搜索交给 Claude Duet，扩展只负责“填”和“记”。
+
+**做：**
+
+- 自动识别 ATS（Greenhouse、Lever、Ashby 优先，Workday 最后）
+- 填写个人信息、教育、工作经历、链接、工作授权、EEO 等固定字段
+- 从扩展内部上传简历 PDF 和 cover letter，不依赖本地文件选择框
+- 对自由文本题调用 Claude API 生成草稿；初期全部由我审阅，随着确认过的答案积累，按题型逐步放开自动写入
+- 消费 Duet 产出的岗位队列，逐个打开、填写，并回写投递状态
+
+**不做：**
+
+- 不自动点击 Submit，不绕过 CAPTCHA，也不批量无人值守投递
+- 不自动注册 ATS 账号、不存账号密码（Workday 账号由我手动登录）
+- 不让 LLM 驱动点击和导航（通用 agent 式的“看页面再决定点哪里”）；定位字段走确定性的 adapter，LLM 只负责答题
+
+**成功标准：**
+
+- Greenhouse / Lever / Ashby 页面上，从打开到可提交的人工时间不超过 60 秒
+- 固定字段填充正确率 ≥ 95%，简历上传成功率 100%
+- 每次投递都自动记一行（公司、岗位、URL、时间、状态）
+
+## 整体架构
+
+整个系统分三层：Duet 产出岗位队列，扩展负责打开和填写，我负责最后一步。扩展内部只有 background 能联网调用 Claude API、读写队列和记录；content script 只碰页面和 `chrome.storage.local`。
+
+*Diagram: 搜索交给 Duet，扩展只负责填表和记录，提交由我完成 (整体架构 · Duet、扩展三层、Claude API、人工提交)*
+
+消息只在两个方向流动：background 打开标签页；content script 把待答题和投递记录发回 background。
+
+## 技术选型与项目结构
+
+技术栈选 TypeScript + WXT（基于 Vite 的扩展框架），UI 用 React（`@wxt-dev/module-react`）。存储分两处：profile 和简历用 WXT 自带的 storage（底层是 `chrome.storage.local`），队列和投递记录用扩展自己的 IndexedDB（`idb` 库）。content script 保持原生 DOM 操作，不引入 React；浮层用 WXT 的 `createShadowRootUi` 挂在 Shadow DOM 里。
+
+| 层 | 选择 | 理由 |
+| --- | --- | --- |
+| 扩展规范 | Manifest V3 | Chrome 现行标准；background 跑在 service worker 里 |
+| 框架 | WXT | 基于 Vite；`wxt` dev 会自动打开一个已加载扩展的浏览器并热更新；按文件约定生成 manifest；自带 storage 封装和 content script 的 Shadow DOM UI 工具；维护活跃 |
+| 语言 | TypeScript strict | adapter 多、字段多，类型能防低级错误 |
+| UI | React + Tailwind（`@wxt-dev/module-react`） | 只用在 popup、options、side panel |
+| 存储 | WXT storage（`local:` 前缀）+ IndexedDB（`idb`） | profile 和简历（base64）放 storage.local，content script 能直接读；队列、投递记录和 API key 放扩展自己的 IndexedDB，content script 读不到 |
+| LLM | Claude API（`fetch` 直连，从 background 发出） | 避免 content script 的 CORS 问题，key 也不暴露给页面 |
+| 测试 | Vitest（配 WXT 的测试插件）+ Playwright（加载 `.output/chrome-mv3`） | 单元测字段匹配，E2E 测真实表单 fixture |
+
+目录结构：
+
+```
+JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这里
+├── PLAN.md                       # 本文档
+├── CLAUDE.md
+├── wxt.config.ts                 # manifest 字段、模块、权限
+├── entrypoints/                  # 这里的每个文件/文件夹都会被当成入口，普通模块不要放这里
+│   ├── background.ts             # defineBackground：消息路由、LLM 调用、队列调度
+│   ├── ats.content/
+│   │   ├── index.ts              # defineContentScript：检测 ATS → 挂浮层 → 等用户点 Fill
+│   │   └── overlay.css           # 只作用于 Shadow DOM 内的浮层
+│   ├── options/                  # index.html + main.tsx：编辑 profile、上传简历、API key
+│   ├── sidepanel/                # index.html + main.tsx：队列面板 + 投递记录
+│   └── popup/                    # index.html + main.tsx
+├── lib/
+│   ├── background/
+│   │   ├── llm.ts                # Claude API 封装 + 缓存
+│   │   └── queue.ts              # 岗位队列：导入、开 tab、状态更新
+│   ├── engine/                   # 通用填表原语（与 ATS 无关）
+│   │   ├── setValue.ts
+│   │   ├── uploadFile.ts
+│   │   ├── select.ts             # 原生 select + react-select + combobox
+│   │   ├── choice.ts             # radio / checkbox
+│   │   └── waitFor.ts            # MutationObserver 等待元素出现
+│   ├── adapters/
+│   │   ├── types.ts              # AtsAdapter 接口
+│   │   ├── greenhouse.ts
+│   │   ├── lever.ts
+│   │   ├── ashby.ts
+│   │   ├── workday.ts
+│   │   └── generic.ts            # 兜底：label 启发式匹配
+│   ├── mapping/
+│   │   ├── fieldMatcher.ts       # label → profile key
+│   │   ├── rules.ts              # 正则 / 关键词表
+│   │   └── sensitive.ts          # 敏感题识别（范围比 rules 宽）
+│   └── overlay/                  # 浮层 UI（原生 DOM）：Fill / Review / Mark submitted
+├── utils/                        # WXT 会自动导入这里的导出
+│   ├── storage.ts                # storage.defineItem：profile、文档
+│   ├── profile.ts                # Profile 类型 + zod schema
+│   ├── db.ts                     # 扩展自己的 IndexedDB（idb）：队列、投递记录、API key
+│   └── messages.ts               # content ↔ background 消息类型
+├── fixtures/                     # 保存下来的各 ATS 表单 HTML
+└── tests/
+```
+
+配置关键项。manifest 字段写在 `wxt.config.ts`，content script 的匹配规则写在它自己的入口文件里，WXT 构建时合并成最终的 manifest；options、sidepanel、popup 按目录名自动注册。
+
+```ts
+// wxt.config.ts
+import { defineConfig } from "wxt";
+
+export default defineConfig({
+  modules: ["@wxt-dev/module-react"],
+  manifest: {
+    name: "Apply Autofill",
+    permissions: ["storage", "unlimitedStorage", "tabs", "sidePanel", "scripting"],
+    host_permissions: [
+      "https://boards.greenhouse.io/*", "https://job-boards.greenhouse.io/*",
+      "https://jobs.lever.co/*", "https://jobs.ashbyhq.com/*",
+      "https://*.myworkdayjobs.com/*",
+      "https://api.anthropic.com/*",
+    ],
+    // 公司官网内嵌的 Greenhouse / Ashby iframe 按 iframe 自己的 URL 匹配，上面的域名已经覆盖，不需要额外的 host 权限
+    // 只投美国岗位，不加欧洲域名（job-boards.eu.greenhouse.io、jobs.eu.lever.co）
+  },
+});
+```
+
+```ts
+// entrypoints/ats.content/index.ts
+import "./overlay.css";
+
+export default defineContentScript({
+  matches: [
+    "https://boards.greenhouse.io/*", "https://job-boards.greenhouse.io/*",
+    "https://jobs.lever.co/*", "https://jobs.ashbyhq.com/*",
+    "https://*.myworkdayjobs.com/*",
+  ],
+  allFrames: true,
+  runAt: "document_idle",
+  cssInjectionMode: "ui",           // CSS 只注入到 Shadow DOM，不污染申请页
+
+  async main(ctx) {
+    const adapter = detectAdapter(new URL(location.href), document);
+    if (!adapter) return;           // allFrames 下每个 iframe 都会跑一次，不匹配直接退出
+
+    const ui = await createShadowRootUi(ctx, {
+      name: "apply-autofill",
+      position: "inline",
+      anchor: "body",
+      onMount(container) {
+        mountOverlay(container, adapter);   // lib/overlay，原生 DOM
+      },
+    });
+    ui.mount();
+  },
+});
+```
+
+嵌在公司官网里的 Greenhouse iframe（`boards.greenhouse.io/embed/job_app?...`）同样会命中 matches。因为设了 `allFrames: true`，content script 会直接跑在 iframe 里面，不需要跨域访问父页面。定时器和事件监听用 `ctx.setTimeout`、`ctx.addEventListener`：扩展重新加载后，旧的 content script 会自动失效，不会和新的重复填表。
+
+## 数据模型
+
+一共四类数据：Profile（我是谁）、Documents（简历文件）、Queue（要投的岗位）、Applications（投递记录），另外还有单独存放的 API key。Profile 用 zod 定义 schema，options 页编辑，可以导出导入 JSON 备份。
+
+**Profile**（`chrome.storage.local`，key = `profile`）：
+
+```ts
+export const ProfileSchema = z.object({
+  personal: z.object({
+    firstName: z.string(), lastName: z.string(), preferredName: z.string().optional(),
+    email: z.string().email(), phone: z.string(),
+    location: z.object({ city: z.string(), state: z.string(), country: z.string(), zip: z.string().optional() }),
+  }),
+  links: z.object({
+    linkedin: z.string().url().optional(), github: z.string().url().optional(),
+    portfolio: z.string().url().optional(), other: z.array(z.string().url()).default([]),
+  }),
+  education: z.array(z.object({
+    school: z.string(), degree: z.string(), major: z.string(),
+    start: z.string(), end: z.string(), gpa: z.string().optional(),
+  })),
+  experience: z.array(z.object({
+    company: z.string(), title: z.string(), location: z.string().optional(),
+    start: z.string(), end: z.string().optional(), current: z.boolean().default(false),
+    bullets: z.array(z.string()),
+  })),
+  workAuth: z.object({
+    usCitizen: z.boolean(),           // true；也用来回答 ITAR / export control / "U.S. person" 类题目
+    authorizedUS: z.boolean(), needsSponsorshipNow: z.boolean(), needsSponsorshipFuture: z.boolean(),
+    clearance: z.string().optional(),  // 如果以后申请需要 security clearance 的岗位
+    note: z.string().optional(),
+  }),
+  preferences: z.object({
+    relocate: z.boolean(), remote: z.enum(["remote", "hybrid", "onsite", "any"]),
+    startDate: z.string(), salaryExpectation: z.string().optional(),
+  }),
+  eeo: z.object({ gender: z.string(), hispanicLatino: z.string(), race: z.string(), veteran: z.string(), disability: z.string() })
+    .partial(),          // 每项默认都可以填 "Decline to self-identify"
+  answers: z.record(z.string(), z.string()),  // 复用的固定答案："how_did_you_hear" → "LinkedIn"
+  skills: z.array(z.string()),
+  summary: z.string(),   // 给 LLM 用的个人简介，200–400 词
+});
+```
+
+实现时按 zod v4 的写法（`z.email()`、`z.url()`），上面是示意。
+
+**Documents**（`chrome.storage.local`，key = local:`doc:<id>`；manifest 加 `unlimitedStorage` 权限）。这里不能放 IndexedDB：content script 跑在页面的 origin 下，它打开的 IndexedDB 是招聘网站的，不是扩展的。
+
+```ts
+type StoredDoc = {
+  id: string;                 // "resume-default", "resume-ml", "cover-template"
+  kind: "resume" | "cover_letter" | "transcript";
+  fileName: string;           // 上传时用的文件名，例如 "Shengzhe_Zhang_Resume.pdf"
+  mime: string;               // "application/pdf"
+  base64: string;             // 文件内容；content script 用 atob 还原成 Blob
+  text: string;               // 用 pdf.js 抽出的纯文本，给 LLM 当上下文
+  tags: string[];             // ["swe", "ml"]，按岗位类型挑简历
+  updatedAt: number;
+};
+```
+
+**API key**（扩展自己的 IndexedDB，store `secrets`）：只有 background 和 options 页能访问。页面本身读不到 content script 的数据，但 content script 和页面共用一个渲染进程，渲染进程一旦被攻破，content script 能读的东西都可能泄露；`chrome.storage.local` 对 content script 开放，所以 key 不放那里。
+
+**Queue item**（IndexedDB store `queue`）：
+
+```ts
+type QueueItem = {
+  id: string;                 // 归一化 URL（去掉 utm_* 等跟踪参数）的 hash，用来去重；和 ApplicationRecord.id 用同一个函数
+  url: string;
+  company: string; title: string; location?: string;
+  ats?: "greenhouse" | "lever" | "ashby" | "workday" | "other";  // 导入时按 URL 推断
+  resumeId?: string;          // 指定用哪份简历
+  priority: number;
+  source: "duet" | "manual";
+  status: "queued" | "opened" | "filled" | "submitted" | "skipped" | "error";
+  notes?: string;
+  addedAt: number;
+};
+```
+
+**Application record**（IndexedDB store `applications`）：
+
+```ts
+type QuestionType = "why_company" | "why_role" | "experience_with_x" | "availability" | "sensitive" | "other";
+
+type ApplicationRecord = {
+  id: string;                 // 归一化 URL 的 hash；同一页面重复点 Fill 时 upsert 这一条，不新增
+  queueId?: string;
+  url: string; company: string; title: string; ats: string;
+  companyKey: string;         // 归一化公司名（小写、去掉 Inc / LLC / 标点），用于同公司计数
+  resumeId: string;
+  createdAt: number;          // 第一次 Fill 的时间
+  updatedAt: number;          // 最近一次 Fill 或状态变更的时间
+  filledFields: number; unfilledLabels: string[];   // 没填上的字段，用来改进 adapter
+  llmAnswers: {
+    question: string; answer: string;
+    type: QuestionType;       // 按题型统计修改率，决定 L2 放开哪些题型
+    confidence: number;       // 模型给的 0–1
+    edited: boolean;          // 我在 Review 里改过没有
+  }[];
+  submittedAt?: number;
+  status: "filled" | "submitted";
+};
+// IndexedDB 索引：[companyKey, createdAt]（查 30 天内同公司投递数）、status
+```
+
+`unfilledLabels` 是改进 adapter 最主要的数据来源：每周把出现最多的未匹配 label 加进规则表。
+
+## 核心填表引擎
+
+引擎是一组和 ATS 无关的原语，adapter 只负责“找到哪个元素、填什么值”，真正怎么写进去由引擎处理。所有原语都要能 await，失败时抛出带 label 的错误，方便汇总到 `unfilledLabels`。
+
+**1. 受控输入（React / Vue）。** 直接赋值 `el.value = x` 不会触发框架的 onChange。要调用原型上的原生 setter，再派发事件：
+
+```ts
+export function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, "value")!.set!;
+  el.focus();
+  setter.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  el.dispatchEvent(new FocusEvent("blur", { bubbles: true }));   // 部分表单在 blur 时才校验
+}
+```
+
+**2. 文件上传。** 从 `chrome.storage.local` 读出 base64，还原成 File，再通过 DataTransfer 塞给 `<input type=file>`：
+
+```ts
+export async function uploadDoc(input: HTMLInputElement, docId: string) {
+  const doc = (await storage.getItem<StoredDoc>(`local:doc:${docId}`))!;   // WXT storage，底层就是 chrome.storage.local
+  const bytes = Uint8Array.from(atob(doc.base64), c => c.charCodeAt(0));
+  const file = new File([bytes], doc.fileName, { type: doc.mime, lastModified: Date.now() });
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+// 只有拖拽区、没有可见 input 的情况：对 dropzone 派发 drop
+export function dropFile(zone: Element, file: File) {
+  const dt = new DataTransfer(); dt.items.add(file);
+  for (const type of ["dragenter", "dragover", "drop"])
+    zone.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+}
+```
+
+上传后用 `waitFor` 确认页面上出现了文件名，或者“Uploading…”消失，才算成功。Greenhouse 和 Lever 上传简历后会触发自动解析、覆盖部分字段，所以**简历必须第一个上传，等解析完再填其他字段**。
+
+**3. 下拉框。** 有三种，按顺序判断：
+
+- 原生 `<select>`：按 option 文本模糊匹配，用 `HTMLSelectElement.prototype` 的 value setter 写入，再派发 `change`
+- react-select（Greenhouse 新版 job-boards 常见，class 包含 `select__control`）：对 control 派发 `mousedown` 打开菜单，用 `setNativeValue` 往内部 input 输入关键词，等 `[role=option]` 出现后点匹配项
+- ARIA combobox（Ashby、Workday）：点击 `[role=combobox]`，等 `[role=listbox] [role=option]` 出现，点匹配项；Workday 的部分下拉需要先输入再按 Enter
+
+```ts
+export function realClick(el: Element) {
+  const opts = { bubbles: true, cancelable: true, view: window };
+  el.dispatchEvent(new PointerEvent("pointerdown", opts));
+  el.dispatchEvent(new MouseEvent("mousedown", opts));
+  el.dispatchEvent(new PointerEvent("pointerup", opts));
+  el.dispatchEvent(new MouseEvent("mouseup", opts));
+  el.dispatchEvent(new MouseEvent("click", opts));
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const PLACEHOLDER = /^(select|choose|please select)\b/;
+
+/**
+ * 只在有把握时返回选项；拿不准就返回 undefined，交给 LLM / Review，绝不猜。
+ * strict：只接受精确匹配（敏感题从答案库复用时用）。
+ */
+export function pickOption(options: Element[], wanted: string[], mode: "loose" | "strict" = "loose"): Element | undefined {
+  const items = options
+    .map(el => ({ el, text: norm(el.textContent ?? "") }))
+    .filter(o => o.text !== "" && !PLACEHOLDER.test(o.text));      // 跳过空选项和 "Select..." 占位项
+  for (const w of wanted.map(norm).filter(Boolean)) {               // wanted 按优先级给多个候选
+    const exact = items.filter(o => o.text === w);
+    if (exact.length === 1) return exact[0].el;
+    if (mode === "strict") continue;
+    // 单词级匹配：w 的每个词都要作为完整单词出现在选项里，"no" 不会命中 "not" / "none" / "unknown"
+    const words = w.split(" ");
+    const hits = items.filter(o => {
+      const t = new Set(o.text.split(" "));
+      return words.every(x => t.has(x));
+    });
+    if (hits.length === 1) return hits[0].el;                       // 命中多个说明有歧义，不选
+  }
+  return undefined;
+}
+```
+
+**4. Radio / checkbox。** 通过 label 文本找到对应的 input，直接调用 `input.click()`；不要只改 `checked`，否则框架状态不会更新。
+
+**5. 等待与定位。**
+
+- `waitFor(selector | predicate, timeout = 8000)`：用 MutationObserver 实现，SPA 表单（Ashby、Workday）必须靠它
+- `labelFor(el)`：按顺序取 `aria-label` → `aria-labelledby` → `<label for>` → 包裹它的 `<label>` → 最近的上一个文本节点；字段匹配全靠这个函数，值得单独写测试
+- `deepQueryAll(root, selector)`：递归进入 open shadow root，用来应付少数用 web component 的表单
+
+**6. 兜底：可信事件。** 脚本派发的事件 `isTrusted = false`。如果某个站点因此拒绝响应（主流 ATS 一般不检查，遇到再处理），可以在 background 里用 `chrome.debugger` 发送 CDP 的 `Input.insertText` / `Input.dispatchMouseEvent`。代价是浏览器顶部会出现调试横幅，所以只在单个字段卡住时临时用。
+
+## ATS adapter 设计
+
+每个 ATS 写一个 adapter，实现同一个接口。填表分三层：adapter 先填已知选择器的字段；剩下的交给通用的 label 匹配；最后还剩的自由文本题交给 LLM。下面的选择器是起点，**一律以 `fixtures/` 里保存的真实页面为准**，ATS 改版时改 adapter 就行，不用动引擎。
+
+```ts
+export type AtsId = "greenhouse" | "lever" | "ashby" | "workday" | "generic";
+
+export interface FieldDescriptor {
+  el: Element;
+  label: string;                      // labelFor(el) 的结果
+  kind: "text" | "textarea" | "select" | "combobox" | "radio" | "checkbox" | "file" | "date";
+  required: boolean;
+  options?: string[];                 // select / radio 的可选项文本
+  profileKey?: string;                // 匹配到的 profile 路径，如 "personal.email"
+}
+
+export interface AtsAdapter {
+  id: AtsId;
+  detect(url: URL, doc: Document): boolean;
+  isApplicationForm(doc: Document): boolean;    // 是 JD 页还是申请表
+  getJobMeta(doc: Document): { company: string; title: string; location?: string; jdText?: string };
+  knownFields(doc: Document): Partial<Record<string, Element>>;   // profileKey → 元素
+  resumeInput(doc: Document): HTMLInputElement | null;
+  collectFields(doc: Document): FieldDescriptor[];   // 全部可见字段，给通用匹配和 LLM 用
+  onStepChange?(cb: () => void): () => void;    // 多步表单（Workday）
+}
+```
+
+填表主流程（`entrypoints/ats.content/index.ts`）：
+
+1. `detect` 选出 adapter；如果当前是 JD 页，浮层显示 "Open application"
+2. 先上传简历，再等 ATS 解析完成（等待 loading 消失，或者固定等 3 秒）
+3. 填 `knownFields`，已经有值的字段默认跳过（ATS 从简历里解析出来的值可能比我的更准，覆盖前在 Review 里提示）
+4. 对剩下的 `collectFields` 跑 `fieldMatcher` → 填上能确定的
+5. 剩下的必填自由文本题和没匹配上的选择题，交给 LLM 生成候选，进入 Review 面板
+6. 生成 FillReport：已填数、未填 label 列表、LLM 答案；写入 applications
+
+| ATS | URL 特征 | 结构 | 主要难点 | 顺序 |
+| --- | --- | --- | --- | --- |
+| Greenhouse | `boards.greenhouse.io/*`、`job-boards.greenhouse.io/*`、官网内嵌 `/embed/job_app` | 单页；新版 job-boards 是 React | react-select 下拉；location 自动补全；内嵌 iframe | 1 |
+| Lever | `jobs.lever.co/{company}/{id}/apply` | 单页、服务端渲染、name 属性稳定 | 全名只有一个字段；提交时有 hCaptcha（由我手动完成） | 2 |
+| Ashby | `jobs.ashbyhq.com/{company}/{id}/application` | React SPA | 字段 id 大多是 UUID，只能靠 label；Yes/No 是按钮组 | 3 |
+| Workday | `*.myworkdayjobs.com/*` | 多步向导，需要登录 | 每步重新渲染；工作经历要点 Add 动态加块；日期是分段输入 | 4 |
+
+**Greenhouse**
+
+- 旧版表单：`#application_form` 里的 `#first_name`、`#last_name`、`#email`、`#phone`；自定义题的 name 形如 `job_application[answers_attributes][N][text_value]`
+- 新版 job-boards：字段 id 是 `first_name`、`last_name`、`email`、`phone`、`resume`，自定义题 id 形如 `question_XXXXXXX`；EEO 区通常有 `gender`、`hispanic_ethnicity`、`veteran_status`、`disability_status` 四个 react-select
+- 公司官网内嵌：iframe src 含 `boards.greenhouse.io/embed/job_app`；content script 因为 `all_frames` 会直接运行在 iframe 里，`getJobMeta` 从 iframe 内的标题读，读不到就用 queue item 的信息
+
+**Lever**
+
+- 稳定的 name 属性：`name`（全名）、`email`、`phone`、`org`（当前公司）、`location`、`urls[LinkedIn]`、`urls[GitHub]`、`urls[Portfolio]`、`urls[Other]`、`comments`（Additional information）
+- 简历：`input[name="resume"]`；上传后 Lever 会解析并回填姓名、邮箱等字段
+- 自定义题：`cards[<uuid>][fieldN]`，按 label 匹配；EEO：`eeo[gender]`、`eeo[race]`、`eeo[veteran]`
+
+**Ashby**
+
+- 系统字段 id 带 `_systemfield_` 前缀（如 `_systemfield_name`、`_systemfield_email`、`_systemfield_resume`），其余字段 id 是 UUID，只能用 label 匹配
+- 页面顶部可能有一个单独的“Autofill from resume”上传框，不要和真正的 Resume 字段混淆；只往 label 为 Resume 的那个 input 上传
+- Yes/No 题是两个 button，用 `realClick` 点文本匹配的那个
+
+**Workday**（放到最后做）
+
+- 元素用 `data-automation-id` 定位，比 class 稳定得多（如 `legalNameSection_firstName`、`email`、`phone-number`、`file-upload-input-ref`、`bottom-navigation-next-button`）
+- 每个公司都要单独注册账号；登录由我手动完成，扩展不碰密码
+- 用 `onStepChange` 监听向导切换（观察进度条或 URL 变化），每进入一步自动重新填，**Next 按钮由我点**
+- 工作经历和教育要先点 "Add" 才会出现输入块：按 profile 条数循环点击，每次 `waitFor` 新块出现再填
+
+**Generic 兜底**：其他 ATS（iCIMS、SmartRecruiters、Jobvite 等）只跑 `collectFields` + `fieldMatcher`，能填多少算多少，未填字段在浮层里高亮出来。
+
+## 字段映射与 LLM 答题
+
+能用规则确定的字段一律走规则，LLM 只负责自由文本题和规则匹配不上的题。
+
+**规则只求准、不求全。** 拿不准就放弃，交给下一层（答案库 → LLM → Review）。不填的字段会出现在“未填”列表里，一眼能看到；填错的字段可能直到提交都没人发现。具体做法：
+
+- 正则加词边界和锚点，宁可漏掉也不要误命中
+- 规则可以限定字段类型（`kinds`），`fieldMatcher` 再统一做**类型兼容检查**：布尔字段只能写进 Yes/No 一类的选择题，字符串字段只能写进 text / textarea / select / combobox。比如 "Do you have a bachelor's degree?" 是 Yes/No 题，不会被填成学位名称
+- 选项匹配（`pickOption` / `pickBoolean`）有歧义就放弃，不猜
+- 单元测试除了正例，还要有一组“不该命中”的反例，例如 "Describe your open source contributions"、"How do you embrace feedback?"、"Do you have a bachelor's degree?"、"Would you like to receive emails about future roles?"、"Will you require relocation assistance?"
+- 闭环：Review 里确认过的答案进答案库，下次同一题直接复用；每周把出现最多的 `unfilledLabels` 补进规则
+
+**规则匹配（`mapping/rules.ts`）**：label 先归一化（转小写、去标点、去掉 "\*"、"(optional)"），再按顺序逐条匹配，命中第一条就停。顺序有讲究：how did you hear 要放在 linkedin 前面，因为它的 label 里常带 "e.g. LinkedIn"。
+
+```ts
+type FieldKind = FieldDescriptor["kind"];
+const TEXT: FieldKind[] = ["text", "textarea"];
+const CHOICE: FieldKind[] = ["select", "combobox", "radio", "checkbox"];
+
+export const RULES: { re: RegExp; key: string; kinds?: FieldKind[] }[] = [
+  { re: /\bhow did you (hear|find|learn)\b|^(referral )?source$/, key: "answers.how_did_you_hear" },  // 放在 linkedin 前面
+  { re: /^(legal )?first name\b|\bgiven name\b/, key: "personal.firstName", kinds: TEXT },
+  { re: /^(legal )?last name\b|\bfamily name\b|\bsurname\b/, key: "personal.lastName", kinds: TEXT },
+  { re: /^(full )?(legal )?name$/, key: "personal.fullName", kinds: TEXT },        // 派生字段：first + last
+  { re: /\bpreferred (first )?name\b/, key: "personal.preferredName", kinds: TEXT },
+  { re: /\be ?mail( address)?$/, key: "personal.email", kinds: TEXT },
+  { re: /\b(phone|mobile)( number)?$/, key: "personal.phone", kinds: TEXT },
+  { re: /\blinkedin\b/, key: "links.linkedin", kinds: TEXT },
+  { re: /\bgithub\b/, key: "links.github", kinds: TEXT },
+  { re: /\b(portfolio|personal (web)?site|website)\b/, key: "links.portfolio", kinds: TEXT },
+  { re: /\bcurrent (company|employer)\b|^org$/, key: "experience.0.company", kinds: TEXT },
+  { re: /^(name of )?(school|university|college)( name)?$/, key: "education.0.school" },
+  { re: /^(highest )?degree( type| level)?$/, key: "education.0.degree" },
+  { re: /^(major|field of study|area of study|discipline)$/, key: "education.0.major" },
+  { re: /\bgraduat(ion|e) (date|year)\b/, key: "education.0.end" },
+  { re: /^(current )?(city|location)\b/, key: "personal.location.city" },   // 加 ^，避免命中 "relocation"
+  { re: /\bu ?s citizen\b|\bcitizenship status\b/, key: "workAuth.usCitizen", kinds: CHOICE },
+  { re: /\bitar\b|\bexport controls?\b|\bu ?s persons?\b/, key: "workAuth.usCitizen", kinds: CHOICE },
+  { re: /\blegally authori[sz]ed\b|\bauthori[sz]ed to work\b|\beligible to work\b/, key: "workAuth.authorizedUS", kinds: CHOICE },
+  { re: /\bfuture\b.*\bsponsor|\bsponsor.*\bfuture\b/, key: "workAuth.needsSponsorshipFuture", kinds: CHOICE },  // "now or in the future" 也归这里
+  { re: /\b(now|currently)\b.*\bsponsor/, key: "workAuth.needsSponsorshipNow", kinds: CHOICE },
+  { re: /\bsponsor/, key: "workAuth.needsSponsorshipFuture", kinds: CHOICE },
+  { re: /\bwilling to relocate\b|\bopen to relocat|\bable to relocate\b/, key: "preferences.relocate", kinds: CHOICE },  // 不能用 /relocat/：会命中 "relocation assistance"
+  { re: /\b(start date|available to start|earliest start)\b/, key: "preferences.startDate" },
+  { re: /\bgender\b/, key: "eeo.gender", kinds: CHOICE },
+  { re: /\bhispanic\b|\blatin[oax]\b/, key: "eeo.hispanicLatino", kinds: CHOICE },   // Greenhouse 的 hispanic_ethnicity 是单独一题
+  { re: /\b(race|racial|ethnicity)\b/, key: "eeo.race", kinds: CHOICE },
+  { re: /\bveteran\b/, key: "eeo.veteran", kinds: CHOICE },
+  { re: /\bdisabilit/, key: "eeo.disability", kinds: CHOICE },
+];
+```
+
+布尔值写入选择题用专门的 `pickBoolean`：先找以 Yes / No 开头的选项；找不到再看否定词（not、no、don't、do not），`true` 选唯一一个不含否定词的选项，`false` 选唯一一个含否定词的选项；不是恰好一个就放弃。规则没命中时，先查 `profile.answers` 里有没有同一个归一化 label 的历史答案，有就直接复用。
+
+**敏感题**（工作授权、sponsorship、公民身份、EEO、背景调查、薪资）答错会有实际后果，单独处理：
+
+- 规则认得出的常见问法：直接自动填，不进 Review
+- 规则认不出、但 `sensitive.ts` 判定为敏感的：交给 LLM，但只附上固定事实（`<facts>`：美国公民、不需要 sponsorship、EEO 各项的选择），LLM 只负责把固定答案对应到这道题的选项上，不自己发挥；结果**永远进 Review、标成“敏感”**，任何自动化级别都不直接写入
+- 薪资期望：每次手填，不交给 LLM
+
+```ts
+// lib/mapping/sensitive.ts：范围故意比 RULES 宽，宁可把普通题误判成敏感题
+export type SensitiveCategory = "work_auth" | "eeo" | "background" | "salary";
+
+const SENSITIVE: [RegExp, SensitiveCategory][] = [
+  [/\b(visa|sponsor\w*|authori[sz]\w*|citizen\w*|h ?1 ?b|green card|permanent resident|immigration|itar|export controls?|u ?s persons?|clearance)\b/, "work_auth"],
+  [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender)\b/, "eeo"],
+  [/\b(criminal|convict\w*|felony|background check)\b/, "background"],
+  [/\b(salary|compensation|pay range|expected pay)\b/, "salary"],
+];
+
+export const sensitiveCategory = (label: string): SensitiveCategory | undefined =>
+  SENSITIVE.find(([re]) => re.test(label))?.[1];
+```
+
+**LLM 答题（`background/llm.ts`）**：content script 通过 `chrome.runtime.sendMessage` 把题目发给 background，由 background 调 Claude API，API key 不会经过页面。
+
+```ts
+const res = await fetch("https://api.anthropic.com/v1/messages", {
+  method: "POST",
+  headers: {
+    "x-api-key": apiKey,
+    "anthropic-version": "2023-06-01",
+    "anthropic-dangerous-direct-browser-access": "true",   // 从扩展直接调用需要这个头
+    "content-type": "application/json",
+  },
+  body: JSON.stringify({
+    model: "claude-sonnet-5-5",          // 自由文本题；选择题匹配可以换 claude-haiku-5-5
+    max_tokens: 1024,
+    system: SYSTEM_PROMPT,
+    messages: [{ role: "user", content: buildUserPrompt(job, profile, resumeText, questions) }],
+  }),
+});
+```
+
+一个页面上的所有待答题合并成一次调用，要求模型返回 JSON 数组：
+
+```
+SYSTEM:
+You fill out job applications on behalf of the candidate. Answer only from the
+profile and resume provided. Never invent employers, dates, metrics, or skills.
+If a question cannot be answered from the materials, return "needs_input": true.
+For free-text questions: first person, specific, 50–150 words unless a limit is given,
+no clichés ("passionate", "thrilled"), reference the job description where relevant.
+For choice questions: return the exact option text from the provided options.
+For questions marked "sensitive": answer strictly from <facts>. Pick the option that
+states the same fact; if no option clearly does, return "needs_input": true.
+Classify each question: why_company | why_role | experience_with_x | availability | other.
+Return only JSON: [{"id": string, "answer": string, "type": string, "needs_input": boolean, "confidence": 0-1}]
+
+USER:
+<job> company, title, location, jd_text (截断到 4000 字) </job>
+<profile> summary, skills, experience, education（JSON） </profile>
+<facts> workAuth、eeo（JSON；只在有敏感题时附上） </facts>
+<resume> 简历纯文本 </resume>
+<questions> [{id, label, kind, required, sensitive, options?, maxLength?}] </questions>
+```
+
+Phase 3 实现时要验证两件事：一是用 structured outputs（JSON schema）或强制 tool use 保证返回合法 JSON，可能就不需要“解析失败重试一次”；二是 MV3 service worker 空闲约 30 秒会被回收，一次 LLM 调用如果太久，要用 streaming 或 port 保活。
+
+**缓存与复用**：
+
+- 请求缓存：key = hash(公司 + 归一化 label + JD 前 500 字)，放 `chrome.storage.local`，同一页面重复点 Fill 不会重复花钱
+- 答案库：我在 Review 里确认或修改过的答案，写回 `profile.answers[归一化 label]`；下次遇到通用题（如 "Why are you interested in this role?" 以外的固定题）直接复用
+- 公司相关题（"Why {company}?"）不进答案库，每次重新生成
+- 敏感题确认过的答案也进答案库；复用时选项用 strict 模式匹配，匹配不上照样进 Review
+
+**Review 面板**：LLM 答案不会直接写进页面，而是先在浮层里列出来，每题一个可编辑文本框，旁边显示 confidence 和 `needs_input` 标记。我点 "Apply answers" 之后才写入页面。`needs_input` 的题标红，必须手填。敏感题排在最前面，标“敏感”。
+
+**逐步自动化**：Review 不是永久的。每条 LLM 答案都记下题型（why\_company、why\_role、experience\_with\_X、availability、other）和我有没有改过（`llmAnswers.edited`），按题型统计修改率，数据够了再逐级放开。
+
+| 级别 | 什么时候开启 | 行为 |
+| --- | --- | --- |
+| L0 全审阅 | 默认 | 所有 LLM 答案进 Review，我点 Apply answers 才写入 |
+| L1 答案库直填 | Phase 3 就开 | 归一化 label 命中答案库的题直接写入，浮层里标成“已复用” |
+| L2 按题型自动 | 某题型累计确认 ≥ 20 条，且最近 20 条修改率 < 10% | 该题型 confidence ≥ 0.8 的答案直接写入；低置信和 `needs_input` 仍然进 Review |
+| 敏感题 | 一直如此 | 规则认得出的（美国公民、不需要 sponsorship、EEO）直接自动填，不进 Review；规则认不出的交给 LLM，但永远进 Review，不受 L2 影响；薪资期望每次手填。提交前我仍然要看一遍整页 |
+
+阈值放在 options 页里可调。哪个题型修改率回升，就自动降回 L0。
+
+## UI
+
+UI 分四块：页内浮层是主要操作入口，side panel 管队列，options 页管资料，popup 只放快捷开关。
+
+| 界面 | 位置 | 功能 |
+| --- | --- | --- |
+| 页内浮层 | content script 挂一个 Shadow DOM 容器到页面右下角，样式不会和页面互相污染 | 显示检测到的 ATS 和岗位；简历下拉选择；按钮 Fill / Review answers / Mark submitted / Skip；填完后显示“已填 N 个，未填 M 个”，点未填项会滚动到对应字段并高亮 |
+| Side panel | `chrome.sidePanel`，在多个标签页之间保持打开 | 队列列表（按状态筛选）；导入 JSON / CSV；"Open next" 按钮；投递记录；导出 CSV |
+| Options 页 | 独立页面 | 编辑 profile（表单 + 原始 JSON 两种模式）；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
+| Popup | 工具栏图标 | 今天已投数量、打开 side panel、全局启用/暂停 |
+
+快捷键（`commands`）：`Alt+Shift+F` 填当前页，`Alt+Shift+N` 打开队列中的下一个岗位。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），可以检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted。
+
+## 与 Duet 搜索 / tracker 集成
+
+两边只通过文件交换数据：Duet 产出一个固定格式的岗位 JSON，扩展导入；扩展导出投递记录 CSV，下次搜索时交给 Duet 去重。v1 不做自动同步，先把格式定死。
+
+**队列导入格式**（`jobs-YYYY-MM-DD.json`）：
+
+```json
+[
+  {
+    "url": "https://job-boards.greenhouse.io/acme/jobs/1234567",
+    "company": "Acme",
+    "title": "Software Engineer, New Grad",
+    "location": "San Francisco, CA",
+    "resume": "resume-default",
+    "priority": 1,
+    "notes": "要求 Go，简历里提 distributed systems 项目"
+  }
+]
+```
+
+导入时：按 URL hash 去重；按 URL 推断 `ats`；已经在 applications 里的 URL 直接标为 `skipped`。没写 `/apply` 后缀的 Lever 链接自动补上。
+
+**给 Duet 的搜索 prompt 模板**：
+
+```
+帮我找本周新发布的岗位：{角色，如 new grad SWE / ML engineer}，地点 {Bay Area / Remote US}。
+只要申请链接在 Greenhouse、Lever、Ashby 上的岗位（Workday 单独列在最后）。
+排除我已投过的（见附件 applications.csv）。
+输出为 JSON 数组，字段：url, company, title, location, resume, priority, notes。
+url 必须是 ATS 的直接申请页链接，不要给 LinkedIn 或公司官网的中转页。
+resume 从 [resume-default, resume-ml] 里选；priority 1–3，1 最高。
+```
+
+**状态回写**：side panel 的 "Export" 导出 `applications.csv`（company, title, url, ats, resume, status, submittedAt, unfilled\_count）。这份 CSV 同时也是 tracker；如果以后想在 Google Sheet 里维护，v2 再加一个往 Sheet 追加行的同步。
+
+## 分阶段里程碑与任务清单
+
+一共 6 个阶段，前 4 个大约 8–10 个工作日。Phase 1 完成后，Greenhouse 上的岗位就已经能实际用了，后面每个阶段都是在扩大覆盖面。工作量是估计值。
+
+*Diagram: Phase 1 结束就能在 Greenhouse 上真正用起来 (路线图 · 6 个阶段，每阶段一个验收关口)*
+
+每个阶段过了验收再进入下一个；Workday 投入产出比最低，放在最后，可以不做。
+
+**Phase 0 · 脚手架与资料**
+
+- [ ] 在仓库根目录 `npx wxt@latest init`（React 模板）+ TS strict + Tailwind + `@wxt-dev/module-react`
+- [ ] `wxt.config.ts`（权限见「技术选型与项目结构」）
+- [ ] `utils/profile.ts`：zod schema + 默认值 + 导入导出 JSON；`utils/storage.ts`：用 `storage.defineItem` 定义 profile、文档；`utils/db.ts`：IndexedDB（API key、队列、投递记录）
+- [ ] options 页：profile 编辑、简历上传存 base64、`pdfjs-dist` 抽文本、API key 输入
+- [ ] Vitest 和一个加载 `.output/chrome-mv3` 的 Playwright 基础测试
+
+**Phase 1 · 填表引擎 + Greenhouse**
+
+- [ ] 采集 3 个 Greenhouse fixture，其中一个是公司官网内嵌的 iframe 版
+- [ ] `engine/`：`setNativeValue`、`uploadDoc`、`realClick`、`pickOption`、`waitFor`、`labelFor`
+- [ ] `mapping/rules.ts` + `fieldMatcher`（含类型兼容检查）+ `pickBoolean` + 单元测试（正例和反例都要有）
+- [ ] `adapters/greenhouse.ts`，新旧两版表单都要支持
+- [ ] 页内浮层：Fill 按钮、已填/未填统计、debug 高亮
+- [ ] 每次填表按 URL upsert 一条 applications 记录（经 background 写入）
+
+**Phase 2 · Lever + Ashby + 兜底**
+
+- [ ] Lever、Ashby 各采集 3 个 fixture
+- [ ] `adapters/lever.ts`、`adapters/ashby.ts`、`adapters/generic.ts`
+- [ ] Yes/No 按钮组和 ARIA combobox 的支持
+- [ ] 全名拆分 / 合并（Lever 只有一个 name 字段）
+
+**Phase 3 · LLM 答题 + Review**
+
+- [ ] `background/llm.ts`：调用 Claude API、JSON 解析失败时重试一次、请求缓存
+- [ ] 收集待答题 → 合并成一次调用 → Review 面板 → Apply answers
+- [ ] 答案库读写，options 页可编辑
+- [ ] `mapping/sensitive.ts` + 单元测试；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖
+
+**Phase 4 · 队列 + Side panel**
+
+- [ ] side panel：队列列表、导入 JSON、Open next、按状态筛选
+- [ ] 检测确认页，自动标记 submitted
+- [ ] 导出 `applications.csv`；快捷键 `Alt+Shift+F` / `Alt+Shift+N`
+- [ ] 同公司 30 天内投递数超过 3 个时警告
+
+**Phase 5 · Workday（可选）**
+
+- [ ] 每一步都存 fixture（My Information、My Experience、Questions、Voluntary Disclosures）
+- [ ] `adapters/workday.ts` + `onStepChange`
+- [ ] 经历 / 教育的 Add 循环；分段日期输入
+
+## 测试与调试
+
+核心做法是先把真实表单存成本地 fixture，开发时只对着 fixture 反复跑，不去反复点真实申请页，更不提交。
+
+**Fixture 采集**：每个 ATS 至少存 3 个不同公司的申请页。SPA 页面先等它渲染完，在 DevTools Console 里执行 `copy(document.documentElement.outerHTML)`，存为 `fixtures/<ats>/<company>.html`。注意：静态 HTML 里的 react-select 等组件已经没有交互逻辑，所以 fixture 只用来测“找得到、认得出”，“写得进”要在真实页面上测。
+
+**三层测试**：
+
+1. Vitest + jsdom：`labelFor`、`RULES`、`pickOption`、各 adapter 的 `detect` / `knownFields` / `collectFields`，对 fixture 断言“找到的字段和 label 正确”
+2. Playwright 加载 unpacked 扩展（`launchPersistentContext` + `--load-extension`），打开本地的 React 测试表单（自己用 react-select 写一个简单表单），验证 `setNativeValue`、`uploadDoc`、下拉选择后 React state 确实更新
+3. 真实页面冒烟测试：每个 ATS 挑 1 个真实岗位，只点 Fill，人工核对结果，**不提交**；每次 ATS 改版或改 adapter 后重跑一遍
+
+**调试工具**：
+
+- 浮层加一个 debug 开关：打开后给每个识别到的字段加彩色边框（绿 = 规则填，蓝 = LLM 填，红 = 未填），hover 显示 label 和匹配到的 profileKey
+- 所有日志加 `[autofill]` 前缀，在 DevTools 里用过滤器看
+- content script 要在页面的 DevTools 里调试：在 Console 的上下文下拉里切换到扩展的 isolated world；background 要在 `chrome://extensions` 里点 service worker 打开单独的 DevTools
+
+**常见坑**：
+
+- 简历解析会覆盖已填字段 → 简历永远第一个上传，并等解析结束
+- MV3 service worker 大约 30 秒空闲就会被回收 → 不要在 background 里用全局变量存状态，状态全部放 storage 或 IndexedDB
+- `all_frames` 会在页面的每个 iframe 里都注入一次 → 入口处先用 `detect` 判断，不匹配就直接 return，浮层只在表单所在的 frame 里挂
+- 必填标记有时写在 label 外面（用 `aria-required` 或一个单独的 `*` span）→ `required` 要合并多个来源判断
+- 各家提交后的确认页 URL 不统一 → 自动标记 submitted 的规则要先在真实投递里确认，再写进 adapter
+
+## 风险、合规与安全
+
+最大的风险不是被封号，而是投出去的申请质量差：字段填错、LLM 编造经历、同一家公司重复投递。所以有三条硬规则：人工提交、敏感题只走规则、按公司去重。
+
+| 风险 | 后果 | 对策 |
+| --- | --- | --- |
+| LLM 编造经历或数字 | 面试时露馅，或者背调出问题 | prompt 限定只能用 profile 和简历里的内容；不确定就返回 `needs_input`；所有答案先进 Review 再写入 |
+| 工作授权 / sponsorship 答错 | 被直接筛掉，或者事后 offer 被撤回 | 规则优先，取值来自 profile.workAuth；规则认不出的交给 LLM 时只给固定事实，并强制进 Review、标“敏感”；选项匹配有歧义就放弃 |
+| 同一家公司投多个岗位 / 重复投递 | 招聘方观感差，部分公司限制投递数量 | 导入时按 URL 去重；按公司名统计 30 天内的投递数，超过 3 个时在浮层里警告 |
+| 网站 ToS / 反自动化 | 账号被限制 | 不自动提交、不碰 CAPTCHA、不做无人值守的批量操作；每次填表都由我手动触发 |
+| API key 泄露 | 被盗刷 | key 存扩展自己的 IndexedDB（content script 读不到），只在 background 里使用；在 Anthropic Console 里设月度花费上限 |
+| 个人信息泄露 | 隐私风险 | profile 只存在本地；`host_permissions` 只列需要的域名；不加任何遥测；导出的 JSON 备份不要提交到公开仓库 |
+| ATS 改版导致选择器失效 | 填表静默失败 | 每次填表都写 `unfilledLabels`；浮层明确显示未填数量；fixture 测试定期重跑 |
+| 规则误命中，把字段填错 | 错误答案随申请一起提交 | 规则只求准不求全；类型兼容检查；选项匹配有歧义就放弃；反例测试；debug 高亮显示每个字段是谁填的 |
+
+成本估算：每个申请页合并成 1 次 Sonnet 调用，大约输入 6k tokens、输出 1k tokens；每天投 20 个，花费大概几美元以内。具体单价以 Anthropic 官方价格页为准，先在 Console 里设好上限。
+
+## 给 Claude Code / VS Code 的启动 prompt
+
+把这份文档导出成 Markdown，放到仓库根目录命名为 `PLAN.md`，然后按阶段把下面的 prompt 发给 Claude Code。每个阶段单独开一个会话，验收通过再进入下一阶段。
+
+**CLAUDE.md**（放仓库根目录，每个会话自动读取）：
+
+```markdown
+# Apply Autofill
+
+Chrome MV3 扩展（WXT + React + TypeScript），在 ATS 申请页自动填表。完整设计见 PLAN.md。
+
+## 硬规则
+- 永远不写自动点击 Submit / Next 的代码
+- 敏感题（工作授权、sponsorship、公民身份、EEO、背景调查）规则优先（lib/mapping/rules.ts）；规则认不出、交给 LLM 的敏感题只附固定事实，必须进 Review 并标“敏感”，任何自动化级别都不能直接写入页面
+- 薪资期望不交给 LLM
+- 规则只求准不求全：拿不准就放弃，交给下一层；pickOption / pickBoolean 有歧义时返回 undefined，不猜
+- API key 只存在扩展自己的 IndexedDB，只在 background 和 options 页访问，不进 content script
+- content script 不用 IndexedDB（那是页面的），只用 WXT storage 或给 background 发消息
+- adapter 只管定位，写值一律走 lib/engine/
+- entrypoints/ 下只放入口文件，其余代码放 lib/ 或 utils/
+- content script 里的定时器和事件监听用 ctx.* 版本
+
+## 命令
+- npm run dev    # wxt：自动打开已加载扩展的 Chrome，热更新
+- npm run build  # 产物在 .output/chrome-mv3
+- npm test       # vitest
+- npm run e2e    # playwright，加载 .output/chrome-mv3
+
+## 约定
+- TypeScript strict，不用 any
+- 每个 adapter 必须有 fixtures/<ats>/ 下的测试
+- 日志统一用 [autofill] 前缀
+- 个人数据（profile 备份、简历、投递记录导出）放 private/，不进仓库
+- 按 PLAN.md 分阶段推进，每完成一步停下来等我确认；commit 前先问我
+```
+
+**Phase 0 prompt**：
+
+```
+读 PLAN.md 和 CLAUDE.md。做 Phase 0：
+用 npx wxt@latest init 初始化（React 模板、TypeScript），加 Tailwind 和 @wxt-dev/module-react，目录结构按 PLAN.md 的「技术选型与项目结构」。
+实现 wxt.config.ts、utils/profile.ts（zod schema）、utils/storage.ts（storage.defineItem 定义 profile、文档）、utils/db.ts（IndexedDB，存 API key）。
+实现 options 页：编辑 profile JSON、上传 PDF 存成 base64，用 pdfjs-dist 抽取简历文本存进 StoredDoc.text。
+按 WXT 官方的单元测试文档接入 Vitest；再写一个加载 .output/chrome-mv3 的 Playwright 测试。
+完成后告诉我怎么跑 dev，以及怎么验证。
+```
+
+**Phase 1–5 prompt 模板**：
+
+```
+读 PLAN.md 和 CLAUDE.md。做 Phase {N}：{阶段名}。
+任务清单和验收标准见 PLAN.md 的「分阶段里程碑与任务清单」。
+先把我放在 fixtures/{ats}/ 里的 HTML 读一遍，列出你打算用的选择器，等我确认再写代码。
+每完成一个任务就跑测试；最后给我一份冒烟测试步骤，我在真实页面上验证。
+```
