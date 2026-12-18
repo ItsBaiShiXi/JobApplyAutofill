@@ -92,7 +92,7 @@ export const ProfileSchema = z.object({
   workAuth: WorkAuthSchema,
   preferences: z
     .object({
-      relocate: z.boolean().optional(), // 没填 = 不确定，规则不会自动答
+      relocate: z.boolean().nullable().default(null), // null = 不确定，规则不会自动答
       remote: z.enum(['remote', 'hybrid', 'onsite', 'any']).default('any'),
       startDate: optText,
       salaryExpectation: optText, // 只作参考：薪资题每次手填，不交给 LLM
@@ -117,6 +117,39 @@ export const ProfileSchema = z.object({
 export type Profile = z.output<typeof ProfileSchema>;
 /** 可以交给 ProfileSchema 解析的输入（有默认值的字段可省略） */
 export type ProfileInput = z.input<typeof ProfileSchema>;
+
+/**
+ * options 页“Load template”用的空白模板：列出所有字段。
+ * 必填项留空、workAuth 填 null，不改就通不过校验，避免把模板原样存进去。
+ */
+export function profileTemplate(): Record<keyof ProfileInput, unknown> {
+  return {
+    personal: {
+      firstName: '',
+      lastName: '',
+      preferredName: '',
+      email: '',
+      phone: '',
+      location: { city: '', state: '', country: 'United States', zip: '' },
+    },
+    links: { linkedin: '', github: '', portfolio: '', other: [] },
+    education: [{ school: '', degree: '', major: '', start: '', end: '', gpa: '' }],
+    experience: [{ company: '', title: '', location: '', start: '', end: '', current: false, bullets: [] }],
+    workAuth: {
+      usCitizen: null,
+      authorizedUS: null,
+      needsSponsorshipNow: null,
+      needsSponsorshipFuture: null,
+      clearance: '',
+      note: '',
+    },
+    preferences: { relocate: null, remote: 'any', startDate: '', salaryExpectation: '' },
+    eeo: { gender: '', hispanicLatino: '', race: '', veteran: '', disability: '' },
+    answers: {},
+    skills: [],
+    summary: '',
+  };
+}
 
 export type ProfileResult = { ok: true; profile: Profile } | { ok: false; errors: string[] };
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { parseProfile } from '@/utils/profile';
-import { deleteDoc, getDoc, listDocs, profileItem, saveDoc, type StoredDoc } from '@/utils/storage';
+import { deleteDoc, getDoc, listDocs, profileItem, saveDoc, updateDoc, type StoredDoc } from '@/utils/storage';
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -75,5 +75,52 @@ describe('documents', () => {
   it.each(['Resume Default', 'résumé', '../x', ''])('rejects invalid id %j', async (id) => {
     await expect(saveDoc(doc(id))).rejects.toThrow(/invalid doc id/);
     expect(await listDocs()).toEqual([]);
+  });
+
+  it('keeps the list order when a document is replaced', async () => {
+    await saveDoc(doc('a'));
+    await saveDoc(doc('b'));
+    await saveDoc(doc('a', { fileName: 'new.pdf' }));
+    expect((await listDocs()).map((d) => d.id)).toEqual(['a', 'b']);
+  });
+});
+
+describe('updateDoc', () => {
+  beforeEach(async () => {
+    await saveDoc(doc('resume-default', { fileName: 'Resume_VersionA_SWE.pdf' }));
+    await saveDoc(doc('resume-other'));
+  });
+
+  it('renames a document without touching its file or text, keeping its place in the list', async () => {
+    const meta = await updateDoc('resume-default', { id: 'resume-swe', fileName: 'Shengzhe_Zhang_Resume.pdf', tags: ['swe'] });
+
+    expect(meta.id).toBe('resume-swe');
+    expect(await getDoc('resume-default')).toBeNull();
+    const renamed = await getDoc('resume-swe');
+    expect(renamed?.base64).toBe(doc('x').base64);
+    expect(renamed?.text).toBe(doc('x').text);
+    expect(renamed?.fileName).toBe('Shengzhe_Zhang_Resume.pdf');
+    expect((await listDocs()).map((d) => d.id)).toEqual(['resume-swe', 'resume-other']);
+  });
+
+  it('changes metadata only when the id stays the same', async () => {
+    await updateDoc('resume-default', { kind: 'cover_letter', tags: [] });
+    const updated = await getDoc('resume-default');
+    expect(updated?.kind).toBe('cover_letter');
+    expect(updated?.tags).toEqual([]);
+    expect(await listDocs()).toHaveLength(2);
+  });
+
+  it('refuses to rename onto an existing id and changes nothing', async () => {
+    await expect(updateDoc('resume-default', { id: 'resume-other' })).rejects.toThrow(/already exists/);
+    expect((await getDoc('resume-default'))?.fileName).toBe('Resume_VersionA_SWE.pdf');
+    expect((await getDoc('resume-other'))?.fileName).toBe('resume-other.pdf');
+  });
+
+  it('rejects an invalid id, an empty file name, and a missing document', async () => {
+    await expect(updateDoc('resume-default', { id: 'Resume SWE' })).rejects.toThrow(/invalid doc id/);
+    await expect(updateDoc('resume-default', { fileName: '  ' })).rejects.toThrow(/file name is empty/);
+    await expect(updateDoc('nope', { tags: [] })).rejects.toThrow(/not found/);
+    expect((await listDocs()).map((d) => d.id)).toEqual(['resume-default', 'resume-other']);
   });
 });

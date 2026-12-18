@@ -4,6 +4,8 @@ import {
   fullName,
   parseProfile,
   parseProfileJson,
+  profileTemplate,
+  ProfileSchema,
   type Profile,
   type ProfileInput,
 } from '@/utils/profile';
@@ -37,8 +39,7 @@ describe('ProfileSchema', () => {
     expect(p.links).toEqual({ linkedin: '', github: '', portfolio: '', other: [] });
     expect(p.education).toEqual([]);
     expect(p.experience).toEqual([]);
-    expect(p.preferences).toEqual({ remote: 'any', startDate: '', salaryExpectation: '' });
-    expect(p.preferences.relocate).toBeUndefined();
+    expect(p.preferences).toEqual({ relocate: null, remote: 'any', startDate: '', salaryExpectation: '' });
     expect(p.eeo).toEqual({ gender: '', hispanicLatino: '', race: '', veteran: '', disability: '' });
     expect(p.answers).toEqual({});
     expect(p.personal.preferredName).toBe('');
@@ -154,6 +155,32 @@ describe('JSON import / export', () => {
     const r = parseProfileJson('{ not json');
     expect(r.ok).toBe(false);
     expect(!r.ok && r.errors[0]).toMatch(/^Invalid JSON/);
+  });
+});
+
+describe('profileTemplate', () => {
+  it('lists every top-level section of the schema', () => {
+    expect(Object.keys(profileTemplate()).sort()).toEqual(Object.keys(ProfileSchema.shape).sort());
+  });
+
+  it('cannot be saved unchanged: required fields and workAuth must be filled in', () => {
+    const errors = errorsOf(profileTemplate());
+    expect(errors.some((e) => e.startsWith('personal.firstName:'))).toBe(true);
+    expect(errors.some((e) => e.startsWith('personal.email:'))).toBe(true);
+    for (const key of ['usCitizen', 'authorizedUS', 'needsSponsorshipNow', 'needsSponsorshipFuture']) {
+      expect(errors.some((e) => e.startsWith(`workAuth.${key}:`))).toBe(true);
+    }
+  });
+
+  it('becomes valid once filled in', () => {
+    const filled = {
+      ...profileTemplate(),
+      personal: minimal().personal,
+      workAuth: minimal().workAuth,
+      education: [{ school: 'MIT', degree: 'BS', major: 'CS', start: '', end: '2024-05', gpa: '' }],
+      experience: [],
+    };
+    expect(parseOk(filled).preferences.relocate).toBeNull();
   });
 });
 

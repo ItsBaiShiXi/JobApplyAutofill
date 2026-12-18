@@ -173,3 +173,33 @@ export async function listApplicationsByCompany(company: string, since: number):
     IDBKeyRange.bound([key, since], [key, Infinity]),
   );
 }
+
+// ---- 简历改 ID ----
+
+/** 简历改了 ID 之后，把队列和投递记录里引用旧 ID 的地方一起改掉（同一个事务） */
+export async function renameResumeReferences(oldId: string, newId: string): Promise<{ queue: number; applications: number }> {
+  const db = await getDb();
+  const tx = db.transaction(['queue', 'applications'], 'readwrite');
+  const counts = { queue: 0, applications: 0 };
+
+  let q = await tx.objectStore('queue').openCursor();
+  while (q) {
+    if (q.value.resumeId === oldId) {
+      await q.update({ ...q.value, resumeId: newId });
+      counts.queue++;
+    }
+    q = await q.continue();
+  }
+
+  let a = await tx.objectStore('applications').openCursor();
+  while (a) {
+    if (a.value.resumeId === oldId) {
+      await a.update({ ...a.value, resumeId: newId });
+      counts.applications++;
+    }
+    a = await a.continue();
+  }
+
+  await tx.done;
+  return counts;
+}

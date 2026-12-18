@@ -1,0 +1,127 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { downloadText } from '@/lib/ui/download';
+import { exportProfileJson, parseProfileJson, profileTemplate } from '@/utils/profile';
+import { profileItem } from '@/utils/storage';
+import { Button, Section, Status, errorMessage, type StatusMessage } from './ui';
+
+// v1 只有原始 JSON 编辑模式；表单模式以后需要再加。
+export function ProfileSection() {
+  const [text, setText] = useState('');
+  const [savedText, setSavedText] = useState<string | null>(null); // null = 还在读取
+  const [message, setMessage] = useState<StatusMessage | null>(null);
+  const importInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    profileItem
+      .getValue()
+      .then((profile) => {
+        const t = profile ? exportProfileJson(profile) : '';
+        setText(t);
+        setSavedText(t);
+      })
+      .catch((e: unknown) => setMessage({ tone: 'error', text: `Could not load profile: ${errorMessage(e)}` }));
+  }, []);
+
+  const result = useMemo(() => (text.trim() ? parseProfileJson(text) : null), [text]);
+  const dirty = savedText !== null && text !== savedText;
+  const hasSaved = !!savedText;
+
+  // 有未保存的修改时，关闭页面前提示
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
+  async function save() {
+    if (!result?.ok) return;
+    try {
+      await profileItem.setValue(result.profile);
+      const normalized = exportProfileJson(result.profile); // 存进去的是补全默认值后的版本
+      setText(normalized);
+      setSavedText(normalized);
+      setMessage({ tone: 'ok', text: 'Saved.' });
+    } catch (e) {
+      setMessage({ tone: 'error', text: `Save failed: ${errorMessage(e)}` });
+    }
+  }
+
+  function loadTemplate() {
+    if (text.trim() && !confirm('Replace the editor contents with a blank template?')) return;
+    setText(JSON.stringify(profileTemplate(), null, 2) + '\n');
+    setMessage({ tone: 'info', text: 'Template loaded. Fill it in, then Save.' });
+  }
+
+  async function importFile(file: File) {
+    if (text.trim() && !confirm(`Replace the editor contents with ${file.name}?`)) return;
+    setText(await file.text());
+    setMessage({ tone: 'info', text: `Loaded ${file.name}. Review it, then Save.` });
+  }
+
+  function exportFile() {
+    if (savedText) downloadText(`profile-backup-${new Date().toISOString().slice(0, 10)}.json`, savedText);
+  }
+
+  return (
+    <Section
+      title="Profile"
+      description={
+        <>
+          <p>
+            Edit as JSON. Empty strings mean “not provided”; dates are <code>YYYY-MM</code>. The four{' '}
+            <code>workAuth</code> answers must be <code>true</code> or <code>false</code>.
+          </p>
+          <p>Backups contain personal data: keep them in <code>private/</code>, never in git.</p>
+        </>
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" onClick={save} disabled={!result?.ok || !dirty}>
+          Save
+        </Button>
+        <Button onClick={loadTemplate}>Load template</Button>
+        <Button onClick={() => importInput.current?.click()}>Import JSON…</Button>
+        <Button onClick={exportFile} disabled={!hasSaved || dirty} title={dirty ? 'Save first' : undefined}>
+          Export backup
+        </Button>
+        <input
+          ref={importInput}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void importFile(file);
+          }}
+        />
+        <span className="ml-auto text-slate-500">
+          {savedText === null ? 'Loading…' : dirty ? 'Unsaved changes' : hasSaved ? 'Saved profile' : 'No profile saved yet'}
+        </span>
+      </div>
+
+      <Status message={message} />
+
+      <textarea
+        className="h-[32rem] w-full rounded-md border border-slate-300 p-3 font-mono text-xs leading-5 focus:border-slate-500 focus:outline-none"
+        spellCheck={false}
+        value={text}
+        placeholder="Click “Load template” to start."
+        onChange={(e) => {
+          setText(e.target.value);
+          setMessage(null);
+        }}
+      />
+
+      {result && !result.ok && (
+        <ul className="list-inside list-disc space-y-0.5 rounded-md bg-red-50 p-3 font-mono text-xs text-red-700">
+          {result.errors.map((err) => (
+            <li key={err}>{err}</li>
+          ))}
+        </ul>
+      )}
+      {result?.ok && dirty && <p className="text-green-700">Valid. Click Save to store it.</p>}
+    </Section>
+  );
+}

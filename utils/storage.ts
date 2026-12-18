@@ -39,6 +39,18 @@ function toMeta(doc: StoredDoc): DocMeta {
   return { id, kind, fileName, mime, tags, updatedAt };
 }
 
+function assertDocId(id: string): void {
+  if (!DOC_ID.test(id)) {
+    throw new Error(`[autofill] invalid doc id "${id}": use lowercase letters, digits and "-"`);
+  }
+}
+
+/** 把索引里 id 为 replaceId 的那一项换成 meta，保持原来的位置；没有就追加到末尾 */
+function withMeta(index: DocMeta[], replaceId: string, meta: DocMeta): DocMeta[] {
+  const i = index.findIndex((d) => d.id === replaceId);
+  return i === -1 ? [...index, meta] : index.map((d, j) => (j === i ? meta : d));
+}
+
 export function listDocs(): Promise<DocMeta[]> {
   return docIndexItem.getValue();
 }
@@ -49,14 +61,41 @@ export function getDoc(id: string): Promise<StoredDoc | null> {
 
 /** 新增或覆盖同 id 的文档；文件内容和索引在同一次 storage.local.set 里写入 */
 export async function saveDoc(doc: StoredDoc): Promise<void> {
-  if (!DOC_ID.test(doc.id)) {
-    throw new Error(`[autofill] invalid doc id "${doc.id}": use lowercase letters, digits and "-"`);
-  }
-  const others = (await docIndexItem.getValue()).filter((d) => d.id !== doc.id);
+  assertDocId(doc.id);
+  const index = await docIndexItem.getValue();
   await storage.setItems([
     { key: docKey(doc.id), value: doc },
-    { item: docIndexItem, value: [...others, toMeta(doc)] },
+    { item: docIndexItem, value: withMeta(index, doc.id, toMeta(doc)) },
   ]);
+}
+
+/** 保存后可以改的字段（文件本身要换就用 saveDoc 重新上传） */
+export type DocChanges = Partial<Pick<DocMeta, 'id' | 'kind' | 'fileName' | 'tags'>>;
+
+/**
+ * 修改已保存文档的 ID、类型、上传文件名或标签，不用重新上传文件。
+ * 改 ID 时新 ID 不能和别的文档重复；队列、投递记录里的引用由调用方另外更新（见 lib/docs/editDoc.ts）。
+ */
+export async function updateDoc(id: string, changes: DocChanges): Promise<DocMeta> {
+  const doc = await getDoc(id);
+  if (!doc) throw new Error(`[autofill] doc "${id}" not found`);
+
+  const next: StoredDoc = { ...doc, ...changes, updatedAt: Date.now() };
+  assertDocId(next.id);
+  if (!next.fileName.trim()) throw new Error('[autofill] file name is empty');
+
+  const index = await docIndexItem.getValue();
+  if (next.id !== id && index.some((d) => d.id === next.id)) {
+    throw new Error(`[autofill] a document with id "${next.id}" already exists`);
+  }
+
+  // 先写新的（内容 + 索引一次写入），再删旧的：中途失败最多留下一个索引里没有的旧条目，不会丢文件
+  await storage.setItems([
+    { key: docKey(next.id), value: next },
+    { item: docIndexItem, value: withMeta(index, id, toMeta(next)) },
+  ]);
+  if (next.id !== id) await storage.removeItem(docKey(id));
+  return toMeta(next);
 }
 
 export async function deleteDoc(id: string): Promise<void> {
