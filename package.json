@@ -12,7 +12,7 @@
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "wxt build && playwright test",
+    "e2e": "wxt build && vite build -c tests/e2e/harness/vite.config.ts && playwright test",
     "fixture": "node scripts/capture-fixture.ts"
   },
   "dependencies": {
@@ -29,6 +29,8 @@
     "@types/react-dom": "^19.2.3",
     "@wxt-dev/module-react": "^1.1.5",
     "fake-indexeddb": "^6.2.9",
+    "jsdom": "^29.1.1",
+    "react-select": "^5.10.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2",

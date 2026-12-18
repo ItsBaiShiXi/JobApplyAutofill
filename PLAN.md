@@ -74,7 +74,11 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   ├── uploadFile.ts
 │   │   ├── select.ts             # 原生 select + react-select + combobox
 │   │   ├── choice.ts             # radio / checkbox
-│   │   └── waitFor.ts            # MutationObserver 等待元素出现
+│   │   ├── waitFor.ts            # MutationObserver 等待元素出现
+│   │   ├── labelFor.ts           # 字段的题目文字
+│   │   ├── pickOption.ts         # 按文字挑选项，拿不准返回 undefined
+│   │   ├── events.ts             # realClick、pressKey
+│   │   └── index.ts
 │   ├── adapters/
 │   │   ├── types.ts              # AtsAdapter 接口
 │   │   ├── greenhouse.ts
@@ -361,7 +365,7 @@ export function pickOption(options: Element[], wanted: string[], mode: "loose" |
 **5. 等待与定位。**
 
 - `waitFor(selector | predicate, timeout = 8000)`：用 MutationObserver 实现，SPA 表单（Ashby、Workday）必须靠它
-- `labelFor(el)`：按顺序取 `aria-label` → `aria-labelledby` → `<label for>` → 包裹它的 `<label>` → 最近的上一个文本节点；字段匹配全靠这个函数，值得单独写测试
+- `labelFor(el)`：按无障碍名称的计算顺序取 `aria-labelledby` → `aria-label` → `<label for>` → 包裹它的 `<label>` → 前面最近的一段文字 → placeholder / title；跳过 aria-hidden 的内容（Greenhouse 的必填星号），去掉末尾的 `*` 和冒号；字段匹配全靠这个函数，测试对照 fixture 的 `.questions.json` 逐题核对
 - `deepQueryAll(root, selector)`：递归进入 open shadow root，用来应付少数用 web component 的表单
 
 **6. 兜底：可信事件。** 脚本派发的事件 `isTrusted = false`。如果某个站点因此拒绝响应（主流 ATS 一般不检查，遇到再处理），可以在 background 里用 `chrome.debugger` 发送 CDP 的 `Input.insertText` / `Input.dispatchMouseEvent`。代价是浏览器顶部会出现调试横幅，所以只在单个字段卡住时临时用。
@@ -658,7 +662,7 @@ priority 1–3，1 最高。
 **Phase 1 · 填表引擎 + Greenhouse**
 
 - [x] 采集 3 个 Greenhouse fixture，其中一个是公司官网内嵌的 iframe 版（anthropic、anduril、nuro-embed，附公开 API 的题目 JSON）
-- [ ] `engine/`：`setNativeValue`、`uploadDoc`、`realClick`、`pickOption`、`waitFor`、`labelFor`
+- [x] `engine/`：`setNativeValue`、`uploadDoc`、`realClick`、`pickOption`、`waitFor`、`labelFor`，外加 react-select 的读选项 / 选择
 - [ ] `mapping/rules.ts` + `fieldMatcher`（含类型兼容检查）+ `pickBoolean` + 单元测试（正例和反例都要有）
 - [ ] `adapters/greenhouse.ts`：只支持新版 job-boards 表单，选择器见「ATS adapter 设计」；测试对照 fixture 旁边的 `.questions.json`，确认每道题都被找到
 - [ ] `lib/docs/pickResume.ts`：按岗位标题自动挑简历 + 单元测试
@@ -702,7 +706,7 @@ priority 1–3，1 最高。
 **三层测试**：
 
 1. Vitest + jsdom：`labelFor`、`RULES`、`pickOption`、各 adapter 的 `detect` / `knownFields` / `collectFields`，对 fixture 断言“找到的字段和 label 正确”
-2. Playwright 加载 unpacked 扩展（`launchPersistentContext` + `--load-extension`），打开本地的 React 测试表单（自己用 react-select 写一个简单表单），验证 `setNativeValue`、`uploadDoc`、下拉选择后 React state 确实更新
+2. Playwright 加载 unpacked 扩展（`launchPersistentContext` + `--load-extension`），打开本地的 React 测试表单（`tests/e2e/harness`，照 Greenhouse 结构用 react-select 写的），验证 `setNativeValue`、`uploadDoc`、下拉选择后 React state 确实更新
 3. 真实页面冒烟测试：每个 ATS 挑 1 个真实岗位，只点 Fill，人工核对结果，**不提交**；每次 ATS 改版或改 adapter 后重跑一遍
 
 **调试工具**：

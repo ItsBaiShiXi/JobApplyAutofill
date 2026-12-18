@@ -1,0 +1,21 @@
+// 通用填表原语，和 ATS 无关。adapter 只负责找到元素，写值一律走这里。
+export { setChecked } from './choice';
+export { mouseDown, pressKey, realClick } from './events';
+export { FillError } from './fillError';
+export { cleanLabel, labelFor, visibleText } from './labelFor';
+export { normText, pickOption, pickOptionIndex, type PickMode } from './pickOption';
+export {
+  chooseNativeOption,
+  chooseOption,
+  chooseReactSelect,
+  isReactSelectInput,
+  nativeSelectOptions,
+  reactSelectValues,
+  readOptions,
+  readReactSelectOptions,
+  type ChooseOptions,
+  type SelectLike,
+} from './select';
+export { setNativeValue, setText, type TextControl } from './setValue';
+export { docToFile, dropFiles, setFiles, uploadDoc } from './uploadFile';
+export { sleep, waitFor, waitForSelector, type WaitOptions } from './waitFor';
