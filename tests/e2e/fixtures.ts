@@ -1,0 +1,39 @@
+import { test as base, chromium, type BrowserContext, type Page } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const EXTENSION_PATH = fileURLToPath(new URL('../../.output/chrome-mv3', import.meta.url));
+
+export const test = base.extend<{ context: BrowserContext; extensionId: string }>({
+  // 每个测试一个全新的浏览器 profile，加载构建好的扩展
+  // eslint-disable-next-line no-empty-pattern -- Playwright 要求第一个参数用解构写法
+  context: async ({}, use) => {
+    if (!existsSync(`${EXTENSION_PATH}/manifest.json`)) {
+      throw new Error(`Extension is not built: run "npm run build" first (${EXTENSION_PATH})`);
+    }
+    const context = await chromium.launchPersistentContext('', {
+      channel: 'chromium', // 新版 headless，支持加载扩展
+      args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+    });
+    await use(context);
+    await context.close();
+  },
+
+  // 扩展 ID 从 background service worker 的 URL 里取：chrome-extension://<id>/background.js
+  extensionId: async ({ context }, use) => {
+    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
+    await use(new URL(worker.url()).host);
+  },
+});
+
+export const expect = test.expect;
+
+export async function openOptions(page: Page, extensionId: string): Promise<void> {
+  await page.goto(`chrome-extension://${extensionId}/options.html`);
+  await expect(page.getByRole('heading', { name: 'Apply Autofill — Settings' })).toBeVisible();
+}
+
+/** options 页里标题为 title 的那一块 */
+export function section(page: Page, title: string) {
+  return page.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+}

@@ -22,13 +22,15 @@ const VARIANT: Record<Variant, string> = {
 
 export function Button({
   variant = 'secondary',
+  small = false,
   className = '',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; small?: boolean }) {
+  const size = small ? 'px-2 py-1 text-xs' : 'px-3 py-1.5 text-sm';
   return (
     <button
       type="button"
-      className={`rounded-md px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${VARIANT[variant]} ${className}`}
+      className={`rounded-md font-medium disabled:cursor-not-allowed disabled:opacity-40 ${size} ${VARIANT[variant]} ${className}`}
       {...props}
     />
   );

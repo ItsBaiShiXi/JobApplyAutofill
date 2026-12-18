@@ -29,6 +29,12 @@ function formatSize(bytes: number): string {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+const CELL = 'py-2 pr-4 align-middle';
+
+function formatDate(ms: number): string {
+  return new Date(ms).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+}
+
 function isPdf(bytes: Uint8Array): boolean {
   return new TextDecoder().decode(bytes.subarray(0, 5)) === '%PDF-';
 }
@@ -286,19 +292,19 @@ export function DocumentsSection() {
         <table className="w-full text-left">
           <thead className="border-b border-slate-200 text-slate-500">
             <tr>
-              <th className="py-2 font-medium">ID</th>
-              <th className="font-medium">Type</th>
-              <th className="font-medium">Upload as</th>
-              <th className="font-medium">Tags</th>
-              <th className="font-medium">Updated</th>
-              <th />
+              <th className={`${CELL} font-medium`}>ID</th>
+              <th className={`${CELL} font-medium`}>Type</th>
+              <th className={`${CELL} font-medium`}>Upload as</th>
+              <th className={`${CELL} font-medium`}>Tags</th>
+              <th className={`${CELL} font-medium`}>Updated</th>
+              <th className="py-2" />
             </tr>
           </thead>
           <tbody>
             {docs.map((d) =>
               draft?.originalId === d.id ? (
-                <tr key={d.id} className="border-b border-slate-100 bg-amber-50/50 align-top">
-                  <td className="py-1 pr-2">
+                <tr key={d.id} className="border-b border-slate-100 bg-amber-50/50">
+                  <td className="py-2 pr-2">
                     <input
                       aria-label="ID"
                       className={`${INPUT} w-full font-mono ${DOC_ID.test(draft.id) ? '' : 'border-red-400'}`}
@@ -306,7 +312,7 @@ export function DocumentsSection() {
                       onChange={(e) => setDraft({ ...draft, id: e.target.value })}
                     />
                   </td>
-                  <td className="py-1 pr-2">
+                  <td className="py-2 pr-2">
                     <select
                       aria-label="Type"
                       className={INPUT}
@@ -320,7 +326,7 @@ export function DocumentsSection() {
                       ))}
                     </select>
                   </td>
-                  <td className="py-1 pr-2">
+                  <td className="py-2 pr-2">
                     <input
                       aria-label="Upload as"
                       className={`${INPUT} w-full`}
@@ -328,7 +334,7 @@ export function DocumentsSection() {
                       onChange={(e) => setDraft({ ...draft, fileName: e.target.value })}
                     />
                   </td>
-                  <td className="py-1 pr-2">
+                  <td className="py-2 pr-2">
                     <input
                       aria-label="Tags"
                       className={`${INPUT} w-full`}
@@ -336,32 +342,39 @@ export function DocumentsSection() {
                       onChange={(e) => setDraft({ ...draft, tags: e.target.value })}
                     />
                   </td>
-                  <td className="py-2 text-slate-500">{new Date(d.updatedAt).toLocaleString()}</td>
-                  <td className="space-x-1 py-1 text-right whitespace-nowrap">
+                  <td className={`${CELL} whitespace-nowrap text-slate-500`}>{formatDate(d.updatedAt)}</td>
+                  <td className="space-x-1 py-2 text-right whitespace-nowrap">
                     <Button
+                      small
                       variant="primary"
                       onClick={() => void saveEdit()}
                       disabled={!DOC_ID.test(draft.id.trim()) || !draft.fileName.trim()}
                     >
                       Save
                     </Button>
-                    <Button onClick={() => setDraft(null)}>Cancel</Button>
+                    <Button small onClick={() => setDraft(null)}>
+                      Cancel
+                    </Button>
                   </td>
                 </tr>
               ) : (
-                <tr key={d.id} className="border-b border-slate-100 align-top">
-                  <td className="py-2 font-mono">{d.id}</td>
-                  <td>{KIND_LABEL[d.kind]}</td>
-                  <td>{d.fileName}</td>
-                  <td>{d.tags.join(', ')}</td>
-                  <td>{new Date(d.updatedAt).toLocaleString()}</td>
-                  <td className="space-x-1 py-1 text-right whitespace-nowrap">
-                    <Button onClick={() => startEdit(d)} disabled={draft !== null}>
+                <tr key={d.id} className="border-b border-slate-100">
+                  <td className={`${CELL} font-mono`}>{d.id}</td>
+                  <td className={`${CELL} whitespace-nowrap`}>{KIND_LABEL[d.kind]}</td>
+                  <td className={`${CELL} break-all`}>{d.fileName}</td>
+                  <td className={CELL}>{d.tags.join(', ')}</td>
+                  <td className={`${CELL} whitespace-nowrap text-slate-500`}>{formatDate(d.updatedAt)}</td>
+                  <td className="space-x-1 py-2 text-right whitespace-nowrap">
+                    <Button small onClick={() => startEdit(d)} disabled={draft !== null}>
                       Edit
                     </Button>
-                    <Button onClick={() => void togglePreview(d.id)}>{preview?.id === d.id ? 'Hide text' : 'Text'}</Button>
-                    <Button onClick={() => void download(d.id)}>Download</Button>
-                    <Button variant="danger" onClick={() => void remove(d.id)} disabled={draft !== null}>
+                    <Button small onClick={() => void togglePreview(d.id)}>
+                      {preview?.id === d.id ? 'Hide text' : 'Text'}
+                    </Button>
+                    <Button small onClick={() => void download(d.id)}>
+                      Download
+                    </Button>
+                    <Button small variant="danger" onClick={() => void remove(d.id)} disabled={draft !== null}>
                       Delete
                     </Button>
                   </td>

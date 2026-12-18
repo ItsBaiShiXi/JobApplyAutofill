@@ -17,7 +17,7 @@ Chrome MV3 扩展（WXT + React + TypeScript），在 ATS 申请页自动填表�
 - npm run dev    # wxt：自动打开已加载扩展的 Chrome，热更新
 - npm run build  # 产物在 .output/chrome-mv3
 - npm test       # vitest
-- npm run e2e    # playwright，加载 .output/chrome-mv3
+- npm run e2e    # 先 wxt build，再用 playwright 加载 .output/chrome-mv3（第一次运行前：npx playwright install chromium）
 
 ## 约定
 - TypeScript strict，不用 any
