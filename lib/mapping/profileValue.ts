@@ -3,10 +3,15 @@
 
 import type { Profile } from '@/utils/profile';
 import { normText } from '@/lib/engine/pickOption';
+import { US_STATES } from './usStates';
 
 export type ProfileValue =
-  /** alternatives：挑选项时，原文匹配不上再依次试的写法（例如 "Bachelor of Science" → "Bachelor's Degree"） */
-  | { type: 'text'; text: string; alternatives?: string[] }
+  /**
+   * alternatives：挑选项时，原文匹配不上再依次试的写法（例如 "Bachelor of Science" → "Bachelor's Degree"）。
+   * exact：挑选项只认精确匹配。地名、校名可能是别的选项的一部分（"San Francisco" 在 "South San Francisco" 里），
+   * 按单词宽松匹配会选错
+   */
+  | { type: 'text'; text: string; alternatives?: string[]; exact?: true }
   | { type: 'bool'; value: boolean }
   /** 年月，YYYY-MM */
   | { type: 'month'; ym: string };
@@ -69,6 +74,11 @@ export const MONTHS = [
 
 const text = (s: string, alternatives?: string[]): ProfileValue | undefined =>
   s.trim() === '' ? undefined : { type: 'text', text: s.trim(), ...(alternatives?.length ? { alternatives } : {}) };
+/** 只认精确匹配的文字值 */
+const exactText = (s: string, alternatives?: string[]): ProfileValue | undefined => {
+  const value = text(s, alternatives);
+  return value?.type === 'text' ? { ...value, exact: true } : value;
+};
 const bool = (b: boolean | null | undefined): ProfileValue | undefined =>
   b === null || b === undefined ? undefined : { type: 'bool', value: b };
 
@@ -101,6 +111,22 @@ function countryAlternatives(country: string): string[] {
     : [];
 }
 
+/**
+ * "城市, 州" 的其他写法。Greenhouse 的城市下拉写全名（"San Francisco, California, United States"），
+ * 所以美国的州缩写展开成全名，国家写成 "United States"
+ */
+function cityStateAlternatives(city: string, state: string, country: string): string[] {
+  const inUS = country.trim() === '' || countryAlternatives(country).length > 0;
+  const stateName = (inUS ? US_STATES.get(state.trim().toUpperCase()) : undefined) ?? state.trim();
+  const countryName = inUS ? 'United States' : country.trim();
+  const forms = [
+    countryName ? `${city}, ${stateName}, ${countryName}` : '',
+    `${city}, ${stateName}`,
+    country.trim() ? `${city}, ${state}, ${country}` : '',
+  ].map((f) => f.trim());
+  return [...new Set(forms)].filter((f) => f && f !== `${city}, ${state}`.trim());
+}
+
 export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | undefined {
   const { personal, links, workAuth: w, preferences, eeo } = profile;
   const loc = personal.location;
@@ -121,11 +147,11 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
     case 'personal.phone':
       return text(personal.phone);
     case 'personal.location.city':
-      return text(loc.city);
+      return exactText(loc.city);
     case 'personal.location.state':
       return text(loc.state);
     case 'personal.location.cityState':
-      return text(`${loc.city}, ${loc.state}`, [`${loc.city}, ${loc.state}, ${loc.country}`]);
+      return exactText(`${loc.city}, ${loc.state}`, cityStateAlternatives(loc.city, loc.state, loc.country));
     case 'personal.location.country':
       return text(loc.country, countryAlternatives(loc.country));
     case 'personal.location.zip':
@@ -141,7 +167,7 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
     case 'experience.current.title':
       return job ? text(job.title) : undefined;
     case 'education.0.school':
-      return edu ? text(edu.school) : undefined;
+      return edu ? exactText(edu.school) : undefined;
     case 'education.0.degree':
       return edu ? text(edu.degree, degreeAlternatives(edu.degree)) : undefined;
     case 'education.0.major':

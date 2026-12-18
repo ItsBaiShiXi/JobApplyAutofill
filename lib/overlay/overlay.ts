@@ -1,0 +1,345 @@
+// 页内浮层（原生 DOM，挂在 createShadowRootUi 的 Shadow DOM 里，样式在 entrypoints/ats.content/overlay.css）。
+// 右下角一个 Autofill 按钮；面板是非模态的 <dialog popover="manual">：在 top layer 里，不挡页面操作，
+// 也不会点外面就关掉。面板里有岗位、简历下拉（默认自动挑的那份 + 理由）、Fill、高亮开关、结果统计，
+// 以及没填的题和填了的敏感题列表（点一下滚到那道题）。
+// 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
+// 按钮只认真实的点击（isTrusted）：Shadow DOM 是 open 的，页面脚本摸得到按钮，不能让它替我点 Fill 读走 profile。
+
+import type { ContentScriptContext } from 'wxt/utils/content-script-context';
+import type { AtsAdapter, FieldDescriptor, JobMeta } from '@/lib/adapters/types';
+import { pickResume, type ResumeChoice } from '@/lib/docs/pickResume';
+import { fillForm, type FieldResult, type FillReport } from '@/lib/fill/fillForm';
+import { toFillRecord } from '@/lib/fill/record';
+import { matchField } from '@/lib/mapping/fieldMatcher';
+import type { Message, Reply } from '@/utils/messages';
+import type { Profile } from '@/utils/profile';
+import type { DocMeta } from '@/utils/storage';
+import { createHighlighter, highlightTarget, type HighlightEntry } from './highlight';
+import { fieldTip, fillSummary, resumeHint, resumeNote, type Note } from './text';
+
+/** content script 的 ctx：定时器和事件监听都走它，扩展重新加载后自动清掉 */
+export type OverlayEnv = Pick<ContentScriptContext, 'signal' | 'setTimeout' | 'addEventListener'>;
+
+export type ProfileLoad = { ok: true; profile: Profile } | { ok: false; reason: string };
+
+export type OverlayDeps = {
+  adapter: AtsAdapter;
+  /** 申请表所在的页面 */
+  doc: Document;
+  env: OverlayEnv;
+  loadProfile(): Promise<ProfileLoad>;
+  listResumes(): Promise<DocMeta[]>;
+  /** 读出简历文件；找不到返回 undefined */
+  loadResume(id: string): Promise<File | undefined>;
+  send(message: Message): Promise<Reply>;
+};
+
+export type Overlay = { remove(): void };
+
+type State = {
+  job: JobMeta;
+  profile: ProfileLoad | undefined; // undefined = 还在读
+  resumes: DocMeta[];
+  choice: ResumeChoice | undefined;
+  chosenByMe: boolean; // 我手动改过下拉框
+  busy: boolean;
+  report: FillReport | undefined;
+  error: string | undefined;
+  recordError: string | undefined;
+};
+
+type Child = Node | string;
+
+export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay {
+  const { adapter, doc, env } = deps;
+  const ui = container.ownerDocument;
+  const highlighter = createHighlighter(doc, (fn, ms) => env.setTimeout(fn, ms));
+  const state: State = {
+    job: adapter.getJobMeta(doc),
+    profile: undefined,
+    resumes: [],
+    choice: undefined,
+    chosenByMe: false,
+    busy: false,
+    report: undefined,
+    error: undefined,
+    recordError: undefined,
+  };
+
+  function h<K extends keyof HTMLElementTagNameMap>(
+    tag: K,
+    attrs: Record<string, string> = {},
+    ...children: Child[]
+  ): HTMLElementTagNameMap[K] {
+    const el = ui.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+    el.append(...children);
+    return el;
+  }
+
+  /** 只响应真实的点击，见文件开头 */
+  function onClick(el: HTMLElement, handler: () => void): void {
+    env.addEventListener(el, 'click', (event: Event) => {
+      if (event.isTrusted) handler();
+    });
+  }
+
+  // ---------- 结构 ----------
+
+  const launcher = h('button', { type: 'button', class: 'launcher' }, 'Autofill');
+  const titleId = 'apply-autofill-title';
+  const close = h('button', { type: 'button', class: 'icon', 'aria-label': 'Close Autofill panel' }, '✕');
+  const job = h('p', { class: 'job' });
+  const resumeSelect = h('select', { id: 'apply-autofill-resume' });
+  const resumeHintEl = h('p', { class: 'hint', id: 'apply-autofill-resume-hint' });
+  resumeSelect.setAttribute('aria-describedby', resumeHintEl.id);
+  const profileText = h('p');
+  const openSettings = h('button', { type: 'button' }, 'Open Settings');
+  const profileWarn = h('div', { class: 'warn' }, profileText, openSettings);
+  // 点开面板时焦点落在主操作上（dialog 打开时浏览器按 autofocus 移焦点）
+  const fillButton = h('button', { type: 'button', class: 'primary', autofocus: '' }, 'Fill');
+  const highlightBox = h('input', { type: 'checkbox' });
+  const status = h('p', { role: 'status', class: 'status' });
+  const notes = h('div', { class: 'notes' });
+  const lists = h('div', { class: 'lists' });
+
+  const panel = h(
+    'dialog',
+    { class: 'panel', popover: 'manual', 'aria-labelledby': titleId },
+    h('header', {}, h('h2', { id: titleId }, 'Apply Autofill'), close),
+    job,
+    h('div', { class: 'field' }, h('label', { for: resumeSelect.id }, 'Resume'), resumeSelect, resumeHintEl),
+    profileWarn,
+    h('div', { class: 'actions' }, fillButton, h('label', { class: 'check' }, highlightBox, 'Highlight fields')),
+    status,
+    notes,
+    lists,
+    h('p', { class: 'footnote' }, 'Autofill never submits. Check every answer, then submit yourself.'),
+  );
+  launcher.popoverTargetElement = panel; // 自带 aria-expanded
+  container.append(h('div', { class: 'overlay' }, launcher, panel));
+
+  // ---------- 显示 ----------
+
+  function noteEl(note: Note): HTMLParagraphElement {
+    return h('p', { class: note.warn ? 'note warn-text' : 'note' }, note.text);
+  }
+
+  function renderResumes(): void {
+    const keep = state.chosenByMe ? resumeSelect.value : undefined;
+    const options = state.resumes.map((d) => {
+      const option = h('option', { value: d.id }, d.fileName);
+      if (d.tags.length > 0) option.append(` (${d.tags.join(', ')})`);
+      return option;
+    });
+    resumeSelect.replaceChildren(h('option', { value: '' }, 'No resume'), ...options);
+    const ids = new Set(state.resumes.map((d) => d.id));
+    resumeSelect.value = keep !== undefined && (keep === '' || ids.has(keep)) ? keep : (state.choice?.id ?? '');
+    renderResumeHint();
+  }
+
+  function renderResumeHint(): void {
+    const note = state.chosenByMe
+      ? { text: 'Chosen by you.', warn: false }
+      : resumeHint(state.choice, state.resumes.length);
+    resumeHintEl.textContent = note.text;
+    resumeHintEl.classList.toggle('warn-text', note.warn);
+  }
+
+  function render(): void {
+    const { title, company } = state.job;
+    job.replaceChildren(h('strong', {}, title || 'Untitled job'), company ? ` at ${company}` : '');
+
+    const profile = state.profile;
+    profileWarn.hidden = profile === undefined || profile.ok;
+    if (profile && !profile.ok) profileText.textContent = profile.reason;
+    fillButton.disabled = state.busy || !profile?.ok;
+    fillButton.textContent = state.busy ? 'Filling…' : state.report ? 'Fill again' : 'Fill';
+    resumeSelect.disabled = state.busy;
+
+    if (state.busy) status.textContent = 'Filling…';
+    else if (state.error) status.textContent = `Fill stopped: ${state.error}`;
+    else if (state.report) status.textContent = fillSummary(state.report);
+    else status.textContent = '';
+    status.classList.toggle('warn-text', state.error !== undefined);
+
+    const report = state.busy ? undefined : state.report;
+    notes.replaceChildren(
+      ...(report ? [noteEl(resumeNote(report.resume))] : []),
+      ...(state.recordError ? [noteEl({ text: `Not recorded: ${state.recordError}`, warn: true })] : []),
+    );
+    lists.replaceChildren(...(report ? resultLists(report) : []));
+  }
+
+  function resultLists(report: FillReport): HTMLElement[] {
+    const unfilled = report.fields.filter((r) => r.status === 'unfilled');
+    const sensitive = report.fields.filter((r) => r.status === 'filled' && r.sensitive);
+    const sections: HTMLElement[] = [];
+    if (unfilled.length > 0) {
+      sections.push(section('Not filled', unfilled, (r) => r.reason ?? ''));
+    }
+    if (sensitive.length > 0) {
+      sections.push(section('Sensitive answers: check them', sensitive, (r) => r.value ?? ''));
+    }
+    return sections;
+  }
+
+  function section(title: string, results: FieldResult[], detail: (r: FieldResult) => string): HTMLElement {
+    const items = results.map((r) => {
+      const button = h('button', { type: 'button', class: 'jump' }, h('span', { class: 'label' }, r.field.label || '(no label)'));
+      if (r.field.required) button.append(h('span', { class: 'tag' }, 'required'));
+      const text = detail(r);
+      if (text) button.append(h('span', { class: 'detail' }, text));
+      onClick(button, () => void jumpTo(r.field));
+      return h('li', {}, button);
+    });
+    return h('section', {}, h('h3', {}, `${title} (${results.length})`), h('ul', {}, ...items));
+  }
+
+  // ---------- 高亮和跳转 ----------
+
+  function highlightEntries(): HighlightEntry[] {
+    if (state.report) {
+      return state.report.fields.map((r) => ({
+        field: r.field,
+        state: r.status,
+        tip: fieldTip(r.field.label, r.status, { key: r.match?.key, reason: r.reason }),
+      }));
+    }
+    // 还没 Fill：只标出认出来的题，和规则会把它当成哪个 profile key
+    const profile = state.profile?.ok ? state.profile.profile : undefined;
+    return adapter.collectFields(doc).map((field) => {
+      const key = (profile && matchField(field, profile)?.key) ?? field.profileKey;
+      return { field, state: 'found', tip: fieldTip(field.label, 'found', { key }) };
+    });
+  }
+
+  function applyHighlight(): void {
+    if (highlightBox.checked) highlighter.show(highlightEntries());
+    else highlighter.clear();
+  }
+
+  let jumpRound = 0;
+  async function jumpTo(field: FieldDescriptor): Promise<void> {
+    if (!field.el.isConnected) return;
+    const round = ++jumpRound;
+    const reduceMotion = doc.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches ?? false;
+    // Chrome 150+ 的 scrollIntoView 返回滚动结束的 Promise；旧版本返回 undefined，直接往下走
+    const scrolled: unknown = highlightTarget(field).scrollIntoView({
+      behavior: reduceMotion ? 'instant' : 'smooth',
+      block: 'center',
+    });
+    if (scrolled instanceof Promise) await scrolled.catch(() => undefined);
+    if (round !== jumpRound || env.signal.aborted) return; // 滚动途中又点了别的题
+    const focusable = field.inputs?.[0] ?? field.el;
+    if (focusable instanceof HTMLElement) focusable.focus({ preventScroll: true });
+    highlighter.flash(field);
+  }
+
+  // ---------- 读资料、Fill ----------
+
+  async function refresh(): Promise<void> {
+    if (state.busy) return;
+    const [profile, docs] = await Promise.all([deps.loadProfile(), deps.listResumes()]);
+    if (env.signal.aborted || state.busy) return;
+    state.job = adapter.getJobMeta(doc);
+    state.profile = profile;
+    state.resumes = docs.filter((d) => d.kind === 'resume');
+    state.choice = pickResume(state.resumes, { title: state.job.title });
+    renderResumes();
+    render();
+  }
+
+  async function fill(): Promise<void> {
+    if (state.busy) return;
+    state.busy = true;
+    state.error = undefined;
+    state.recordError = undefined;
+    render();
+    try {
+      const profile = await deps.loadProfile();
+      state.profile = profile;
+      if (!profile.ok) return;
+      const resumeId = resumeSelect.value;
+      const resume = resumeId ? await deps.loadResume(resumeId) : undefined;
+      if (resumeId && !resume) throw new Error(`resume "${resumeId}" is gone: upload it again in Settings`);
+
+      const report = await fillForm(adapter, doc, { profile: profile.profile, resume, signal: env.signal });
+      state.report = report;
+      console.info(
+        '[autofill] filled',
+        fillSummary(report),
+        report.fields.map((r) => ({ label: r.field.label, status: r.status, key: r.match?.key, reason: r.reason })),
+      );
+      state.recordError = await record(report, resumeId);
+    } catch (err) {
+      if (env.signal.aborted) return;
+      console.error('[autofill] fill failed', err);
+      state.error = err instanceof Error ? err.message : String(err);
+    } finally {
+      state.busy = false;
+      if (!env.signal.aborted) {
+        render();
+        applyHighlight();
+      }
+    }
+  }
+
+  /** 投递记录经 background 写入；返回出错原因 */
+  async function record(report: FillReport, resumeId: string): Promise<string | undefined> {
+    state.job = adapter.getJobMeta(doc);
+    const message: Message = {
+      type: 'recordFill',
+      record: toFillRecord(report, { url: doc.location.href, ats: adapter.id, meta: state.job, resumeId }),
+    };
+    try {
+      const reply = await deps.send(message);
+      if (reply.ok) return undefined;
+      console.warn('[autofill] fill not recorded', reply.error);
+      return reply.error;
+    } catch (err) {
+      console.warn('[autofill] fill not recorded', err);
+      return err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  // ---------- 事件 ----------
+
+  onClick(close, () => panel.hidePopover());
+  onClick(fillButton, () => void fill());
+  onClick(openSettings, () => void deps.send({ type: 'openOptions' }).catch(() => undefined));
+  env.addEventListener(highlightBox, 'change', applyHighlight);
+  env.addEventListener(resumeSelect, 'change', () => {
+    state.chosenByMe = true;
+    renderResumeHint();
+  });
+  // 每次打开面板都重新读 profile 和简历：可能刚在 Settings 里改过
+  env.addEventListener(panel, 'toggle', (event: Event) => {
+    if ((event as ToggleEvent).newState === 'open') void refresh();
+  });
+
+  /**
+   * 页面加载完自动打开一次，但不抢焦点：dialog 打开时浏览器会把焦点移进来，
+   * 这不是我点开的，焦点还给页面原来的元素（没有就清掉）
+   */
+  function openWithoutFocus(): void {
+    const previous = doc.activeElement;
+    panel.showPopover(); // 触发 toggle → refresh
+    if (previous instanceof HTMLElement && previous !== doc.body) {
+      previous.focus({ preventScroll: true }); // 本来就在那儿，不需要滚动
+      return;
+    }
+    const root = panel.getRootNode();
+    const focused = root instanceof ShadowRoot ? root.activeElement : doc.activeElement;
+    if (focused instanceof HTMLElement && panel.contains(focused)) focused.blur();
+  }
+
+  render();
+  openWithoutFocus();
+  return {
+    remove() {
+      highlighter.remove();
+      container.replaceChildren();
+    },
+  };
+}

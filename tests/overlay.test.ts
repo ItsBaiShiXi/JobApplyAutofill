@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+// 浮层里不依赖浏览器布局的部分：debug 高亮、显示的文字、投递记录。
+// 浮层本身（popover、点击、滚动）在 e2e 的 overlay.spec.ts 里测。
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { collectFields } from '@/lib/adapters/collect';
+import type { FieldDescriptor } from '@/lib/adapters/types';
+import type { FieldResult, FillReport } from '@/lib/fill/fillForm';
+import { toFillRecord } from '@/lib/fill/record';
+import { createHighlighter, highlightTarget } from '@/lib/overlay/highlight';
+import { fieldTip, fillSummary, resumeHint, resumeNote } from '@/lib/overlay/text';
+import { MessageSchema } from '@/utils/messages';
+
+function fields(html: string): Map<string, FieldDescriptor> {
+  document.body.innerHTML = `<form>${html}</form>`;
+  return new Map(collectFields(document.body).map((f) => [f.label, f]));
+}
+
+function get<K, V>(map: Map<K, V>, key: K): V {
+  const value = map.get(key);
+  if (value === undefined) throw new Error(`missing ${String(key)}`);
+  return value;
+}
+
+const FORM = `
+  <label for="name">Name</label><input id="name" title="Your legal name">
+  <div role="group" aria-labelledby="rl"><div id="rl">Resume/CV</div><label for="resume">Attach</label><input type="file" id="resume"></div>
+  <fieldset><legend>Authorized?</legend>
+    <label><input type="radio" name="a" value="1">Yes</label><label><input type="radio" name="a" value="0">No</label>
+  </fieldset>
+  <label id="g-label" for="gender">Gender</label>
+  <div class="select__control"><div class="select__value-container"><input id="gender" role="combobox" aria-labelledby="g-label"></div></div>
+`;
+
+afterEach(() => {
+  document.body.innerHTML = '';
+  document.head.innerHTML = '';
+  vi.useRealTimers();
+});
+
+describe('highlightTarget', () => {
+  it('outlines the whole upload group, radio group and react-select control', () => {
+    const f = fields(FORM);
+    expect(highlightTarget(get(f, 'Name')).id).toBe('name');
+    expect(highlightTarget(get(f, 'Attach')).getAttribute('role')).toBe('group'); // 通用 collectFields 读按钮上的字；Greenhouse adapter 会改成组的题目
+    expect(highlightTarget(get(f, 'Authorized?')).tagName).toBe('FIELDSET');
+    expect(highlightTarget(get(f, 'Gender')).className).toBe('select__control');
+  });
+});
+
+describe('createHighlighter', () => {
+  it('marks fields with their state and a tooltip, and restores the page on clear', () => {
+    const f = fields(FORM);
+    const highlighter = createHighlighter(document, setTimeout);
+    highlighter.show([
+      { field: get(f, 'Name'), state: 'filled', tip: 'Name\nfilled' },
+      { field: get(f, 'Gender'), state: 'unfilled', tip: 'Gender\nnot filled' },
+    ]);
+    const name = document.getElementById('name');
+    const control = document.querySelector('.select__control');
+    expect(name?.getAttribute('data-autofill-state')).toBe('filled');
+    expect(name?.title).toBe('Name\nfilled');
+    expect(control?.getAttribute('data-autofill-state')).toBe('unfilled');
+    expect(document.getElementById('apply-autofill-highlight')).not.toBeNull();
+
+    // 再显示一次：旧的先清掉
+    highlighter.show([{ field: get(f, 'Gender'), state: 'filled', tip: 'Gender' }]);
+    expect(name?.hasAttribute('data-autofill-state')).toBe(false);
+    expect(name?.title).toBe('Your legal name');
+
+    highlighter.clear();
+    expect(document.querySelectorAll('[data-autofill-state]')).toHaveLength(0);
+    expect(control?.hasAttribute('title')).toBe(false);
+    expect(name?.title).toBe('Your legal name');
+  });
+
+  it('flashes a field and stops after the last flash ends', () => {
+    vi.useFakeTimers();
+    const f = fields(FORM);
+    const highlighter = createHighlighter(document, setTimeout);
+    const name = document.getElementById('name');
+    highlighter.flash(get(f, 'Name'));
+    expect(name?.hasAttribute('data-autofill-flash')).toBe(true);
+    vi.advanceTimersByTime(2000);
+    highlighter.flash(get(f, 'Name')); // 连点：第一次的定时器不能提前收掉第二次
+    vi.advanceTimersByTime(1000);
+    expect(name?.hasAttribute('data-autofill-flash')).toBe(true);
+    vi.advanceTimersByTime(2000);
+    expect(name?.hasAttribute('data-autofill-flash')).toBe(false);
+  });
+
+  it('remove() takes everything off the page', () => {
+    const f = fields(FORM);
+    const highlighter = createHighlighter(document, setTimeout);
+    highlighter.show([{ field: get(f, 'Name'), state: 'kept', tip: 'Name' }]);
+    highlighter.flash(get(f, 'Authorized?'));
+    highlighter.remove();
+    expect(document.querySelectorAll('[data-autofill-state], [data-autofill-flash]')).toHaveLength(0);
+    expect(document.getElementById('apply-autofill-highlight')).toBeNull();
+  });
+});
+
+const report = (fields: Partial<FieldResult>[], resume: FillReport['resume'] = { status: 'none' }): FillReport => ({
+  resume,
+  fields: fields.map((r, i) => ({
+    field: { el: document.createElement('input'), label: `Q${i}`, kind: 'text', required: false },
+    status: 'filled',
+    ...r,
+  })),
+});
+
+describe('overlay text', () => {
+  it('explains the resume choice', () => {
+    expect(resumeHint({ id: 'r', reason: 'title', matched: ['robotics', 'perception'] }, 2).text).toBe(
+      'Matched: robotics, perception',
+    );
+    expect(resumeHint({ id: 'r', reason: 'default', matched: [] }, 2)).toMatchObject({ warn: false });
+    expect(resumeHint(undefined, 2)).toMatchObject({ warn: true });
+    expect(resumeHint(undefined, 0).text).toMatch(/No resume saved/);
+  });
+
+  it('summarizes a fill', () => {
+    const r = report([{ status: 'filled' }, { status: 'filled' }, { status: 'kept' }, { status: 'unfilled' }]);
+    expect(fillSummary(r)).toBe('Filled 2 · already had a value 1 · not filled 1');
+    expect(resumeNote({ status: 'uploaded', fileName: 'ada.pdf' })).toEqual({
+      text: 'Resume uploaded: ada.pdf',
+      warn: false,
+    });
+    expect(resumeNote({ status: 'unconfirmed', fileName: 'ada.pdf', reason: 'not shown' }).warn).toBe(true);
+  });
+
+  it('tooltips say the state in words, not only by color', () => {
+    expect(fieldTip('Email', 'filled', { key: 'personal.email' })).toBe('Email\n[autofill] filled · personal.email');
+    expect(fieldTip('', 'unfilled', { reason: 'no answer in profile' })).toBe(
+      '(no label)\n[autofill] not filled · no answer in profile',
+    );
+  });
+});
+
+describe('toFillRecord', () => {
+  it('counts answered fields and lists the unfilled ones, in a shape the background accepts', () => {
+    const r = report([
+      { status: 'filled' },
+      { status: 'kept' },
+      { status: 'unfilled', field: { el: document.createElement('input'), label: 'Salary?', kind: 'text', required: true } },
+    ]);
+    const record = toFillRecord(r, {
+      url: 'https://job-boards.greenhouse.io/acme/jobs/1',
+      ats: 'greenhouse',
+      meta: { company: 'Acme', title: 'Engineer', jdText: 'long text' },
+      resumeId: 'resume-default',
+    });
+    expect(record).toEqual({
+      url: 'https://job-boards.greenhouse.io/acme/jobs/1',
+      company: 'Acme',
+      title: 'Engineer',
+      ats: 'greenhouse',
+      resumeId: 'resume-default',
+      filledFields: 2,
+      unfilledLabels: ['Salary?'],
+      llmAnswers: [],
+      status: 'filled',
+    });
+    expect(MessageSchema.safeParse({ type: 'recordFill', record }).success).toBe(true);
+  });
+});

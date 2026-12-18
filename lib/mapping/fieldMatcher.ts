@@ -60,7 +60,8 @@ export function matchField(field: MatchableField, profile: Profile): FieldMatch 
 
   const fromKey = (key: ProfileKey, source: FieldMatch['source']): FieldMatch | undefined => {
     const value = profileValue(profile, key);
-    return value && fits(value, field.kind) ? { key, value, source, mode: 'loose', ...tag } : undefined;
+    if (!value || !fits(value, field.kind)) return undefined;
+    return { key, value, source, mode: value.type === 'text' && value.exact ? 'strict' : 'loose', ...tag };
   };
 
   // adapter 认出来的字段说了算：profile 里没有这个值就不填，不再往下找

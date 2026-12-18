@@ -76,6 +76,40 @@ describe('profileValue', () => {
     expect(profileValue(p, 'education.0.startMonth')).toMatchObject({ text: 'September', alternatives: ['09', '9', 'Sep'] });
   });
 
+  it('"City, State" also comes spelled out, the way Greenhouse\'s city search writes it', () => {
+    expect(profileValue(testProfile(), 'personal.location.cityState')).toEqual({
+      type: 'text',
+      text: 'San Francisco, CA',
+      alternatives: ['San Francisco, California, United States', 'San Francisco, California', 'San Francisco, CA, United States'],
+      exact: true,
+    });
+    const toronto = testProfile((x) => {
+      if (x.personal) x.personal.location = { city: 'Toronto', state: 'ON', country: 'Canada', zip: '' };
+    });
+    expect(profileValue(toronto, 'personal.location.cityState')).toMatchObject({
+      text: 'Toronto, ON',
+      alternatives: ['Toronto, ON, Canada'],
+    });
+  });
+
+  it('school: exact match only', () => {
+    const m = must(matchField({ label: 'School', kind: 'combobox', profileKey: 'education.0.school' }, testProfile()));
+    expect(m.mode).toBe('strict');
+    expect(chooseOptionIndex(m, ['Berkeley College', 'University of California - Berkeley'])).toBe(1);
+    expect(chooseOptionIndex(m, ['University of California, Berkeley Extension'])).toBeUndefined();
+  });
+
+  it('picks the city from real Greenhouse search results, not South San Francisco', () => {
+    const m = must(matchField({ label: 'Location (City)', kind: 'combobox', profileKey: 'personal.location.cityState' }, testProfile()));
+    const results = [
+      'San Francisco, California, United States',
+      'South San Francisco, California, United States',
+      'Aguacaliente o San Francisco, Cartago, Costa Rica',
+    ];
+    expect(chooseOptionIndex(m, results)).toBe(0);
+    expect(chooseOptionIndex(m, results.slice(1))).toBeUndefined();
+  });
+
   it('preferred name falls back to the first name', () => {
     expect(profileValue(testProfile(), 'personal.preferredName')).toEqual({ type: 'text', text: 'Ada' });
     const p = testProfile((x) => {

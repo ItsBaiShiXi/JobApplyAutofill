@@ -67,6 +67,7 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   └── popup/                    # index.html + main.tsx
 ├── lib/
 │   ├── background/
+│   │   ├── handleMessage.ts      # 消息路由：校验发送方和内容，写投递记录、打开 options 页
 │   │   ├── llm.ts                # Claude API 封装 + 缓存
 │   │   └── queue.ts              # 岗位队列：导入、开 tab、状态更新
 │   ├── engine/                   # 通用填表原语（与 ATS 无关）
@@ -80,6 +81,7 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   ├── events.ts             # realClick、pressKey
 │   │   └── index.ts
 │   ├── adapters/
+│   │   ├── index.ts              # 已实现的 adapter 清单 + detectAdapter
 │   │   ├── types.ts              # AtsAdapter 接口
 │   │   ├── greenhouse.ts
 │   │   ├── lever.ts
@@ -90,7 +92,10 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   ├── fieldMatcher.ts       # label → profile key
 │   │   ├── rules.ts              # 正则 / 关键词表
 │   │   └── sensitive.ts          # 敏感题识别（范围比 rules 宽）
-│   └── overlay/                  # 浮层 UI（原生 DOM）：Fill / Review / Mark submitted
+│   ├── fill/
+│   │   ├── fillForm.ts           # 点 Fill 之后的流程：上传简历 → 找题 → 定值 → 写入，最多扫 3 遍
+│   │   └── record.ts             # FillReport → 投递记录
+│   └── overlay/                  # 浮层 UI（原生 DOM）：Fill / Review / Mark submitted；highlight.ts 是 debug 高亮
 ├── utils/                        # WXT 会自动导入这里的导出
 │   ├── storage.ts                # storage.defineItem：profile、文档
 │   ├── profile.ts                # Profile 类型 + zod schema
@@ -124,15 +129,11 @@ export default defineConfig({
 ```
 
 ```ts
-// entrypoints/ats.content/index.ts
+// entrypoints/ats.content/index.ts（简化）
 import "./overlay.css";
 
 export default defineContentScript({
-  matches: [
-    "https://boards.greenhouse.io/*", "https://job-boards.greenhouse.io/*",
-    "https://jobs.lever.co/*", "https://jobs.ashbyhq.com/*",
-    "https://*.myworkdayjobs.com/*",
-  ],
+  matches: ATS_MATCHES,             // lib/adapters/ats.ts 里的域名清单
   allFrames: true,
   runAt: "document_idle",
   cssInjectionMode: "ui",           // CSS 只注入到 Shadow DOM，不污染申请页
@@ -145,11 +146,14 @@ export default defineContentScript({
       name: "apply-autofill",
       position: "inline",
       anchor: "body",
-      onMount(container) {
-        mountOverlay(container, adapter);   // lib/overlay，原生 DOM
-      },
+      isolateEvents: true,          // 在浮层里打字不触发页面快捷键
+      onMount: (container) => mountOverlay(container, { adapter, doc: document, env: ctx, ... }),  // lib/overlay，原生 DOM
+      onRemove: (overlay) => overlay?.remove(),
     });
-    ui.mount();
+    // 表单是 React 渲染的，要等它出来；站内跳转（pushState）换了岗位就拿掉旧浮层重来
+    const mountWhenFormAppears = async () => { ui.remove(); await waitFor(() => adapter.isApplicationForm(document), ...); ui.mount(); };
+    ctx.addEventListener(window, "wxt:locationchange", mountWhenFormAppears);
+    await mountWhenFormAppears();
   },
 });
 ```
@@ -411,14 +415,15 @@ export interface AtsAdapter {
 - 说明文字读 `aria-describedby`（跳过错误提示和占位文字）和 `aria-description`；必填看 `required` / `aria-required`
 - 同一个 fieldset / radiogroup 里 name 相同的 radio、checkbox 合成一道题，题目取 legend；单独一个 checkbox（“我同意……”）自成一题
 
-填表主流程（`entrypoints/ats.content/index.ts`）：
+填表主流程（入口 `entrypoints/ats.content/index.ts`，流程在 `lib/fill/fillForm.ts`）：
 
-1. `detect` 选出 adapter；如果当前是 JD 页，浮层显示 "Open application"
-2. 先上传简历，再等 ATS 解析完成（等待 loading 消失，或者固定等 3 秒）
-3. 先填 adapter 认出来的字段（`profileKey`），已经有值的字段默认跳过（ATS 从简历里解析出来的值可能比我的更准，覆盖前在 Review 里提示）
-4. 对其余字段跑 `fieldMatcher`（autocomplete → 题目规则 → 答案库）→ 填上能确定的
-5. 剩下的必填自由文本题和没匹配上的选择题，交给 LLM 生成候选，进入 Review 面板
-6. 生成 FillReport：已填数、未填 label 列表、LLM 答案；写入 applications
+1. `detect` 选出 adapter，等申请表出来再挂浮层（站内跳转换了岗位就重来）；如果当前是 JD 页，浮层显示 "Open application"（Lever / Ashby 才有单独的 JD 页，Phase 2）
+2. 先上传简历，等页面显示出文件名（最多 10 秒）；页面已经显示这个文件名、或上传框里已有文件，就不重复上传
+3. `collectFields` 找题，每题走 `fieldMatcher`（adapter 认出的 `profileKey` → autocomplete → 题目规则 → 答案库），按题型写入：文本框 `setText`，原生下拉和 react-select 先读全部选项挑（strict），挑不出来的文字值再拿值去搜（城市、学校）；radio 按选项挑，单个 checkbox 按布尔值
+4. 已经有值的题不动（ATS 从简历里解析出来的值可能比我的更准；以后覆盖前在 Review 里提示）；再点一次 Fill，上次填的都算“已有值”
+5. 填完再扫一遍，填后来才出现的题（选了 Hispanic = No 才出现的 race 题），最多扫 3 遍；填的过程中被页面拿掉的题不报告
+6. 生成 FillReport：每题的状态（filled / kept / unfilled）、写进去的值、匹配到的 key、没填的原因（"salary: fill in yourself"、"needs your confirmation"、"no answer in profile"……）；经 background 按 URL upsert 一条 applications 记录
+7. （Phase 3）剩下的必填自由文本题和没匹配上的选择题，交给 LLM 生成候选，进入 Review 面板
 
 | ATS | URL 特征 | 结构 | 主要难点 | 顺序 |
 | --- | --- | --- | --- | --- |
@@ -496,6 +501,7 @@ export interface AtsAdapter {
 - "U.S. person"、ITAR / export control、“公民或绿卡”映射到 `workAuth.usPerson`：公民答“是”，非公民不答（可能是绿卡，profile 里没记）
 - 面试无障碍安排（accommodation）不算 EEO 的残障题
 - 规则从 profile 取值见 `lib/mapping/profileValue.ts`：派生值有全名、"城市, 州"、毕业年份 / 月份（月份下拉也认 "05"、"5"、"May"）；没写别名时 preferred name 用名字；学位、国家带常见写法，例如 "Bachelor of Science" 也能选中 "Bachelor's Degree"
+- 地名和学校名只认完全一致的选项（strict）：Greenhouse 搜 "San Francisco, CA" 会同时出 "South San Francisco, California, United States"，学校也有 "…Berkeley Extension" 这种。所以 "城市, 州" 另外带上 Greenhouse 的写法（美国的州写全称、加 "United States"：`San Francisco, California, United States`），挑不出唯一完全一致的就不填"
 - 测试对照 5 个 Greenhouse 页面逐题写明结论（`tests/greenhouse.test.ts`，经过 adapter 的 collectFields 再匹配）
 
 ```ts
@@ -634,6 +640,15 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 | 界面 | 位置 | 功能 |
 | --- | --- | --- |
 | 页内浮层 | content script 挂一个 Shadow DOM 容器到页面右下角，样式不会和页面互相污染 | 显示检测到的 ATS 和岗位；简历下拉选择（默认是自动挑的那份，显示理由）；按钮 Fill / Review answers / Mark submitted / Skip；填完后显示“已填 N 个，未填 M 个”，点未填项会滚动到对应字段并高亮 |
+
+浮层的实现（Phase 1，`lib/overlay/`）：
+
+- 右下角一个 Autofill 按钮，面板是非模态的 `<dialog popover="manual">`：在 top layer 里、不挡页面操作、不会点外面就关；有关闭按钮
+- 页面加载完自动打开一次，但不抢焦点（焦点还给页面原来的元素）；点 Autofill 按钮打开时焦点落在 Fill 上
+- 面板内容：岗位和公司、简历下拉 + 理由、Fill（没有 profile 时禁用，显示 “Open Settings”）、Highlight fields 开关、`role="status"` 的统计（“Filled N · already had a value K · not filled M”）、简历上传结果、没填的题和填了的敏感题两个列表；点列表里的题会滚过去、聚焦、闪几下（尊重 prefers-reduced-motion）
+- Shadow DOM 是 open 的，页面脚本摸得到按钮：按钮只响应 `isTrusted` 的真实点击，页面不能替我点 Fill 把 profile 填进去读走
+- debug 高亮（`highlight.ts`）：页面里加一个 `<style>`，字段上加 `data-autofill-state` 和 `title`（题目 + 状态 + profile key / 原因），关掉时原样还原。Fill 之前标“认出来了”（紫），之后按结果：绿实线 = 填了，灰点线 = 本来有值，红虚线 = 没填；蓝色留给 Phase 3 的 LLM 答案。状态不只靠颜色，线型和 title 都不同
+- content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled；`openOptions` 打开设置页
 | Side panel | `chrome.sidePanel`，在多个标签页之间保持打开 | 队列列表（按状态筛选）；导入 JSON / CSV；"Open next" 按钮；投递记录；导出 CSV |
 | Options 页 | 独立页面 | 编辑 profile（表单 + 原始 JSON 两种模式）；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
 | Popup | 工具栏图标 | 今天已投数量、打开 side panel、全局启用/暂停 |
@@ -699,9 +714,10 @@ priority 1–3，1 最高。
 - [x] `mapping/rules.ts` + `fieldMatcher`（含类型兼容检查）+ `pickBoolean` + 单元测试（正例和反例都要有）；`sensitive.ts` 的识别部分也提前写了，拦截同意类题和薪资题现在就要用
 - [x] `adapters/greenhouse.ts`：只支持新版 job-boards 表单，选择器见「ATS adapter 设计」；测试对照 fixture 旁边的 `.questions.json`，确认每道题都被找到（题目、必填、多选都对得上），e2e 在真实 Chromium 里再跑一遍
 - [x] `lib/docs/pickResume.ts`：按岗位标题自动挑简历 + 单元测试
-- [ ] 页内浮层：简历下拉框（默认自动挑的那份）、Fill 按钮、已填/未填统计、debug 高亮
+- [x] 页内浮层：简历下拉框（默认自动挑的那份）、Fill 按钮、已填/未填统计、debug 高亮（e2e：`tests/e2e/overlay.spec.ts` 在挂到 job-boards.greenhouse.io 上的测试申请页里点 Fill）
 - [x] `jobKey` 把 Greenhouse 直链、旧域名和内嵌 iframe 链接统一成 `job-boards.greenhouse.io/<公司>/jobs/<id>`（丢掉 `validityToken`）
-- [ ] 每次填表按 URL upsert 一条 applications 记录（经 background 写入）
+- [x] 每次填表按 URL upsert 一条 applications 记录（经 background 写入）
+- [ ] 真实 Greenhouse 页面冒烟测试：只点 Fill，人工核对，不提交
 
 **Phase 2 · Lever + Ashby + 兜底**
 
