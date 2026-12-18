@@ -1,0 +1,25 @@
+// 敏感题识别：范围故意比 RULES 宽，宁可把普通题误判成敏感题。
+// - 规则认得出的敏感题照常自动填（rules.ts）
+// - 规则认不出的：交给 LLM 时只附固定事实，结果永远进 Review、标“敏感”（Phase 3）
+// - salary：每次手填；consent（仲裁、AI 政策、“我已阅读并同意”）：不自动选、不交给 LLM，进 Review 由我确认
+// 输入是 normLabel 规范化过的题目文字（小写、无标点）。
+
+export type SensitiveCategory = 'work_auth' | 'eeo' | 'background' | 'salary' | 'consent';
+
+const SENSITIVE: [RegExp, SensitiveCategory][] = [
+  [
+    /\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand)|terms (and )?conditions|privacy (policy|notice)|ai (policy|guidelines?))\b/,
+    'consent',
+  ],
+  [/\b(salary|compensation|pay range|expected pay|desired pay)\b/, 'salary'],
+  [
+    /\b(visa|sponsor\w*|authori[sz]\w*|citizen\w*|h ?1 ?b|green card|permanent resident|immigration|itar|export controls?|u ?s persons?|clearance)\b/,
+    'work_auth',
+  ],
+  [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender)\b/, 'eeo'],
+  [/\b(criminal|convict\w*|felony|background check)\b/, 'background'],
+];
+
+export function sensitiveCategory(normalizedLabel: string): SensitiveCategory | undefined {
+  return SENSITIVE.find(([re]) => re.test(normalizedLabel))?.[1];
+}

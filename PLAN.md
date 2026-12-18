@@ -464,7 +464,17 @@ export interface AtsAdapter {
 - 单元测试除了正例，还要有一组“不该命中”的反例，例如 "Describe your open source contributions"、"How do you embrace feedback?"、"Do you have a bachelor's degree?"、"Would you like to receive emails about future roles?"、"Will you require relocation assistance?"
 - 闭环：Review 里确认过的答案进答案库，下次同一题直接复用；每周把出现最多的 `unfilledLabels` 补进规则
 
-**规则匹配（`mapping/rules.ts`）**：label 先归一化（转小写、去标点、去掉 "\*"、"(optional)"），再按顺序逐条匹配，命中第一条就停。顺序有讲究：how did you hear 要放在 linkedin 前面，因为它的 label 里常带 "e.g. LinkedIn"。
+**规则匹配（`mapping/rules.ts`）**：label 先归一化（转小写、去标点、去掉 "\*"、"(optional)"、题号），再按顺序逐条匹配，命中第一条就停（题型不对也不再往下找）。顺序有讲究：how did you hear 要放在 linkedin 前面，因为它的 label 里常带 "e.g. LinkedIn"。
+
+下面是最初的草稿，**实际规则表以 `lib/mapping/rules.ts` 为准**。实现时比草稿更严的地方：
+
+- 姓名、邮箱、电话、链接加了锚点，只写进单行文本框（"Emergency contact phone"、"Describe a GitHub project" 都不会被填）
+- “授权”和 sponsorship 问在同一句：带 "without sponsorship" 的单独算（`workAuth.authorizedWithoutSponsorship`），其余的认出来但不答
+- 题目点名了别的国家（"authorized to work in Canada"）：工作授权 / sponsorship 规则不答
+- "U.S. person"、ITAR / export control、“公民或绿卡”映射到 `workAuth.usPerson`：公民答“是”，非公民不答（可能是绿卡，profile 里没记）
+- 面试无障碍安排（accommodation）不算 EEO 的残障题
+- 规则从 profile 取值见 `lib/mapping/profileValue.ts`：派生值有全名、"城市, 州"、毕业年份；学位、国家带常见写法，例如 "Bachelor of Science" 也能选中 "Bachelor's Degree"
+- 测试对照 3 个 Greenhouse 页面逐题写明结论（`tests/rules.test.ts`）
 
 ```ts
 type FieldKind = FieldDescriptor["kind"];
@@ -504,7 +514,7 @@ export const RULES: { re: RegExp; key: string; kinds?: FieldKind[] }[] = [
 ];
 ```
 
-布尔值写入选择题用专门的 `pickBoolean`：先找以 Yes / No 开头的选项；找不到再看否定词（not、no、don't、do not），`true` 选唯一一个不含否定词的选项，`false` 选唯一一个含否定词的选项；不是恰好一个就放弃。规则没命中时，先查 `profile.answers` 里有没有同一个归一化 label 的历史答案，有就直接复用。
+布尔值写入选择题用专门的 `pickBoolean`：先找以 Yes / No 开头的选项，必须恰好一个；找不到再看否定词（not、no、don't、do not），但只在去掉 "Prefer not to say" 这类选项后恰好剩两个、其中恰好一个带否定词时才选，三个以上选项不靠否定词推断。规则没命中时，先查 `profile.answers` 里有没有同一个归一化 label 的历史答案，有就直接复用；敏感题复用时只接受精确匹配的选项，同意类题和薪资题不复用。
 
 **敏感题**（工作授权、sponsorship、公民身份、EEO、背景调查、薪资）答错会有实际后果，单独处理：
 
@@ -515,6 +525,7 @@ export const RULES: { re: RegExp; key: string; kinds?: FieldKind[] }[] = [
 
 ```ts
 // lib/mapping/sensitive.ts：范围故意比 RULES 宽，宁可把普通题误判成敏感题
+// 实际实现把 consent 放在最前："I certify that I am authorized to work" 按同意类处理，要本人确认
 export type SensitiveCategory = "work_auth" | "eeo" | "background" | "salary" | "consent";
 
 const SENSITIVE: [RegExp, SensitiveCategory][] = [
@@ -663,7 +674,7 @@ priority 1–3，1 最高。
 
 - [x] 采集 3 个 Greenhouse fixture，其中一个是公司官网内嵌的 iframe 版（anthropic、anduril、nuro-embed，附公开 API 的题目 JSON）
 - [x] `engine/`：`setNativeValue`、`uploadDoc`、`realClick`、`pickOption`、`waitFor`、`labelFor`，外加 react-select 的读选项 / 选择
-- [ ] `mapping/rules.ts` + `fieldMatcher`（含类型兼容检查）+ `pickBoolean` + 单元测试（正例和反例都要有）
+- [x] `mapping/rules.ts` + `fieldMatcher`（含类型兼容检查）+ `pickBoolean` + 单元测试（正例和反例都要有）；`sensitive.ts` 的识别部分也提前写了，拦截同意类题和薪资题现在就要用
 - [ ] `adapters/greenhouse.ts`：只支持新版 job-boards 表单，选择器见「ATS adapter 设计」；测试对照 fixture 旁边的 `.questions.json`，确认每道题都被找到
 - [ ] `lib/docs/pickResume.ts`：按岗位标题自动挑简历 + 单元测试
 - [ ] 页内浮层：简历下拉框（默认自动挑的那份）、Fill 按钮、已填/未填统计、debug 高亮
@@ -682,7 +693,7 @@ priority 1–3，1 最高。
 - [ ] `background/llm.ts`：调用 Claude API、JSON 解析失败时重试一次、请求缓存
 - [ ] 收集待答题 → 合并成一次调用 → Review 面板 → Apply answers
 - [ ] 答案库读写，options 页可编辑
-- [ ] `mapping/sensitive.ts` + 单元测试；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”
+- [ ] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”
 
 **Phase 4 · 队列 + Side panel**
 

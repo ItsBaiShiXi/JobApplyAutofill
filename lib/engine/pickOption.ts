@@ -12,6 +12,11 @@ export function normText(text: string): string {
 
 const PLACEHOLDER = /^(select|choose|please select|please choose)\b/;
 
+/** 规范化后的选项文字是不是空选项或 "Select..." 这类占位项 */
+export function isPlaceholderOption(normalized: string): boolean {
+  return normalized === '' || PLACEHOLDER.test(normalized);
+}
+
 export type PickMode = 'loose' | 'strict';
 
 /**
@@ -29,7 +34,7 @@ export function pickOptionIndex(
 ): number | undefined {
   const items = options
     .map((text, index) => ({ index, text: normText(text) }))
-    .filter((o) => o.text !== '' && !PLACEHOLDER.test(o.text));
+    .filter((o) => !isPlaceholderOption(o.text));
   for (const w of wanted.map(normText).filter(Boolean)) {
     const exact = items.filter((o) => o.text === w);
     if (exact.length === 1) return exact[0]?.index;

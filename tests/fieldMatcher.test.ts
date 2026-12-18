@@ -1,0 +1,215 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { checkedFor, chooseOptionIndex, matchField, textFor, type FieldMatch } from '@/lib/mapping/fieldMatcher';
+import { degreeAlternatives, profileValue } from '@/lib/mapping/profileValue';
+import { normLabel } from '@/lib/mapping/rules';
+import { sensitiveCategory } from '@/lib/mapping/sensitive';
+import { testProfile } from './testProfile';
+
+type ApiQuestion = { fields: { name: string; values: { label: string }[] }[] };
+
+/** fixture 旁边 .questions.json 里某道题的选项（真实写法） */
+function optionsOf(fixture: string, fieldName: string): string[] {
+  const data = JSON.parse(readFileSync(`fixtures/greenhouse/${fixture}.questions.json`, 'utf8')) as {
+    questions: ApiQuestion[];
+    compliance?: { questions: ApiQuestion[] }[];
+  };
+  const all = [...data.questions, ...(data.compliance ?? []).flatMap((c) => c.questions)];
+  const field = all.flatMap((q) => q.fields).find((f) => f.name === fieldName);
+  if (!field) throw new Error(`no field ${fieldName} in ${fixture}`);
+  return field.values.map((v) => v.label);
+}
+
+const must = (m: FieldMatch | undefined): FieldMatch => {
+  expect(m).toBeDefined();
+  return m as FieldMatch;
+};
+
+/** 匹配 + 在给定选项里挑一个，返回选中的文字 */
+function answer(label: string, options: string[], profile = testProfile()): string | undefined {
+  const match = matchField({ label, kind: 'combobox' }, profile);
+  if (!match) return undefined;
+  const i = chooseOptionIndex(match, options);
+  return i === undefined ? undefined : options[i];
+}
+
+describe('sensitiveCategory', () => {
+  it.each([
+    ['do you require visa sponsorship', 'work_auth'],
+    ['are you a u s citizen', 'work_auth'],
+    ['veteran status', 'eeo'],
+    ['what are your pronouns', 'eeo'],
+    ['have you ever been convicted of a felony', 'background'],
+    ['what are your salary expectations', 'salary'],
+    ['please read the arbitration agreement below', 'consent'],
+    ['ai policy for application', 'consent'],
+    // 同意类优先：“我保证我有工作授权”也是要本人确认的声明
+    ['i certify that i am authorized to work in the u s', 'consent'],
+  ])('%s → %s', (label, category) => {
+    expect(sensitiveCategory(label)).toBe(category);
+  });
+
+  it('leaves ordinary questions alone', () => {
+    expect(sensitiveCategory('why anthropic')).toBeUndefined();
+    expect(sensitiveCategory('linkedin profile')).toBeUndefined();
+  });
+});
+
+describe('profileValue', () => {
+  it('derives full name, "City, State" and graduation year', () => {
+    const p = testProfile();
+    expect(profileValue(p, 'personal.fullName')).toEqual({ type: 'text', text: 'Ada Lovelace' });
+    expect(profileValue(p, 'personal.location.cityState')).toMatchObject({ text: 'San Francisco, CA' });
+    expect(profileValue(p, 'education.0.endYear')).toEqual({ type: 'text', text: '2026' });
+    expect(profileValue(p, 'education.0.end')).toEqual({ type: 'month', ym: '2026-05' });
+  });
+
+  it('empty and unknown values give nothing', () => {
+    const p = testProfile((x) => {
+      x.personal.preferredName = '';
+      x.preferences = { relocate: null };
+    });
+    expect(profileValue(p, 'personal.preferredName')).toBeUndefined();
+    expect(profileValue(p, 'preferences.relocate')).toBeUndefined();
+    expect(profileValue(p, 'answers.how_did_you_hear')).toMatchObject({ text: 'LinkedIn' });
+  });
+
+  it('current company only comes from a current job, not a past internship', () => {
+    expect(profileValue(testProfile(), 'experience.current.company')).toBeUndefined();
+    const working = testProfile((x) => {
+      x.experience = [{ company: 'Babbage Labs', title: 'Engineer', start: '2026-06', current: true }];
+    });
+    expect(profileValue(working, 'experience.current.company')).toMatchObject({ text: 'Babbage Labs' });
+  });
+
+  it('U.S. person: yes for a citizen, unknown otherwise (could be a green card holder)', () => {
+    expect(profileValue(testProfile(), 'workAuth.usPerson')).toEqual({ type: 'bool', value: true });
+    const nonCitizen = testProfile((x) => {
+      x.workAuth = { usCitizen: false, authorizedUS: true, needsSponsorshipNow: false, needsSponsorshipFuture: false };
+    });
+    expect(profileValue(nonCitizen, 'workAuth.usPerson')).toBeUndefined();
+  });
+
+  it('authorized without sponsorship', () => {
+    const withAuth = (authorizedUS: boolean, needsSponsorshipNow: boolean, needsSponsorshipFuture: boolean) =>
+      profileValue(
+        testProfile((x) => {
+          x.workAuth = { usCitizen: false, authorizedUS, needsSponsorshipNow, needsSponsorshipFuture };
+        }),
+        'workAuth.authorizedWithoutSponsorship',
+      );
+    expect(withAuth(true, false, false)).toEqual({ type: 'bool', value: true });
+    expect(withAuth(false, true, true)).toEqual({ type: 'bool', value: false });
+    expect(withAuth(true, false, true)).toBeUndefined(); // OPT：现在可以工作，将来需要 sponsorship
+  });
+
+  it('degree alternatives', () => {
+    expect(degreeAlternatives('Bachelor of Science')[0]).toBe("Bachelor's Degree");
+    expect(degreeAlternatives('B.S.')[0]).toBe("Bachelor's Degree");
+    expect(degreeAlternatives('M.S. in Robotics')[0]).toBe("Master's Degree");
+    expect(degreeAlternatives('MBA')[0]).toBe('MBA');
+    expect(degreeAlternatives('Ph.D.')[0]).toBe('Doctorate');
+    expect(degreeAlternatives('Certificate')).toEqual([]);
+  });
+});
+
+describe('matchField', () => {
+  it('rules win and carry the sensitive category', () => {
+    const m = must(matchField({ label: 'Do you require visa sponsorship?', kind: 'combobox' }, testProfile()));
+    expect(m).toMatchObject({ key: 'workAuth.needsSponsorshipFuture', source: 'rule', mode: 'loose', sensitive: 'work_auth' });
+    expect(m.value).toEqual({ type: 'bool', value: false });
+  });
+
+  it('reuses an answer I confirmed before, by normalized question text', () => {
+    const p = testProfile((x) => {
+      x.answers = { 'have you ever interviewed at anthropic before': 'No' };
+    });
+    const m = must(matchField({ label: 'Have you ever interviewed at Anthropic before?*', kind: 'combobox' }, p));
+    expect(m).toMatchObject({ key: 'answers:have you ever interviewed at anthropic before', source: 'answers', mode: 'loose' });
+    expect(chooseOptionIndex(m, ['Yes', 'No'])).toBe(1);
+  });
+
+  it('a sensitive answer from the library only matches options exactly', () => {
+    const p = testProfile((x) => {
+      x.answers = { 'what are your pronouns': 'she her' };
+    });
+    const m = must(matchField({ label: 'What are your pronouns?', kind: 'select' }, p));
+    expect(m).toMatchObject({ source: 'answers', mode: 'strict', sensitive: 'eeo' });
+    expect(chooseOptionIndex(m, ['He/him', 'She/her', 'They/them'])).toBe(1);
+    expect(chooseOptionIndex(m, ['He/him', 'She/her/hers', 'They/them'])).toBeUndefined();
+  });
+
+  it('falls back to the library when the rule has no value', () => {
+    const p = testProfile((x) => {
+      x.preferences = { relocate: null };
+      x.answers = { 'are you open to relocation for this role': 'Yes' };
+    });
+    const m = must(matchField({ label: 'Are you open to relocation for this role?', kind: 'combobox' }, p));
+    expect(m.source).toBe('answers');
+    expect(matchField({ label: 'Are you willing to relocate?', kind: 'combobox' }, p)).toBeUndefined();
+  });
+
+  it('a single checkbox gets checked from a boolean', () => {
+    const m = must(matchField({ label: 'I am legally authorized to work in the United States', kind: 'checkbox' }, testProfile()));
+    expect(checkedFor(m)).toBe(true);
+  });
+});
+
+describe('choosing among real Greenhouse options', () => {
+  it('sponsorship: No', () => {
+    expect(answer('Do you require visa sponsorship?', optionsOf('anthropic', 'question_18272545008'))).toBe('No');
+  });
+
+  it('U.S. Person status (Yes / No): Yes for a citizen', () => {
+    const label =
+      'U.S. Person status and/or U.S. clearance eligibility is required for this role due to access requirements for U.S. export-controlled information/facilities and/or depending on program, are you eligible to meet this requirement?';
+    expect(answer(label, optionsOf('anduril', 'question_12820302007'))).toBe('Yes');
+  });
+
+  it('EXPORT CONTROLS: options are not Yes / No, so nothing is picked', () => {
+    const label = 'EXPORT CONTROLS - This position requires access to information and technology that is subject to U.S. export controls.';
+    expect(answer(label, optionsOf('anduril', 'question_12820299007'))).toBeUndefined();
+  });
+
+  it('how did you hear: LinkedIn', () => {
+    expect(answer('How did you hear about Anduril?', optionsOf('anduril', 'question_12820308007'))).toBe('LinkedIn');
+  });
+
+  it('EEO answers', () => {
+    expect(answer('Gender', optionsOf('anthropic', 'gender'))).toBe('Female');
+    expect(answer('Race', optionsOf('anthropic', 'race'))).toBe('Asian');
+    expect(answer('Veteran Status', optionsOf('anthropic', 'veteran_status'))).toBe('I am not a protected veteran');
+  });
+
+  it('degree: "Bachelor of Science" picks "Bachelor\'s Degree"', () => {
+    expect(answer('Degree', ['Select...', "Associate's Degree", "Bachelor's Degree", "Master's Degree", 'Doctorate'])).toBe(
+      "Bachelor's Degree",
+    );
+  });
+
+  it('country: United States, not a lookalike', () => {
+    expect(answer('Country', ['United States Minor Outlying Islands', 'United States', 'Canada'])).toBe('United States');
+    expect(answer('Country', ['United States of America', 'Canada'])).toBe('United States of America');
+  });
+});
+
+describe('textFor', () => {
+  const grad = () => must(matchField({ label: 'Expected Graduation Date', kind: 'text' }, testProfile()));
+
+  it('formats a month for text, month and date inputs', () => {
+    expect(textFor(grad())).toBe('05/2026');
+    expect(textFor(grad(), 'month')).toBe('2026-05');
+    expect(textFor(grad(), 'date')).toBeUndefined(); // 没有具体到日，不编
+  });
+
+  it('a month in a dropdown must match exactly', () => {
+    const m = must(matchField({ label: 'Graduation Date', kind: 'select' }, testProfile()));
+    expect(chooseOptionIndex(m, ['April 2026', 'May 2026', 'June 2026'])).toBe(1);
+    expect(chooseOptionIndex(m, ['2025', '2026'])).toBeUndefined();
+  });
+
+  it('plain text', () => {
+    expect(textFor(must(matchField({ label: 'Email', kind: 'text' }, testProfile())))).toBe('ada@example.com');
+    expect(normLabel('Email*')).toBe('email');
+  });
+});
