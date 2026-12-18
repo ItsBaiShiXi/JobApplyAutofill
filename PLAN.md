@@ -150,7 +150,7 @@ export default defineContentScript({
 });
 ```
 
-嵌在公司官网里的 Greenhouse iframe（`boards.greenhouse.io/embed/job_app?...`）同样会命中 matches。因为设了 `allFrames: true`，content script 会直接跑在 iframe 里面，不需要跨域访问父页面。定时器和事件监听用 `ctx.setTimeout`、`ctx.addEventListener`：扩展重新加载后，旧的 content script 会自动失效，不会和新的重复填表。
+嵌在公司官网里的 Greenhouse iframe（`job-boards.greenhouse.io/embed/job_app?for=<公司>&token=<岗位 id>&validityToken=...`，`validityToken` 每次打开都不一样）同样会命中 matches。因为设了 `allFrames: true`，content script 会直接跑在 iframe 里面，不需要跨域访问父页面。定时器和事件监听用 `ctx.setTimeout`、`ctx.addEventListener`：扩展重新加载后，旧的 content script 会自动失效，不会和新的重复填表。
 
 ## 数据模型
 
@@ -202,16 +202,26 @@ export const ProfileSchema = z.object({
 
 ```ts
 type StoredDoc = {
-  id: string;                 // "resume-default", "resume-ml", "cover-template"
+  id: string;                 // "resume-swe", "resume-robotics", "cover-letter"
   kind: "resume" | "cover_letter" | "transcript";
   fileName: string;           // 上传时用的文件名，例如 "Shengzhe_Zhang_Resume.pdf"
   mime: string;               // "application/pdf"
   base64: string;             // 文件内容；content script 用 atob 还原成 Blob
   text: string;               // 用 pdf.js 抽出的纯文本，给 LLM 当上下文
-  tags: string[];             // ["swe", "ml"]，按岗位类型挑简历
+  tags: string[];             // 兼作岗位标题关键词，用来自动挑简历（见下）
   updatedAt: number;
 };
 ```
+
+现在有两份简历：`resume-swe`（Version A，通用软件岗）和 `resume-robotics`（Version B，机器人 / 自动驾驶 / 仿真类岗位）。ID、类型、上传文件名、tags 保存后都能在 options 页改，改 ID 时队列和投递记录里的引用会一起更新。
+
+**按岗位标题自动挑简历**（`lib/docs/pickResume.ts`）：
+
+- 优先级：队列条目指定的 `resumeId` → 按岗位标题自动挑 → 默认简历
+- 每份简历的 tags 兼作标题关键词：不区分大小写，按单词前缀匹配（`robot` 能命中 "Robotics"），多词 tag 按短语匹配（`motion planning`）；命中 tag 最多的那份胜出
+- 都没命中，或者最多的几份平手：用 tags 里带 `default` 的那份
+- 浮层的简历下拉框默认选中自动挑的结果，并显示理由（例如 "matched: robotics"），可以手动改
+- 建议的 tags：`resume-swe` 只放 `default`（不放 "software" 之类的词，否则 "Robotics Software Engineer" 会两边都命中而打平）；`resume-robotics` 放 `robotics, robot, autonomy, autonomous, perception, controls, motion planning, manipulation, embodied, slam, reinforcement learning, simulation`
 
 **API key**（扩展自己的 IndexedDB，store `secrets`）：只有 background 和 options 页能访问。页面本身读不到 content script 的数据，但 content script 和页面共用一个渲染进程，渲染进程一旦被攻破，content script 能读的东西都可能泄露；`chrome.storage.local` 对 content script 开放，所以 key 不放那里。
 
@@ -219,7 +229,8 @@ type StoredDoc = {
 
 ```ts
 type QueueItem = {
-  id: string;                 // 归一化 URL（去掉 utm_* 等跟踪参数）的 hash，用来去重；和 ApplicationRecord.id 用同一个函数
+  id: string;                 // jobKey(url)：归一化 URL（去掉 utm_* 等跟踪参数），用来去重；和 ApplicationRecord.id 用同一个函数
+                              // Greenhouse 的直链、boards. 旧链接、内嵌 iframe 链接先统一成 https://job-boards.greenhouse.io/<公司>/jobs/<id>
   url: string;
   company: string; title: string; location?: string;
   ats?: "greenhouse" | "lever" | "ashby" | "workday" | "other";  // 导入时按 URL 推断
@@ -238,7 +249,7 @@ type QueueItem = {
 type QuestionType = "why_company" | "why_role" | "experience_with_x" | "availability" | "sensitive" | "other";
 
 type ApplicationRecord = {
-  id: string;                 // 归一化 URL 的 hash；同一页面重复点 Fill 时 upsert 这一条，不新增
+  id: string;                 // jobKey(url)；同一页面重复点 Fill 时 upsert 这一条，不新增
   queueId?: string;
   url: string; company: string; title: string; ats: string;
   companyKey: string;         // 归一化公司名（小写、去掉 Inc / LLC / 标点），用于同公司计数
@@ -305,7 +316,7 @@ export function dropFile(zone: Element, file: File) {
 **3. 下拉框。** 有三种，按顺序判断：
 
 - 原生 `<select>`：按 option 文本模糊匹配，用 `HTMLSelectElement.prototype` 的 value setter 写入，再派发 `change`
-- react-select（Greenhouse 新版 job-boards 常见，class 包含 `select__control`）：对 control 派发 `mousedown` 打开菜单，用 `setNativeValue` 往内部 input 输入关键词，等 `[role=option]` 出现后点匹配项
+- react-select（Greenhouse 新版 job-boards 常见，class 包含 `select__control`）：对 control 派发 `mousedown` 打开菜单，用 `setNativeValue` 往内部 input 输入关键词，等 `[role=option]` 出现后点匹配项。选项只在菜单打开时才在 DOM 里，所以 `readOptions(field)` 也归引擎：打开菜单 → 读 `[role=option]` → 按 Esc 关上；adapter 扫描时拿不到选项
 - ARIA combobox（Ashby、Workday）：点击 `[role=combobox]`，等 `[role=listbox] [role=option]` 出现，点匹配项；Workday 的部分下拉需要先输入再按 Enter
 
 ```ts
@@ -364,10 +375,11 @@ export type AtsId = "greenhouse" | "lever" | "ashby" | "workday" | "generic";
 
 export interface FieldDescriptor {
   el: Element;
-  label: string;                      // labelFor(el) 的结果
+  label: string;                      // labelFor(el) 的结果，去掉末尾的必填星号
+  description?: string;               // 题目下方的说明文字，只给 LLM 和 Review 看，规则不用
   kind: "text" | "textarea" | "select" | "combobox" | "radio" | "checkbox" | "file" | "date";
   required: boolean;
-  options?: string[];                 // select / radio 的可选项文本
+  options?: string[];                 // 原生 select / radio 的可选项文本；react-select 等 combobox 由引擎的 readOptions 打开菜单再读
   profileKey?: string;                // 匹配到的 profile 路径，如 "personal.email"
 }
 
@@ -378,6 +390,7 @@ export interface AtsAdapter {
   getJobMeta(doc: Document): { company: string; title: string; location?: string; jdText?: string };
   knownFields(doc: Document): Partial<Record<string, Element>>;   // profileKey → 元素
   resumeInput(doc: Document): HTMLInputElement | null;
+  coverLetterInput?(doc: Document): HTMLInputElement | null;
   collectFields(doc: Document): FieldDescriptor[];   // 全部可见字段，给通用匹配和 LLM 用
   onStepChange?(cb: () => void): () => void;    // 多步表单（Workday）
 }
@@ -399,11 +412,20 @@ export interface AtsAdapter {
 | Ashby | `jobs.ashbyhq.com/{company}/{id}/application` | React SPA | 字段 id 大多是 UUID，只能靠 label；Yes/No 是按钮组 | 3 |
 | Workday | `*.myworkdayjobs.com/*` | 多步向导，需要登录 | 每步重新渲染；工作经历要点 Add 动态加块；日期是分段输入 | 4 |
 
-**Greenhouse**
+**Greenhouse**（2026-12 按 `fixtures/greenhouse/` 的 3 个真实页面核对过）
 
-- 旧版表单：`#application_form` 里的 `#first_name`、`#last_name`、`#email`、`#phone`；自定义题的 name 形如 `job_application[answers_attributes][N][text_value]`
-- 新版 job-boards：字段 id 是 `first_name`、`last_name`、`email`、`phone`、`resume`，自定义题 id 形如 `question_XXXXXXX`；EEO 区通常有 `gender`、`hispanic_ethnicity`、`veteran_status`、`disability_status` 四个 react-select
-- 公司官网内嵌：iframe src 含 `boards.greenhouse.io/embed/job_app`；content script 因为 `all_frames` 会直接运行在 iframe 里，`getJobMeta` 从 iframe 内的标题读，读不到就用 queue item 的信息
+- 只支持新版 job-boards 表单：`boards.greenhouse.io` 的链接（包括旧的内嵌地址）现在都会跳到 `job-boards.greenhouse.io`，旧版 `#application_form` 已经见不到了；万一遇到，交给通用的 label 匹配
+- 所有查找限定在 `form#application-form` 里；每道题包在 `.field-wrapper` 里
+- 题目文字：`#<id>-label`，去掉末尾的 `*`；说明文字：`#<id>-description`；必填：输入框上的 `aria-required="true"`；上传框的必填看外层 `[role=group][aria-required]`
+- 系统字段：`#first_name`、`#last_name`、`#email`、`#phone`（tel，带国旗选择器）、`#country`（电话旁边的国家下拉）、`#candidate-location`（输入后联网搜索的城市下拉，只有一个明确匹配才选）
+- 文件：`input#resume[type=file]`、`input#cover_letter[type=file]`（不是每家都有）
+- 教育经历（不是每家都开）：`#school--0`、`#degree--0`、`#discipline--0`、`#end-month--0` 是下拉，`#end-year--0` 是数字框；开始日期按同样的命名规律应该是 `#start-month--0` / `#start-year--0`，样本里还没见到；学校名对不上就进 Review，不猜
+- 自定义题：id 形如 `question_XXXXXXX`；`input.input__single-line` 是文本，`textarea` 是长文本，`input.select__input[role=combobox]` 是 react-select
+- EEO：样本里 3 家都是 `#gender`、`#hispanic_ethnicity`、`#veteran_status` 三题；`#disability_status`、`#race` 是按命名规律推的，还没见到；`race` 可能要等 Hispanic 选了 No 才出现，所以填完一轮要再扫一次
+- 扫描时跳过：react-select 旁边没有 id 的隐藏必填占位框（`aria-hidden`）、电话国旗菜单里的 `#iti-*__search-input`、点 “Enter manually” 后才出现的 `#resume_text` / `#cover_letter_text`
+- `getJobMeta`：标题 `h1.section-header--large`；公司名从 `<title>`（“Job Application for X at 公司”）解析；地点 `.job__location`；JD `.job__description`
+- 公司官网内嵌：iframe 地址是 `job-boards.greenhouse.io/embed/job_app?for=<公司>&token=<岗位 id>`，页面结构和直链一样；content script 因为 `all_frames` 会直接运行在 iframe 里
+- 提交按钮旁边有隐形 reCAPTCHA 和 Turnstile，由我手动提交时处理，不影响填表
 
 **Lever**
 
@@ -485,16 +507,18 @@ export const RULES: { re: RegExp; key: string; kinds?: FieldKind[] }[] = [
 - 规则认得出的常见问法：直接自动填，不进 Review
 - 规则认不出、但 `sensitive.ts` 判定为敏感的：交给 LLM，但只附上固定事实（`<facts>`：美国公民、不需要 sponsorship、EEO 各项的选择），LLM 只负责把固定答案对应到这道题的选项上，不自己发挥；结果**永远进 Review、标成“敏感”**，任何自动化级别都不直接写入
 - 薪资期望：每次手填，不交给 LLM
+- 同意 / 确认类题（仲裁协议、AI 使用政策、“我已阅读并同意”）：同意仲裁等于放弃一部分法律权利，所以即使只有一个选项也不自动选、不交给 LLM；进 Review 标成“需本人确认”，在 Review 里一键确认
 
 ```ts
 // lib/mapping/sensitive.ts：范围故意比 RULES 宽，宁可把普通题误判成敏感题
-export type SensitiveCategory = "work_auth" | "eeo" | "background" | "salary";
+export type SensitiveCategory = "work_auth" | "eeo" | "background" | "salary" | "consent";
 
 const SENSITIVE: [RegExp, SensitiveCategory][] = [
   [/\b(visa|sponsor\w*|authori[sz]\w*|citizen\w*|h ?1 ?b|green card|permanent resident|immigration|itar|export controls?|u ?s persons?|clearance)\b/, "work_auth"],
   [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender)\b/, "eeo"],
   [/\b(criminal|convict\w*|felony|background check)\b/, "background"],
   [/\b(salary|compensation|pay range|expected pay)\b/, "salary"],
+  [/\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand)|terms (and )?conditions|privacy (policy|notice)|ai (policy|guidelines?))\b/, "consent"],
 ];
 
 export const sensitiveCategory = (label: string): SensitiveCategory | undefined =>
@@ -572,7 +596,7 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 
 | 界面 | 位置 | 功能 |
 | --- | --- | --- |
-| 页内浮层 | content script 挂一个 Shadow DOM 容器到页面右下角，样式不会和页面互相污染 | 显示检测到的 ATS 和岗位；简历下拉选择；按钮 Fill / Review answers / Mark submitted / Skip；填完后显示“已填 N 个，未填 M 个”，点未填项会滚动到对应字段并高亮 |
+| 页内浮层 | content script 挂一个 Shadow DOM 容器到页面右下角，样式不会和页面互相污染 | 显示检测到的 ATS 和岗位；简历下拉选择（默认是自动挑的那份，显示理由）；按钮 Fill / Review answers / Mark submitted / Skip；填完后显示“已填 N 个，未填 M 个”，点未填项会滚动到对应字段并高亮 |
 | Side panel | `chrome.sidePanel`，在多个标签页之间保持打开 | 队列列表（按状态筛选）；导入 JSON / CSV；"Open next" 按钮；投递记录；导出 CSV |
 | Options 页 | 独立页面 | 编辑 profile（表单 + 原始 JSON 两种模式）；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
 | Popup | 工具栏图标 | 今天已投数量、打开 side panel、全局启用/暂停 |
@@ -592,7 +616,7 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
     "company": "Acme",
     "title": "Software Engineer, New Grad",
     "location": "San Francisco, CA",
-    "resume": "resume-default",
+    "resume": "resume-swe",
     "priority": 1,
     "notes": "要求 Go，简历里提 distributed systems 项目"
   }
@@ -604,12 +628,13 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 **给 Duet 的搜索 prompt 模板**：
 
 ```
-帮我找本周新发布的岗位：{角色，如 new grad SWE / ML engineer}，地点 {Bay Area / Remote US}。
+帮我找本周新发布的岗位：{角色，如 new grad SWE / robotics software engineer}，地点 {Bay Area / Remote US}。
 只要申请链接在 Greenhouse、Lever、Ashby 上的岗位（Workday 单独列在最后）。
 排除我已投过的（见附件 applications.csv）。
 输出为 JSON 数组，字段：url, company, title, location, resume, priority, notes。
 url 必须是 ATS 的直接申请页链接，不要给 LinkedIn 或公司官网的中转页。
-resume 从 [resume-default, resume-ml] 里选；priority 1–3，1 最高。
+resume 从 [resume-swe, resume-robotics] 里选：机器人、自动驾驶、感知、控制、仿真类岗位用 resume-robotics，其余用 resume-swe；拿不准就不写这个字段（扩展会按标题自动挑）。
+priority 1–3，1 最高。
 ```
 
 **状态回写**：side panel 的 "Export" 导出 `applications.csv`（company, title, url, ats, resume, status, submittedAt, unfilled\_count）。这份 CSV 同时也是 tracker；如果以后想在 Google Sheet 里维护，v2 再加一个往 Sheet 追加行的同步。
@@ -624,19 +649,21 @@ resume 从 [resume-default, resume-ml] 里选；priority 1–3，1 最高。
 
 **Phase 0 · 脚手架与资料**
 
-- [ ] 在仓库根目录 `npx wxt@latest init`（React 模板）+ TS strict + Tailwind + `@wxt-dev/module-react`
-- [ ] `wxt.config.ts`（权限见「技术选型与项目结构」）
-- [ ] `utils/profile.ts`：zod schema + 默认值 + 导入导出 JSON；`utils/storage.ts`：用 `storage.defineItem` 定义 profile、文档；`utils/db.ts`：IndexedDB（API key、队列、投递记录）
-- [ ] options 页：profile 编辑、简历上传存 base64、`pdfjs-dist` 抽文本、API key 输入
-- [ ] Vitest 和一个加载 `.output/chrome-mv3` 的 Playwright 基础测试
+- [x] 在仓库根目录 `npx wxt@latest init`（React 模板）+ TS strict + Tailwind + `@wxt-dev/module-react`
+- [x] `wxt.config.ts`（权限见「技术选型与项目结构」）
+- [x] `utils/profile.ts`：zod schema + 默认值 + 导入导出 JSON；`utils/storage.ts`：用 `storage.defineItem` 定义 profile、文档；`utils/db.ts`：IndexedDB（API key、队列、投递记录）
+- [x] options 页：profile 编辑、简历上传存 base64、`pdfjs-dist` 抽文本、API key 输入
+- [x] Vitest 和一个加载 `.output/chrome-mv3` 的 Playwright 基础测试
 
 **Phase 1 · 填表引擎 + Greenhouse**
 
-- [ ] 采集 3 个 Greenhouse fixture，其中一个是公司官网内嵌的 iframe 版
+- [x] 采集 3 个 Greenhouse fixture，其中一个是公司官网内嵌的 iframe 版（anthropic、anduril、nuro-embed，附公开 API 的题目 JSON）
 - [ ] `engine/`：`setNativeValue`、`uploadDoc`、`realClick`、`pickOption`、`waitFor`、`labelFor`
 - [ ] `mapping/rules.ts` + `fieldMatcher`（含类型兼容检查）+ `pickBoolean` + 单元测试（正例和反例都要有）
-- [ ] `adapters/greenhouse.ts`，新旧两版表单都要支持
-- [ ] 页内浮层：Fill 按钮、已填/未填统计、debug 高亮
+- [ ] `adapters/greenhouse.ts`：只支持新版 job-boards 表单，选择器见「ATS adapter 设计」；测试对照 fixture 旁边的 `.questions.json`，确认每道题都被找到
+- [ ] `lib/docs/pickResume.ts`：按岗位标题自动挑简历 + 单元测试
+- [ ] 页内浮层：简历下拉框（默认自动挑的那份）、Fill 按钮、已填/未填统计、debug 高亮
+- [ ] `jobKey` 把 Greenhouse 直链和内嵌 iframe 链接统一成同一个地址（丢掉 `validityToken`）
 - [ ] 每次填表按 URL upsert 一条 applications 记录（经 background 写入）
 
 **Phase 2 · Lever + Ashby + 兜底**
@@ -651,7 +678,7 @@ resume 从 [resume-default, resume-ml] 里选；priority 1–3，1 最高。
 - [ ] `background/llm.ts`：调用 Claude API、JSON 解析失败时重试一次、请求缓存
 - [ ] 收集待答题 → 合并成一次调用 → Review 面板 → Apply answers
 - [ ] 答案库读写，options 页可编辑
-- [ ] `mapping/sensitive.ts` + 单元测试；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖
+- [ ] `mapping/sensitive.ts` + 单元测试；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”
 
 **Phase 4 · 队列 + Side panel**
 
@@ -670,7 +697,7 @@ resume 从 [resume-default, resume-ml] 里选；priority 1–3，1 最高。
 
 核心做法是先把真实表单存成本地 fixture，开发时只对着 fixture 反复跑，不去反复点真实申请页，更不提交。
 
-**Fixture 采集**：每个 ATS 至少存 3 个不同公司的申请页。SPA 页面先等它渲染完，在 DevTools Console 里执行 `copy(document.documentElement.outerHTML)`，存为 `fixtures/<ats>/<company>.html`。注意：静态 HTML 里的 react-select 等组件已经没有交互逻辑，所以 fixture 只用来测“找得到、认得出”，“写得进”要在真实页面上测。
+**Fixture 采集**：每个 ATS 至少存 3 个不同公司的申请页。用 `npm run fixture -- <url> fixtures/<ats>/<company>.html`（内嵌 iframe 加 `--frame <iframe 地址片段>`）：无头浏览器打开页面、等表单渲染完、去掉 `<script>` 后保存，只读，不点击、不填写、不提交。手动的办法是在 DevTools Console 里执行 `copy(document.documentElement.outerHTML)`。Greenhouse 页面还会顺带从公开的 Job Board API（`boards-api.greenhouse.io/v1/boards/<公司>/jobs/<id>?questions=true`）存一份 `<company>.questions.json`，里面有每道题的 name、类型、是否必填和选项文字。注意：静态 HTML 里的 react-select 等组件已经没有交互逻辑，下拉选项也只在菜单打开时才在 DOM 里，所以 fixture 只用来测“找得到、认得出”，选项文字用 `.questions.json` 测，“写得进”要在真实页面上测。
 
 **三层测试**：
 
