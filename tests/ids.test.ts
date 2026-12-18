@@ -12,6 +12,23 @@ describe('jobKey', () => {
     expect(jobKey(a)).toBe(jobKey(b));
   });
 
+  it.each([
+    ['direct link', 'https://job-boards.greenhouse.io/discord/jobs/8948573002'],
+    ['old domain', 'https://boards.greenhouse.io/discord/jobs/8948573002?gh_jid=8948573002'],
+    ['embedded iframe', 'https://job-boards.greenhouse.io/embed/job_app?for=discord&validityToken=b_JALKe%3D%3D&token=8948573002'],
+    ['old embedded iframe', 'https://boards.greenhouse.io/embed/job_app?token=8948573002&for=discord'],
+    ['tracking params and hash', 'https://job-boards.greenhouse.io/discord/jobs/8948573002/?gh_src=abc#app'],
+  ])('maps a Greenhouse %s to the direct link', (_name, url) => {
+    expect(jobKey(url)).toBe('https://job-boards.greenhouse.io/discord/jobs/8948573002');
+  });
+
+  it('leaves Greenhouse pages that are not a job alone', () => {
+    expect(jobKey('https://job-boards.greenhouse.io/discord')).toBe('https://job-boards.greenhouse.io/discord');
+    expect(jobKey('https://job-boards.greenhouse.io/embed/job_app?for=discord')).toBe(
+      'https://job-boards.greenhouse.io/embed/job_app?for=discord',
+    );
+  });
+
   it('keeps params that identify the job', () => {
     expect(jobKey('https://boards.greenhouse.io/embed/job_app?for=acme&token=1')).not.toBe(
       jobKey('https://boards.greenhouse.io/embed/job_app?for=acme&token=2'),

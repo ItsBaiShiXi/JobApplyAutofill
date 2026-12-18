@@ -39,6 +39,7 @@ describe('sensitiveCategory', () => {
     ['are you a u s citizen', 'work_auth'],
     ['veteran status', 'eeo'],
     ['what are your pronouns', 'eeo'],
+    ['i consider myself a member of the lgbtq community', 'eeo'],
     ['have you ever been convicted of a felony', 'background'],
     ['what are your salary expectations', 'salary'],
     ['please read the arbitration agreement below', 'consent'],
@@ -62,14 +63,33 @@ describe('profileValue', () => {
     expect(profileValue(p, 'personal.location.cityState')).toMatchObject({ text: 'San Francisco, CA' });
     expect(profileValue(p, 'education.0.endYear')).toEqual({ type: 'text', text: '2026' });
     expect(profileValue(p, 'education.0.end')).toEqual({ type: 'month', ym: '2026-05' });
+    expect(profileValue(p, 'education.0.endMonth')).toEqual({ type: 'text', text: 'May', alternatives: ['05', '5', 'May'] });
+  });
+
+  it('start month and year come from the optional start date', () => {
+    expect(profileValue(testProfile(), 'education.0.startYear')).toBeUndefined();
+    expect(profileValue(testProfile(), 'education.0.startMonth')).toBeUndefined();
+    const p = testProfile((x) => {
+      if (x.education?.[0]) x.education[0].start = '2022-09';
+    });
+    expect(profileValue(p, 'education.0.startYear')).toEqual({ type: 'text', text: '2022' });
+    expect(profileValue(p, 'education.0.startMonth')).toMatchObject({ text: 'September', alternatives: ['09', '9', 'Sep'] });
+  });
+
+  it('preferred name falls back to the first name', () => {
+    expect(profileValue(testProfile(), 'personal.preferredName')).toEqual({ type: 'text', text: 'Ada' });
+    const p = testProfile((x) => {
+      x.personal.preferredName = 'Countess';
+    });
+    expect(profileValue(p, 'personal.preferredName')).toEqual({ type: 'text', text: 'Countess' });
   });
 
   it('empty and unknown values give nothing', () => {
     const p = testProfile((x) => {
-      x.personal.preferredName = '';
+      if (x.links) x.links.github = '';
       x.preferences = { relocate: null };
     });
-    expect(profileValue(p, 'personal.preferredName')).toBeUndefined();
+    expect(profileValue(p, 'links.github')).toBeUndefined();
     expect(profileValue(p, 'preferences.relocate')).toBeUndefined();
     expect(profileValue(p, 'answers.how_did_you_hear')).toMatchObject({ text: 'LinkedIn' });
   });
@@ -153,6 +173,51 @@ describe('matchField', () => {
     const m = must(matchField({ label: 'I am legally authorized to work in the United States', kind: 'checkbox' }, testProfile()));
     expect(checkedFor(m)).toBe(true);
   });
+
+  it('a field the adapter recognized wins over the label', () => {
+    const m = must(matchField({ label: 'End date month', kind: 'combobox', profileKey: 'education.0.endMonth' }, testProfile()));
+    expect(m).toMatchObject({ key: 'education.0.endMonth', source: 'adapter' });
+    expect(chooseOptionIndex(m, ['April', 'May', 'June'])).toBe(1);
+  });
+
+  it('a recognized field with no profile value stays empty instead of trying other rules', () => {
+    const p = testProfile((x) => {
+      x.links = { linkedin: '', github: '', portfolio: '' };
+    });
+    expect(matchField({ label: 'LinkedIn Profile', kind: 'text', profileKey: 'links.linkedin' }, p)).toBeUndefined();
+  });
+
+  it('uses the autocomplete token when the label says nothing', () => {
+    const m = must(matchField({ label: 'Given', kind: 'text', autocomplete: 'given-name' }, testProfile()));
+    expect(m).toMatchObject({ key: 'personal.firstName', source: 'autocomplete' });
+    expect(matchField({ label: '', kind: 'text', autocomplete: 'email' }, testProfile())?.key).toBe('personal.email');
+  });
+
+  it('gives up when autocomplete and the label disagree', () => {
+    expect(matchField({ label: 'Preferred Name', kind: 'text', autocomplete: 'given-name' }, testProfile())).toBeUndefined();
+    expect(matchField({ label: 'Website', kind: 'text', autocomplete: 'email' }, testProfile())).toBeUndefined();
+  });
+
+  it('ignores autocomplete tokens with no clear meaning', () => {
+    // "country" 是国家代码，"url" 不知道是哪个链接：退回按题目文字匹配
+    expect(matchField({ label: 'Country', kind: 'select', autocomplete: 'country' }, testProfile())?.source).toBe('rule');
+    expect(matchField({ label: 'Blog', kind: 'text', autocomplete: 'url' }, testProfile())).toBeUndefined();
+  });
+
+  it('labels and autocomplete tokens that are Object.prototype names are not looked up on the prototype', () => {
+    expect(matchField({ label: 'Constructor', kind: 'text' }, testProfile())).toBeUndefined();
+    expect(matchField({ label: 'toString', kind: 'text', autocomplete: 'constructor' }, testProfile())).toBeUndefined();
+  });
+
+  it('never fills a multi-select, even one the rules recognize', () => {
+    expect(matchField({ label: 'Race or Ethnicity (optional)', kind: 'combobox', multiple: true }, testProfile())).toBeUndefined();
+    expect(matchField({ label: 'Gender', kind: 'combobox', multiple: true, profileKey: 'eeo.gender' }, testProfile())).toBeUndefined();
+  });
+
+  it('consent and salary stay unmatched even with an adapter key or autocomplete', () => {
+    expect(matchField({ label: 'I consent to the privacy notice', kind: 'checkbox', profileKey: 'workAuth.usCitizen' }, testProfile())).toBeUndefined();
+    expect(matchField({ label: 'Desired salary', kind: 'text', autocomplete: 'organization' }, testProfile())).toBeUndefined();
+  });
 });
 
 describe('choosing among real Greenhouse options', () => {
@@ -200,6 +265,8 @@ describe('textFor', () => {
     expect(textFor(grad())).toBe('05/2026');
     expect(textFor(grad(), 'month')).toBe('2026-05');
     expect(textFor(grad(), 'date')).toBeUndefined(); // 没有具体到日，不编
+    expect(textFor(grad(), 'week')).toBeUndefined();
+    expect(textFor(grad(), 'number')).toBeUndefined();
   });
 
   it('a month in a dropdown must match exactly', () => {

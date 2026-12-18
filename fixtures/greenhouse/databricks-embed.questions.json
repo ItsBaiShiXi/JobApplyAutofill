@@ -1,0 +1,424 @@
+{
+  "_source": "https://boards-api.greenhouse.io/v1/boards/databricks/jobs/8410762002?questions=true",
+  "_captured": "2026-12-18",
+  "title": "AI Engineer – Forward Deployed Engineering (AI FDE)",
+  "company_name": "Databricks",
+  "absolute_url": "https://databricks.com/company/careers/open-positions/job?gh_jid=8410762002",
+  "location": {
+    "name": "United States"
+  },
+  "questions": [
+    {
+      "description": null,
+      "label": "First Name",
+      "required": true,
+      "fields": [
+        {
+          "name": "first_name",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Last Name",
+      "required": true,
+      "fields": [
+        {
+          "name": "last_name",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Preferred First Name",
+      "required": true,
+      "fields": [
+        {
+          "name": "preferred_name",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Email",
+      "required": true,
+      "fields": [
+        {
+          "name": "email",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Phone",
+      "required": true,
+      "fields": [
+        {
+          "name": "phone",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Resume/CV",
+      "required": true,
+      "fields": [
+        {
+          "name": "resume",
+          "type": "input_file",
+          "values": []
+        },
+        {
+          "name": "resume_text",
+          "type": "textarea",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Cover Letter",
+      "required": false,
+      "fields": [
+        {
+          "name": "cover_letter",
+          "type": "input_file",
+          "values": []
+        },
+        {
+          "name": "cover_letter_text",
+          "type": "textarea",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": "<p>What problem did it address, and what did you personally contribute? How did you work with various stakeholders? We&rsquo;d love to hear about the hardest challenge you ran into and how you worked through it.</p>",
+      "label": "Tell us about an AI project you’re proud of.",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_39559954002",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "What was one failure you encountered when deploying an LLM application, and how did you diagnose and resolve it?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_39559955002",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Are you willing and able to travel to customer sites approximately once every 4–8 weeks, as business needs require?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_39559956002",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Have you personally deployed and supported an AI/ML or GenAI system in a live production environment?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_39568858002",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "<p>Please paste the full URL to your LinkedIn profile, starting with <code data-start=\"500\" data-end=\"530\">https://www.linkedin.com/in/</code>. This helps us verify your profile during the application process.</p>",
+      "label": "LinkedIn Profile URL",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_35231670002",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": "<p>Please paste the full URL to your public GitHub profile, starting with <code data-start=\"251\" data-end=\"272\">https://github.com/</code>. Please provide your profile URL rather than a specific repository.</p>",
+      "label": "GitHub Profile URL",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_39559957002",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Are you legally authorized to work in the country in which you are applying?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_35231672002",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Do you now or will you in the future need sponsorship for employment visa status in the country in which you are applying?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_35231673002",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Please confirm whether any of the below applies to you.  Select all that apply.\n\nNote: This information will only be used to ensure compliance with U.S. sanctions and export controls.",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_35231676002[]",
+          "type": "multi_value_multi_select",
+          "values": [
+            {
+              "label": "Citizen or permanent resident of Cuba, Iran, North Korea, or Syria",
+              "value": 230412589002
+            },
+            {
+              "label": "Ordinarily a resident of Cuba, Iran, North Korea, Syria or the Crimea, Donetsk, Luhansk, Zaporizhzhia, or Kherson regions of Ukraine",
+              "value": 230412590002
+            },
+            {
+              "label": "Ordinarily a resident of Russia or Belarus and not willing to relocate for a Databricks role",
+              "value": 230412591002
+            },
+            {
+              "label": "None of the above",
+              "value": 230412592002
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "If you selected a response to the prior question other than “none of the above,” please confirm whether any of the following also applies to you.  Select all that apply.\n\n",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_35231677002[]",
+          "type": "multi_value_multi_select",
+          "values": [
+            {
+              "label": "U.S. citizen",
+              "value": 230412593002
+            },
+            {
+              "label": "U.S. non-citizen national",
+              "value": 230412594002
+            },
+            {
+              "label": "U.S. permanent resident (Green Card holder)",
+              "value": 230412595002
+            },
+            {
+              "label": "Individual granted asylum in the U.S.",
+              "value": 230412596002
+            },
+            {
+              "label": "Individual granted refugee status in the U.S.",
+              "value": 230412597002
+            },
+            {
+              "label": "Individual granted citizenship in a country other than Cuba, Iran, North Korea, or Syria",
+              "value": 230412598002
+            },
+            {
+              "label": "Individual granted permanent residency in a country other than Cuba, Iran, North Korea, or Syria",
+              "value": 230412599002
+            },
+            {
+              "label": "None of these apply to me",
+              "value": 230412600002
+            },
+            {
+              "label": "Not applicable (i.e., I selected “none of the above” for the prior question)",
+              "value": 230412601002
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "location_questions": [],
+  "compliance": [
+    {
+      "type": "eeoc",
+      "questions": [
+        {
+          "required": false,
+          "label": "VeteranStatus",
+          "fields": [
+            {
+              "name": "veteran_status",
+              "type": "multi_value_single_select",
+              "values": [
+                {
+                  "label": "I don't wish to answer",
+                  "value": "3"
+                },
+                {
+                  "label": "I identify as one or more of the classifications of a protected veteran",
+                  "value": "2"
+                },
+                {
+                  "label": "I am not a protected veteran",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "description": "&lt;p&gt;\n  If you believe you belong to any of the categories of protected veterans listed below, please indicate by making the appropriate selection.\n  As a government contractor subject to the Vietnam Era Veterans&#39; Readjustment Assistance Act (VEVRAA), we request this information in order to measure\n  the effectiveness of the outreach and positive recruitment efforts we undertake pursuant to VEVRAA. Classification of protected categories\n  is as follows:\n&lt;/p&gt;\n&lt;p&gt;A &quot;disabled veteran&quot; is one of the following: a veteran of the U.S. military, ground, naval or air service who is entitled to compensation (or who but for the receipt of military retired pay would be entitled to compensation) under laws administered by the Secretary of Veterans Affairs; or a person who was discharged or released from active duty because of a service-connected disability.&lt;/p&gt;\n&lt;p&gt;A &quot;recently separated veteran&quot; means any veteran during the three-year period beginning on the date of such veteran&#39;s discharge or release from active duty in the U.S. military, ground, naval, or air service.&lt;/p&gt;\n&lt;p&gt;An &quot;active duty wartime or campaign badge veteran&quot; means a veteran who served on active duty in the U.S. military, ground, naval or air service during a war, or in a campaign or expedition for which a campaign badge has been authorized under the laws administered by the Department of Defense.&lt;/p&gt;\n&lt;p&gt;An &quot;Armed forces service medal veteran&quot; means a veteran who, while serving on active duty in the U.S. military, ground, naval or air service, participated in a United States military operation for which an Armed Forces service medal was awarded pursuant to Executive Order 12985.&lt;/p&gt;\n"
+    },
+    {
+      "type": "eeoc",
+      "questions": [
+        {
+          "required": false,
+          "label": "Race",
+          "fields": [
+            {
+              "name": "race",
+              "type": "multi_value_single_select",
+              "values": [
+                {
+                  "label": "Decline To Self Identify",
+                  "value": "8"
+                },
+                {
+                  "label": "Two or More Races",
+                  "value": "7"
+                },
+                {
+                  "label": "Native Hawaiian or Other Pacific Islander",
+                  "value": "6"
+                },
+                {
+                  "label": "White",
+                  "value": "5"
+                },
+                {
+                  "label": "Hispanic or Latino",
+                  "value": "4"
+                },
+                {
+                  "label": "Black or African American",
+                  "value": "3"
+                },
+                {
+                  "label": "Asian",
+                  "value": "2"
+                },
+                {
+                  "label": "American Indian or Alaskan Native",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "required": false,
+          "label": "Gender",
+          "fields": [
+            {
+              "name": "gender",
+              "type": "multi_value_single_select",
+              "values": [
+                {
+                  "label": "Decline To Self Identify",
+                  "value": "3"
+                },
+                {
+                  "label": "Female",
+                  "value": "2"
+                },
+                {
+                  "label": "Male",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "description": "&lt;h3&gt;&lt;strong&gt;Voluntary Self-Identification&lt;/strong&gt;&lt;/h3&gt;&lt;br/&gt;&lt;p&gt;For government reporting purposes, we ask candidates to respond to the below self-identification survey.\nCompletion of the form is entirely voluntary. Whatever your decision, it will not be considered in the hiring\nprocess or thereafter. Any information that you do provide will be recorded and maintained in a\nconfidential file.&lt;/p&gt;\n\n&lt;p&gt;As set forth in Databricks’s Equal Employment Opportunity policy,\nwe do not discriminate on the basis of any protected group status under any applicable law.&lt;/p&gt;\n"
+    }
+  ],
+  "demographic_questions": null
+}

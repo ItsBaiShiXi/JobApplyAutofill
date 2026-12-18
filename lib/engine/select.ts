@@ -50,6 +50,11 @@ export function isReactSelectInput(el: Element): el is HTMLInputElement {
   return el instanceof HTMLInputElement && el.getAttribute('role') === 'combobox' && controlOf(el) !== null;
 }
 
+/** 多选的 react-select（选中的值显示成一个个标签） */
+export function isReactSelectMulti(input: Element): boolean {
+  return controlOf(input)?.querySelector('[class*="value-container--is-multi"]') != null;
+}
+
 const isOpen = (input: HTMLInputElement) => input.getAttribute('aria-expanded') === 'true';
 
 function menuOf(input: HTMLInputElement): Element | null {

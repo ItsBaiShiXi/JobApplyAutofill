@@ -9,6 +9,7 @@ export {
   chooseOption,
   chooseReactSelect,
   isReactSelectInput,
+  isReactSelectMulti,
   nativeSelectOptions,
   reactSelectValues,
   readOptions,

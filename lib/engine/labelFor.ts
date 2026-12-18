@@ -1,5 +1,6 @@
 // 字段的题目文字。字段匹配全靠它，所以按无障碍名称的计算顺序取：
-// aria-labelledby → aria-label → <label for> → 包着它的 <label> → 前面最近的一段文字 → placeholder / title
+// aria-labelledby → aria-label → <label for> → 包着它的 <label> → fieldset 的 <legend>
+// → 前面最近的一段文字 → placeholder / title
 
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT', 'INPUT', 'SELECT', 'TEXTAREA', 'OPTION', 'BUTTON']);
 const CONTROLS = 'input:not([type=hidden]), select, textarea, [role=combobox], [role=listbox]';
@@ -61,11 +62,19 @@ function precedingText(el: Element): string {
   return '';
 }
 
+/** 单选 / 多选组的题目在 fieldset 自己的 legend 里 */
+function legendOf(el: Element): string {
+  if (!(el instanceof HTMLFieldSetElement)) return '';
+  const legend = Array.from(el.children).find((child) => child instanceof HTMLLegendElement);
+  return legend ? visibleText(legend) : '';
+}
+
 export function labelFor(el: Element): string {
   const candidates = [
     () => byIds(el, 'aria-labelledby'),
     () => el.getAttribute('aria-label') ?? '',
     () => labelsOf(el),
+    () => legendOf(el),
     () => precedingText(el),
     () => el.getAttribute('placeholder') ?? '',
     () => el.getAttribute('title') ?? '',

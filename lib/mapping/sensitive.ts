@@ -16,7 +16,7 @@ const SENSITIVE: [RegExp, SensitiveCategory][] = [
     /\b(visa|sponsor\w*|authori[sz]\w*|citizen\w*|h ?1 ?b|green card|permanent resident|immigration|itar|export controls?|u ?s persons?|clearance)\b/,
     'work_auth',
   ],
-  [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender)\b/, 'eeo'],
+  [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender|lgbt\w*)\b/, 'eeo'],
   [/\b(criminal|convict\w*|felony|background check)\b/, 'background'],
 ];
 

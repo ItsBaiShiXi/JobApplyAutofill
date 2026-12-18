@@ -374,17 +374,22 @@ export function pickOption(options: Element[], wanted: string[], mode: "loose" |
 
 每个 ATS 写一个 adapter，实现同一个接口。填表分三层：adapter 先填已知选择器的字段；剩下的交给通用的 label 匹配；最后还剩的自由文本题交给 LLM。下面的选择器是起点，**一律以 `fixtures/` 里保存的真实页面为准**，ATS 改版时改 adapter 就行，不用动引擎。
 
+实际定义见 `lib/adapters/types.ts`：
+
 ```ts
 export type AtsId = "greenhouse" | "lever" | "ashby" | "workday" | "generic";
 
 export interface FieldDescriptor {
-  el: Element;
+  el: Element;                        // 要写的元素；单选组 / 多选组是外层的 fieldset
   label: string;                      // labelFor(el) 的结果，去掉末尾的必填星号
   description?: string;               // 题目下方的说明文字，只给 LLM 和 Review 看，规则不用
   kind: "text" | "textarea" | "select" | "combobox" | "radio" | "checkbox" | "file" | "date";
   required: boolean;
-  options?: string[];                 // 原生 select / radio 的可选项文本；react-select 等 combobox 由引擎的 readOptions 打开菜单再读
-  profileKey?: string;                // 匹配到的 profile 路径，如 "personal.email"
+  multiple?: boolean;                 // 可多选（一组 checkbox、多选 react-select）：规则不填，交给 Review
+  options?: string[];                 // 原生 select / 单选组 / 多选组的选项文本；react-select 由引擎的 readOptions 打开菜单再读
+  inputs?: HTMLInputElement[];        // 单选组 / 多选组里的各个 input，顺序和 options 一致
+  autocomplete?: string;              // autocomplete 属性里的字段名（given-name、email……）
+  profileKey?: ProfileKey;            // adapter 按稳定选择器直接认出来的字段（原来的 knownFields）
 }
 
 export interface AtsAdapter {
@@ -392,20 +397,25 @@ export interface AtsAdapter {
   detect(url: URL, doc: Document): boolean;
   isApplicationForm(doc: Document): boolean;    // 是 JD 页还是申请表
   getJobMeta(doc: Document): { company: string; title: string; location?: string; jdText?: string };
-  knownFields(doc: Document): Partial<Record<string, Element>>;   // profileKey → 元素
   resumeInput(doc: Document): HTMLInputElement | null;
   coverLetterInput?(doc: Document): HTMLInputElement | null;
-  collectFields(doc: Document): FieldDescriptor[];   // 全部可见字段，给通用匹配和 LLM 用
+  collectFields(doc: Document): FieldDescriptor[];   // 全部可见的题（包括文件框），给 fieldMatcher、LLM 和 FillReport 用
   onStepChange?(cb: () => void): () => void;    // 多步表单（Workday）
 }
 ```
+
+原计划里单独的 `knownFields()` 合并进了 `collectFields`：adapter 认得出的字段直接在 `FieldDescriptor.profileKey` 上标好。读题的通用部分在 `lib/adapters/collect.ts`（和 ATS 无关，Generic 兜底也用它），各家 adapter 只补自己的规矩：
+
+- 对所有人都隐藏的控件不收集：`hidden` / `inert` / `aria-hidden` 的祖先、`checkVisibility()` 为 false（display:none、visibility:hidden）；蜜罐字段和 react-select 旁边的隐藏必填框都是 aria-hidden。只在视觉上藏起来的（visually-hidden 的文件框）照收
+- 说明文字读 `aria-describedby`（跳过错误提示和占位文字）和 `aria-description`；必填看 `required` / `aria-required`
+- 同一个 fieldset / radiogroup 里 name 相同的 radio、checkbox 合成一道题，题目取 legend；单独一个 checkbox（“我同意……”）自成一题
 
 填表主流程（`entrypoints/ats.content/index.ts`）：
 
 1. `detect` 选出 adapter；如果当前是 JD 页，浮层显示 "Open application"
 2. 先上传简历，再等 ATS 解析完成（等待 loading 消失，或者固定等 3 秒）
-3. 填 `knownFields`，已经有值的字段默认跳过（ATS 从简历里解析出来的值可能比我的更准，覆盖前在 Review 里提示）
-4. 对剩下的 `collectFields` 跑 `fieldMatcher` → 填上能确定的
+3. 先填 adapter 认出来的字段（`profileKey`），已经有值的字段默认跳过（ATS 从简历里解析出来的值可能比我的更准，覆盖前在 Review 里提示）
+4. 对其余字段跑 `fieldMatcher`（autocomplete → 题目规则 → 答案库）→ 填上能确定的
 5. 剩下的必填自由文本题和没匹配上的选择题，交给 LLM 生成候选，进入 Review 面板
 6. 生成 FillReport：已填数、未填 label 列表、LLM 答案；写入 applications
 
@@ -416,16 +426,18 @@ export interface AtsAdapter {
 | Ashby | `jobs.ashbyhq.com/{company}/{id}/application` | React SPA | 字段 id 大多是 UUID，只能靠 label；Yes/No 是按钮组 | 3 |
 | Workday | `*.myworkdayjobs.com/*` | 多步向导，需要登录 | 每步重新渲染；工作经历要点 Add 动态加块；日期是分段输入 | 4 |
 
-**Greenhouse**（2026-12 按 `fixtures/greenhouse/` 的 3 个真实页面核对过）
+**Greenhouse**（2026-12 按 `fixtures/greenhouse/` 的 5 个真实页面核对过：anthropic、anduril、discord，内嵌版 nuro、databricks；实现在 `lib/adapters/greenhouse.ts`）
 
 - 只支持新版 job-boards 表单：`boards.greenhouse.io` 的链接（包括旧的内嵌地址）现在都会跳到 `job-boards.greenhouse.io`，旧版 `#application_form` 已经见不到了；万一遇到，交给通用的 label 匹配
 - 所有查找限定在 `form#application-form` 里；每道题包在 `.field-wrapper` 里
-- 题目文字：`#<id>-label`，去掉末尾的 `*`；说明文字：`#<id>-description`；必填：输入框上的 `aria-required="true"`；上传框的必填看外层 `[role=group][aria-required]`
-- 系统字段：`#first_name`、`#last_name`、`#email`、`#phone`（tel，带国旗选择器）、`#country`（电话旁边的国家下拉）、`#candidate-location`（输入后联网搜索的城市下拉，只有一个明确匹配才选）
+- 题目文字：`#<id>-label`，去掉末尾的 `*`；说明文字：`#<id>-description`（文本框的 aria-describedby 指向它，react-select 的不指向，要按 id 找）；必填：输入框上的 `aria-required="true"`；上传框的题目和必填看外层 `[role=group]` 的 aria-labelledby / aria-required（它自己的 label 是按钮上的 “Attach”）
+- 系统字段：`#first_name`、`#last_name`、`#preferred_name`（有的公司必填；profile 没写别名就填名字）、`#email`、`#phone`（tel，带国旗选择器）、`#country`（电话旁边的国家下拉）、`#candidate-location`（输入后联网搜索的城市下拉，只有一个明确匹配才选；公开 API 里写成文本框）
 - 文件：`input#resume[type=file]`、`input#cover_letter[type=file]`（不是每家都有）
-- 教育经历（不是每家都开）：`#school--0`、`#degree--0`、`#discipline--0`、`#end-month--0` 是下拉，`#end-year--0` 是数字框；开始日期按同样的命名规律应该是 `#start-month--0` / `#start-year--0`，样本里还没见到；学校名对不上就进 Review，不猜
-- 自定义题：id 形如 `question_XXXXXXX`；`input.input__single-line` 是文本，`textarea` 是长文本，`input.select__input[role=combobox]` 是 react-select
-- EEO：样本里 3 家都是 `#gender`、`#hispanic_ethnicity`、`#veteran_status` 三题；`#disability_status`、`#race` 是按命名规律推的，还没见到；`race` 可能要等 Hispanic 选了 No 才出现，所以填完一轮要再扫一次
+- 教育经历（不是每家都开）：`#school--0`、`#degree--0`、`#discipline--0`、`#end-month--0` 是下拉，`#end-year--0` 是数字框；开始日期按同样的命名规律应该是 `#start-month--0` / `#start-year--0`，样本里还没见到；学校名对不上就进 Review，不猜。点 “Add another” 加出来的 `--1` 以后不收集：题目文字和第一段一样，规则会把第一段的值填进去
+- 自定义题：id 形如 `question_XXXXXXX`；`input.input__single-line` 是文本，`textarea` 是长文本，`input.select__input[role=combobox]` 是 react-select（多选的带 `select__value-container--is-multi`）；多选题也可能是 `fieldset.checkbox#question_XXX[]` 里的一组 checkbox，题目在 legend（Databricks 的出口管制题）
+- EEO 有两种问卷：
+  - compliance 版（anthropic、anduril、nuro、databricks）：`#gender`、`#hispanic_ethnicity`、`#veteran_status`，按 id 直接认；公开 API 里列了 `race` 但页面上没有，说明 `race` 要等 Hispanic 选了 No 才出现，所以填完一轮要再扫一次；`#disability_status` 是按命名规律推的，还没见到
+  - demographic 版（discord）：id 是数字（`#4033064002`），靠题目文字的规则；有可选的多选题（Race or Ethnicity）和 LGBTQ+ 题，都不由规则填；问卷下面有一个必填的 GDPR 同意框（`#gdpr_demographic_data_consent_given_1`），按同意类处理
 - 扫描时跳过：react-select 旁边没有 id 的隐藏必填占位框（`aria-hidden`）、电话国旗菜单里的 `#iti-*__search-input`、点 “Enter manually” 后才出现的 `#resume_text` / `#cover_letter_text`
 - `getJobMeta`：标题 `h1.section-header--large`；公司名从 `<title>`（“Job Application for X at 公司”）解析；地点 `.job__location`；JD `.job__description`
 - 公司官网内嵌：iframe 地址是 `job-boards.greenhouse.io/embed/job_app?for=<公司>&token=<岗位 id>`，页面结构和直链一样；content script 因为 `all_frames` 会直接运行在 iframe 里
@@ -464,6 +476,15 @@ export interface AtsAdapter {
 - 单元测试除了正例，还要有一组“不该命中”的反例，例如 "Describe your open source contributions"、"How do you embrace feedback?"、"Do you have a bachelor's degree?"、"Would you like to receive emails about future roles?"、"Will you require relocation assistance?"
 - 闭环：Review 里确认过的答案进答案库，下次同一题直接复用；每周把出现最多的 `unfilledLabels` 补进规则
 
+**匹配顺序（`mapping/fieldMatcher.ts`）**：按可靠程度依次试，前一层认出来就不再往下：
+
+1. adapter 认出来的字段（`FieldDescriptor.profileKey`）：说了算，profile 里没有值就不填，不再试别的
+2. `autocomplete` 属性：只收含义不会错的几个（given-name、family-name、name、email、tel、address-level1/2、country-name、postal-code、organization、organization-title）；和题目文字的规则认出的不是同一个字段时放弃
+3. 题目文字的规则（`mapping/rules.ts`）
+4. 答案库
+
+同意类题、薪资题、多选题（`multiple`）在第一步之前就排除，哪一层都不填。
+
 **规则匹配（`mapping/rules.ts`）**：label 先归一化（转小写、去标点、去掉 "\*"、"(optional)"、题号），再按顺序逐条匹配，命中第一条就停（题型不对也不再往下找）。顺序有讲究：how did you hear 要放在 linkedin 前面，因为它的 label 里常带 "e.g. LinkedIn"。
 
 下面是最初的草稿，**实际规则表以 `lib/mapping/rules.ts` 为准**。实现时比草稿更严的地方：
@@ -473,8 +494,8 @@ export interface AtsAdapter {
 - 题目点名了别的国家（"authorized to work in Canada"）：工作授权 / sponsorship 规则不答
 - "U.S. person"、ITAR / export control、“公民或绿卡”映射到 `workAuth.usPerson`：公民答“是”，非公民不答（可能是绿卡，profile 里没记）
 - 面试无障碍安排（accommodation）不算 EEO 的残障题
-- 规则从 profile 取值见 `lib/mapping/profileValue.ts`：派生值有全名、"城市, 州"、毕业年份；学位、国家带常见写法，例如 "Bachelor of Science" 也能选中 "Bachelor's Degree"
-- 测试对照 3 个 Greenhouse 页面逐题写明结论（`tests/rules.test.ts`）
+- 规则从 profile 取值见 `lib/mapping/profileValue.ts`：派生值有全名、"城市, 州"、毕业年份 / 月份（月份下拉也认 "05"、"5"、"May"）；没写别名时 preferred name 用名字；学位、国家带常见写法，例如 "Bachelor of Science" 也能选中 "Bachelor's Degree"
+- 测试对照 5 个 Greenhouse 页面逐题写明结论（`tests/greenhouse.test.ts`，经过 adapter 的 collectFields 再匹配）
 
 ```ts
 type FieldKind = FieldDescriptor["kind"];
@@ -530,7 +551,7 @@ export type SensitiveCategory = "work_auth" | "eeo" | "background" | "salary" | 
 
 const SENSITIVE: [RegExp, SensitiveCategory][] = [
   [/\b(visa|sponsor\w*|authori[sz]\w*|citizen\w*|h ?1 ?b|green card|permanent resident|immigration|itar|export controls?|u ?s persons?|clearance)\b/, "work_auth"],
-  [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender)\b/, "eeo"],
+  [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender|lgbt\w*)\b/, "eeo"],
   [/\b(criminal|convict\w*|felony|background check)\b/, "background"],
   [/\b(salary|compensation|pay range|expected pay)\b/, "salary"],
   [/\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand)|terms (and )?conditions|privacy (policy|notice)|ai (policy|guidelines?))\b/, "consent"],
@@ -672,13 +693,13 @@ priority 1–3，1 最高。
 
 **Phase 1 · 填表引擎 + Greenhouse**
 
-- [x] 采集 3 个 Greenhouse fixture，其中一个是公司官网内嵌的 iframe 版（anthropic、anduril、nuro-embed，附公开 API 的题目 JSON）
+- [x] 采集 Greenhouse fixture，含公司官网内嵌的 iframe 版（anthropic、anduril、discord、nuro-embed、databricks-embed，附公开 API 的题目 JSON）
 - [x] `engine/`：`setNativeValue`、`uploadDoc`、`realClick`、`pickOption`、`waitFor`、`labelFor`，外加 react-select 的读选项 / 选择
 - [x] `mapping/rules.ts` + `fieldMatcher`（含类型兼容检查）+ `pickBoolean` + 单元测试（正例和反例都要有）；`sensitive.ts` 的识别部分也提前写了，拦截同意类题和薪资题现在就要用
-- [ ] `adapters/greenhouse.ts`：只支持新版 job-boards 表单，选择器见「ATS adapter 设计」；测试对照 fixture 旁边的 `.questions.json`，确认每道题都被找到
+- [x] `adapters/greenhouse.ts`：只支持新版 job-boards 表单，选择器见「ATS adapter 设计」；测试对照 fixture 旁边的 `.questions.json`，确认每道题都被找到（题目、必填、多选都对得上），e2e 在真实 Chromium 里再跑一遍
 - [ ] `lib/docs/pickResume.ts`：按岗位标题自动挑简历 + 单元测试
 - [ ] 页内浮层：简历下拉框（默认自动挑的那份）、Fill 按钮、已填/未填统计、debug 高亮
-- [ ] `jobKey` 把 Greenhouse 直链和内嵌 iframe 链接统一成同一个地址（丢掉 `validityToken`）
+- [x] `jobKey` 把 Greenhouse 直链、旧域名和内嵌 iframe 链接统一成 `job-boards.greenhouse.io/<公司>/jobs/<id>`（丢掉 `validityToken`）
 - [ ] 每次填表按 URL upsert 一条 applications 记录（经 background 写入）
 
 **Phase 2 · Lever + Ashby + 兜底**
@@ -716,7 +737,7 @@ priority 1–3，1 最高。
 
 **三层测试**：
 
-1. Vitest + jsdom：`labelFor`、`RULES`、`pickOption`、各 adapter 的 `detect` / `knownFields` / `collectFields`，对 fixture 断言“找到的字段和 label 正确”
+1. Vitest + jsdom：`labelFor`、`RULES`、`pickOption`、各 adapter 的 `detect` / `collectFields` / `getJobMeta`，对 fixture 断言“找到的字段和 label 正确”
 2. Playwright 加载 unpacked 扩展（`launchPersistentContext` + `--load-extension`），打开本地的 React 测试表单（`tests/e2e/harness`，照 Greenhouse 结构用 react-select 写的），验证 `setNativeValue`、`uploadDoc`、下拉选择后 React state 确实更新
 3. 真实页面冒烟测试：每个 ATS 挑 1 个真实岗位，只点 Fill，人工核对结果，**不提交**；每次 ATS 改版或改 adapter 后重跑一遍
 

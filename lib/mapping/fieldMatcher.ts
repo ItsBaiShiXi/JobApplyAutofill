@@ -1,12 +1,16 @@
-// 字段 → 要填的值。先跑规则（rules.ts），规则不认识再查答案库（profile.answers）。
+// 字段 → 要填的值。按可靠程度依次试：
+//   1. adapter 按稳定选择器认出来的字段（FieldDescriptor.profileKey）
+//   2. 输入框的 autocomplete 属性（given-name、email……），和题目文字的规则冲突时放弃
+//   3. 题目文字的规则（rules.ts）
+//   4. 答案库（profile.answers）
 // 统一做类型兼容检查：布尔值只进选择题，文字不进 checkbox，年月只进日期 / 文本 / 下拉。
-// 同意类题和薪资题一律不匹配（CLAUDE.md 硬规则），连答案库也不查。
+// 同意类题和薪资题一律不匹配（CLAUDE.md 硬规则），连答案库也不查；多选题也不匹配，交给 Review。
 
 import type { FieldDescriptor, FieldKind } from '@/lib/adapters/types';
 import { pickOptionIndex, type PickMode } from '@/lib/engine/pickOption';
 import type { Profile } from '@/utils/profile';
 import { pickBoolean } from './pickBoolean';
-import { profileValue, type ProfileValue } from './profileValue';
+import { MONTHS, profileValue, type ProfileKey, type ProfileValue } from './profileValue';
 import { findRule, normLabel } from './rules';
 import { sensitiveCategory, type SensitiveCategory } from './sensitive';
 
@@ -14,7 +18,7 @@ export type FieldMatch = {
   /** profile 路径（"personal.email"），答案库的是 "answers:<规范化题目>" */
   key: string;
   value: ProfileValue;
-  source: 'rule' | 'answers';
+  source: 'adapter' | 'autocomplete' | 'rule' | 'answers';
   /** 挑选项的方式：敏感题从答案库复用时只接受精确匹配 */
   mode: PickMode;
   sensitive?: SensitiveCategory;
@@ -28,21 +32,55 @@ const COMPATIBLE: Record<ProfileValue['type'], readonly FieldKind[]> = {
 
 const fits = (value: ProfileValue, kind: FieldKind) => COMPATIBLE[value.type].includes(kind);
 
-export function matchField(field: Pick<FieldDescriptor, 'label' | 'kind'>, profile: Profile): FieldMatch | undefined {
+// autocomplete 字段名 → profile。只收含义不会错的；"country"（国家代码）、"url"（不知道是哪个链接）不收。
+// 用 Map：键来自页面，普通对象会查到 "constructor" 这类原型上的属性
+const AUTOCOMPLETE: ReadonlyMap<string, ProfileKey> = new Map<string, ProfileKey>([
+  ['given-name', 'personal.firstName'],
+  ['family-name', 'personal.lastName'],
+  ['name', 'personal.fullName'],
+  ['email', 'personal.email'],
+  ['tel', 'personal.phone'],
+  ['address-level2', 'personal.location.city'],
+  ['address-level1', 'personal.location.state'],
+  ['country-name', 'personal.location.country'],
+  ['postal-code', 'personal.location.zip'],
+  ['organization', 'experience.current.company'],
+  ['organization-title', 'experience.current.title'],
+]);
+
+export type MatchableField = Pick<FieldDescriptor, 'label' | 'kind'> &
+  Partial<Pick<FieldDescriptor, 'multiple' | 'autocomplete' | 'profileKey'>>;
+
+export function matchField(field: MatchableField, profile: Profile): FieldMatch | undefined {
+  if (field.kind === 'file' || field.multiple) return undefined;
   const label = normLabel(field.label);
-  if (!label || field.kind === 'file') return undefined;
-  const sensitive = sensitiveCategory(label);
+  const sensitive = label ? sensitiveCategory(label) : undefined;
   if (sensitive === 'consent' || sensitive === 'salary') return undefined;
   const tag = sensitive ? { sensitive } : {};
 
-  const rule = findRule(label);
+  const fromKey = (key: ProfileKey, source: FieldMatch['source']): FieldMatch | undefined => {
+    const value = profileValue(profile, key);
+    return value && fits(value, field.kind) ? { key, value, source, mode: 'loose', ...tag } : undefined;
+  };
+
+  // adapter 认出来的字段说了算：profile 里没有这个值就不填，不再往下找
+  if (field.profileKey) return fromKey(field.profileKey, 'adapter');
+
+  const rule = label ? findRule(label) : undefined;
+  const autoKey = field.autocomplete ? AUTOCOMPLETE.get(field.autocomplete) : undefined;
+  if (autoKey) {
+    // 题目文字认出的是别的东西（如 "Preferred name" 却标了 given-name）：拿不准，放弃
+    return rule && rule.key !== autoKey ? undefined : fromKey(autoKey, 'autocomplete');
+  }
+  if (!label) return undefined;
+
   if (rule?.key && !rule.unless?.test(label) && (!rule.kinds || rule.kinds.includes(field.kind))) {
-    const value = profileValue(profile, rule.key);
-    if (value && fits(value, field.kind)) return { key: rule.key, value, source: 'rule', mode: 'loose', ...tag };
+    const match = fromKey(rule.key, 'rule');
+    if (match) return match;
   }
 
   // 答案库：我在 Review 里确认过的答案，按规范化的题目文字存
-  const saved = profile.answers[label]?.trim();
+  const saved = Object.hasOwn(profile.answers, label) ? profile.answers[label]?.trim() : undefined;
   if (saved) {
     const value: ProfileValue = { type: 'text', text: saved };
     if (fits(value, field.kind)) {
@@ -51,21 +89,6 @@ export function matchField(field: Pick<FieldDescriptor, 'label' | 'kind'>, profi
   }
   return undefined;
 }
-
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
 
 /** 年月在下拉里的常见写法，按优先级 */
 function monthCandidates(ym: string): string[] {
@@ -94,7 +117,8 @@ export function checkedFor(match: FieldMatch): boolean | undefined {
 
 /**
  * 文本框 / 日期框里要写的文字。
- * inputType 是 <input> 的 type：type=month 写 YYYY-MM；type=date 要具体到日，profile 里没有，放弃
+ * inputType 是 <input> 的 type：年月只写进 type=month（YYYY-MM）和普通文本框（MM/YYYY）；
+ * date / week / number 之类要别的格式或要具体到日，profile 里没有，放弃
  */
 export function textFor(match: FieldMatch, inputType = 'text'): string | undefined {
   const v = match.value;
@@ -105,7 +129,7 @@ export function textFor(match: FieldMatch, inputType = 'text'): string | undefin
       return undefined;
     case 'month': {
       if (inputType === 'month') return v.ym;
-      if (inputType === 'date') return undefined;
+      if (inputType !== 'text' && inputType !== 'search') return undefined;
       const [year, mm] = v.ym.split('-');
       return `${mm}/${year}`;
     }

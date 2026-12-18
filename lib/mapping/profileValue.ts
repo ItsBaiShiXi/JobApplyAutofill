@@ -1,5 +1,5 @@
 // 规则里的 key → profile 里的值。值缺失（''、null、没有这一条）时返回 undefined，规则就不填。
-// 有几个是派生的：全名、"城市, 州"、毕业年份、U.S. person、“无需 sponsorship 即可工作”。
+// 有几个是派生的：全名、"城市, 州"、毕业年月、U.S. person、“无需 sponsorship 即可工作”；没有别名时用名字。
 
 import type { Profile } from '@/utils/profile';
 import { normText } from '@/lib/engine/pickOption';
@@ -34,6 +34,9 @@ export type ProfileKey =
   | 'education.0.gpa'
   | 'education.0.end'
   | 'education.0.endYear'
+  | 'education.0.endMonth'
+  | 'education.0.startYear'
+  | 'education.0.startMonth'
   | 'workAuth.usCitizen'
   | 'workAuth.usPerson'
   | 'workAuth.authorizedUS'
@@ -49,10 +52,35 @@ export type ProfileKey =
   | 'eeo.disability'
   | 'answers.how_did_you_hear';
 
+export const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
 const text = (s: string, alternatives?: string[]): ProfileValue | undefined =>
   s.trim() === '' ? undefined : { type: 'text', text: s.trim(), ...(alternatives?.length ? { alternatives } : {}) };
 const bool = (b: boolean | null | undefined): ProfileValue | undefined =>
   b === null || b === undefined ? undefined : { type: 'bool', value: b };
+
+/** "2024-05" → "2024"；空的返回 undefined */
+const year = (ym: string): ProfileValue | undefined => text(ym.slice(0, 4));
+
+/** "2024-05" → "May"，备选 "05"、"5"、"May"（下拉里月份的几种写法） */
+function monthName(ym: string): ProfileValue | undefined {
+  const mm = ym.slice(5, 7);
+  const name = MONTHS[Number(mm) - 1];
+  return name ? text(name, [mm, String(Number(mm)), name.slice(0, 3)]) : undefined;
+}
 
 /** 学位的常见写法，按优先级。"Bachelor of Science" 在 Greenhouse 的选项里叫 "Bachelor's Degree" */
 export function degreeAlternatives(degree: string): string[] {
@@ -87,7 +115,7 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
     case 'personal.fullName':
       return text(`${personal.firstName} ${personal.lastName}`);
     case 'personal.preferredName':
-      return text(personal.preferredName);
+      return text(personal.preferredName || personal.firstName); // 没有别名时，想被叫的就是名字本身
     case 'personal.email':
       return text(personal.email);
     case 'personal.phone':
@@ -123,7 +151,13 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
     case 'education.0.end':
       return edu ? { type: 'month', ym: edu.end } : undefined;
     case 'education.0.endYear':
-      return edu ? text(edu.end.slice(0, 4)) : undefined;
+      return edu ? year(edu.end) : undefined;
+    case 'education.0.endMonth':
+      return edu ? monthName(edu.end) : undefined;
+    case 'education.0.startYear':
+      return edu ? year(edu.start) : undefined;
+    case 'education.0.startMonth':
+      return edu ? monthName(edu.start) : undefined;
     case 'workAuth.usCitizen':
       return bool(w.usCitizen);
     // ITAR / export control 里的 "U.S. person" 也包括绿卡持有者、难民、庇护者。

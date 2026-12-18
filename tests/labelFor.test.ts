@@ -50,6 +50,17 @@ describe('labelFor', () => {
     expect(labelFor(el(doc, '#d'))).toBe('Degree');
   });
 
+  it("names a fieldset by its own legend, not a nested group's", () => {
+    const doc = dom(`
+      <fieldset id="outer"><legend>Which apply? <span class="required">*</span></legend>
+        <fieldset id="inner"><legend>Nested</legend></fieldset>
+      </fieldset>`);
+    expect(labelFor(el(doc, '#outer'))).toBe('Which apply?');
+    expect(labelFor(el(doc, '#inner'))).toBe('Nested');
+    const bare = dom('<fieldset id="bare"><div><legend>Not a direct child</legend></div></fieldset>');
+    expect(labelFor(el(bare, '#bare'))).toBe('');
+  });
+
   it('uses the nearest preceding text when there is no label', () => {
     const doc = dom(`
       <div><div class="q">How did you hear about us?</div><div><input id="h"></div></div>`);
