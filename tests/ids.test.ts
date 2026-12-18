@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { companyKey, jobKey } from '@/utils/ids';
+
+describe('jobKey', () => {
+  it.each([
+    ['Lever JD page and apply page', 'https://jobs.lever.co/acme/abc-123', 'https://jobs.lever.co/acme/abc-123/apply'],
+    ['Ashby application suffix', 'https://jobs.ashbyhq.com/acme/uuid', 'https://jobs.ashbyhq.com/acme/uuid/application'],
+    ['tracking params', 'https://job-boards.greenhouse.io/acme/jobs/1', 'https://job-boards.greenhouse.io/acme/jobs/1?gh_src=abc&utm_source=linkedin'],
+    ['hash and trailing slash', 'https://jobs.lever.co/acme/abc', 'https://jobs.lever.co/acme/abc/#apply'],
+    ['param order', 'https://boards.greenhouse.io/embed/job_app?for=acme&token=1', 'https://boards.greenhouse.io/embed/job_app?token=1&for=acme'],
+  ])('treats %s as the same job', (_name, a, b) => {
+    expect(jobKey(a)).toBe(jobKey(b));
+  });
+
+  it('keeps params that identify the job', () => {
+    expect(jobKey('https://boards.greenhouse.io/embed/job_app?for=acme&token=1')).not.toBe(
+      jobKey('https://boards.greenhouse.io/embed/job_app?for=acme&token=2'),
+    );
+    expect(jobKey('https://acme.com/careers?gh_jid=1')).toContain('gh_jid=1');
+  });
+
+  it('produces a readable URL with no leftover "?"', () => {
+    expect(jobKey('https://jobs.lever.co/acme/abc/apply?lever-source=LinkedIn')).toBe('https://jobs.lever.co/acme/abc');
+  });
+
+  it('throws on an invalid URL', () => {
+    expect(() => jobKey('not a url')).toThrow();
+  });
+});
+
+describe('companyKey', () => {
+  it.each([
+    ['Acme, Inc.', 'acme'],
+    ['ACME', 'acme'],
+    ['Acme LLC', 'acme'],
+    ['Acme Co.', 'acme'],
+    ['Procter & Gamble', 'procter and gamble'],
+    ['Café Labs', 'cafe labs'],
+    ['Coinbase', 'coinbase'], // "co" 只在独立成词时去掉
+  ])('%s → %s', (name, key) => {
+    expect(companyKey(name)).toBe(key);
+  });
+});
