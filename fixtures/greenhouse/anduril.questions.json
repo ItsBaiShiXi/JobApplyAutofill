@@ -1,0 +1,615 @@
+{
+  "_source": "https://boards-api.greenhouse.io/v1/boards/andurilindustries/jobs/5228868007?questions=true",
+  "_captured": "2026-12-18",
+  "title": "2027 Early Career Flight Software Engineer",
+  "company_name": "Anduril Industries",
+  "absolute_url": "https://boards.greenhouse.io/andurilindustries/jobs/5228868007?gh_jid=5228868007",
+  "location": {
+    "name": "Costa Mesa, California, United States"
+  },
+  "questions": [
+    {
+      "description": null,
+      "label": "First Name",
+      "required": true,
+      "fields": [
+        {
+          "name": "first_name",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Last Name",
+      "required": true,
+      "fields": [
+        {
+          "name": "last_name",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Email",
+      "required": true,
+      "fields": [
+        {
+          "name": "email",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Phone",
+      "required": false,
+      "fields": [
+        {
+          "name": "phone",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Resume/CV",
+      "required": true,
+      "fields": [
+        {
+          "name": "resume",
+          "type": "input_file",
+          "values": []
+        },
+        {
+          "name": "resume_text",
+          "type": "textarea",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Cover Letter",
+      "required": false,
+      "fields": [
+        {
+          "name": "cover_letter",
+          "type": "input_file",
+          "values": []
+        },
+        {
+          "name": "cover_letter_text",
+          "type": "textarea",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "LinkedIn Profile",
+      "required": false,
+      "fields": [
+        {
+          "name": "question_12820295007",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Website",
+      "required": false,
+      "fields": [
+        {
+          "name": "question_12820296007",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": "<p>Do you presently hold an active U.S. security clearance, or are you eligible to obtain and maintain a U.S. security clearance? &nbsp;</p>\n<p>For more information about U.S. Security Clearances: <a href=\"https://www.state.gov/security-clearances#:~:text=Security%20clearances%20only%20apply%20to,behalf%20of%20the%20federal%20government.\" target=\"_blank\" rel=\"noopener\">click here</a>.&nbsp;</p>",
+      "label": "CLEARANCE ELIGIBILITY - This position may require eligibility to obtain and maintain a U.S. security clearance.",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820297007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes, I hold an active U.S. security clearance",
+              "value": 35033773007
+            },
+            {
+              "label": "Yes, I am eligible for a U.S. security clearance",
+              "value": 35033774007
+            },
+            {
+              "label": "No",
+              "value": 35033775007
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "If you have held a U.S. security clearance in the past, what clearance level have you held? ",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820298007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "N/A - have never held U.S. security clearance",
+              "value": 35033776007
+            },
+            {
+              "label": "Confidential",
+              "value": 35033777007
+            },
+            {
+              "label": "Secret",
+              "value": 35033778007
+            },
+            {
+              "label": "Top Secret",
+              "value": 35033779007
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "<p>Are you any of the following &ldquo;protected individual(s)&rdquo; as defined in the Immigration and Naturalization Act, 8 U.S.C. 1324b(a)(3)?:</p>",
+      "label": "EXPORT CONTROLS - This position requires access to information and technology that is subject to U.S. export controls. Your responses to the questions below will be used solely to determine your eligibility under U.S. law to receive information and materials subject to U.S. export controls.",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820299007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "A United States citizen or national",
+              "value": 35033780007
+            },
+            {
+              "label": "A person lawfully admitted for permanent residence of the United States (i.e., “Green Card” holder)",
+              "value": 35033781007
+            },
+            {
+              "label": "A person admitted as a refugee to the United States under 8 U.S.C. 1157",
+              "value": 35033782007
+            },
+            {
+              "label": "A person admitted as an asylee to the United States under 8 U.S.C. 1158",
+              "value": 35033783007
+            },
+            {
+              "label": "None of the above",
+              "value": 35033784007
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "<p>Are you authorized to work in the United States?</p>",
+      "label": "U.S. WORK AUTHORIZATION",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820300007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Will you require sponsorship from Anduril for employment now or in the future (e.g, H1B visa)?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820301007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "U.S. Person status and/or U.S. clearance eligibility is required for this role due to access requirements for U.S. export-controlled information/facilities and/or depending on program, are you eligible to meet this requirement?\n",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820302007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "<p>Have you previously applied to a position at Anduril?</p>",
+      "label": "HISTORY WITH ANDURIL",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820303007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Have you ever been employed by Anduril or any company that Anduril has acquired?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820304007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": "<p>Do you currently, or have you in the last 5 years, worked for the US government (e.g., Congressional staffer, member of the military, state, or federal agencies) and had oversight or similar responsibility over Anduril&rsquo;s business or other interests? &nbsp;&nbsp;</p>",
+      "label": "CONFLICT OF INTEREST",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820305007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "What is your top location preference? ",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820306007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Costa Mesa, CA (HQ)",
+              "value": 35033785007
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "Do you have a minimum of 3 months - 2 years of technical work to include technical internship and able to start full time in 2027?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820307007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Yes",
+              "value": 1
+            },
+            {
+              "label": "No",
+              "value": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "How did you hear about Anduril?",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_12820308007",
+          "type": "multi_value_single_select",
+          "values": [
+            {
+              "label": "Google job search",
+              "value": 35033791007
+            },
+            {
+              "label": "News coverage of Anduril",
+              "value": 35033792007
+            },
+            {
+              "label": "Don't Work at Anduril campaign",
+              "value": 35033793007
+            },
+            {
+              "label": "Friend/know someone at the company",
+              "value": 35033794007
+            },
+            {
+              "label": "Outreach from an Anduril recruiter",
+              "value": 35033795007
+            },
+            {
+              "label": "JobsOhio",
+              "value": 35033796007
+            },
+            {
+              "label": "BuiltIn",
+              "value": 35033797007
+            },
+            {
+              "label": "Indeed",
+              "value": 35033798007
+            },
+            {
+              "label": "Anduril social media",
+              "value": 35033799007
+            },
+            {
+              "label": "Anduril YouTube videos",
+              "value": 35033800007
+            },
+            {
+              "label": "Podcast featuring an Anduril leader",
+              "value": 35033801007
+            },
+            {
+              "label": "LinkedIn",
+              "value": 35033802007
+            },
+            {
+              "label": "GitHub",
+              "value": 35033803007
+            },
+            {
+              "label": "Handshake",
+              "value": 35033804007
+            },
+            {
+              "label": "Glassdoor",
+              "value": 35033805007
+            },
+            {
+              "label": "Simplify",
+              "value": 35033806007
+            },
+            {
+              "label": "Anduril Website",
+              "value": 35033807007
+            },
+            {
+              "label": "ClearanceJobs",
+              "value": 35033808007
+            },
+            {
+              "label": "University Career Fair",
+              "value": 35033809007
+            },
+            {
+              "label": "Networking Event",
+              "value": 35033810007
+            },
+            {
+              "label": "Hardware FYI",
+              "value": 35033811007
+            },
+            {
+              "label": "Other",
+              "value": 35033812007
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "description": null,
+      "label": "If other, please specify",
+      "required": false,
+      "fields": [
+        {
+          "name": "question_12820309007",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": "<p>As shown on your government-issued ID (e.g. passport or driver's license).</p>",
+      "label": "Legal First Name",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_13267361007",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    },
+    {
+      "description": "<p>As shown on your government-issued ID (e.g. passport or driver's license).</p>",
+      "label": "Legal Last Name",
+      "required": true,
+      "fields": [
+        {
+          "name": "question_13267362007",
+          "type": "input_text",
+          "values": []
+        }
+      ]
+    }
+  ],
+  "location_questions": [],
+  "education": "education_required",
+  "compliance": [
+    {
+      "type": "eeoc",
+      "questions": [
+        {
+          "required": false,
+          "label": "VeteranStatus",
+          "fields": [
+            {
+              "name": "veteran_status",
+              "type": "multi_value_single_select",
+              "values": [
+                {
+                  "label": "I don't wish to answer",
+                  "value": "3"
+                },
+                {
+                  "label": "I identify as one or more of the classifications of a protected veteran",
+                  "value": "2"
+                },
+                {
+                  "label": "I am not a protected veteran",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "description": "&lt;p&gt;\n  If you believe you belong to any of the categories of protected veterans listed below, please indicate by making the appropriate selection.\n  As a government contractor subject to the Vietnam Era Veterans&#39; Readjustment Assistance Act (VEVRAA), we request this information in order to measure\n  the effectiveness of the outreach and positive recruitment efforts we undertake pursuant to VEVRAA. Classification of protected categories\n  is as follows:\n&lt;/p&gt;\n&lt;p&gt;A &quot;disabled veteran&quot; is one of the following: a veteran of the U.S. military, ground, naval or air service who is entitled to compensation (or who but for the receipt of military retired pay would be entitled to compensation) under laws administered by the Secretary of Veterans Affairs; or a person who was discharged or released from active duty because of a service-connected disability.&lt;/p&gt;\n&lt;p&gt;A &quot;recently separated veteran&quot; means any veteran during the three-year period beginning on the date of such veteran&#39;s discharge or release from active duty in the U.S. military, ground, naval, or air service.&lt;/p&gt;\n&lt;p&gt;An &quot;active duty wartime or campaign badge veteran&quot; means a veteran who served on active duty in the U.S. military, ground, naval or air service during a war, or in a campaign or expedition for which a campaign badge has been authorized under the laws administered by the Department of Defense.&lt;/p&gt;\n&lt;p&gt;An &quot;Armed forces service medal veteran&quot; means a veteran who, while serving on active duty in the U.S. military, ground, naval or air service, participated in a United States military operation for which an Armed Forces service medal was awarded pursuant to Executive Order 12985.&lt;/p&gt;\n"
+    },
+    {
+      "type": "eeoc",
+      "questions": [
+        {
+          "required": false,
+          "label": "Race",
+          "fields": [
+            {
+              "name": "race",
+              "type": "multi_value_single_select",
+              "values": [
+                {
+                  "label": "Decline To Self Identify",
+                  "value": "8"
+                },
+                {
+                  "label": "Two or More Races",
+                  "value": "7"
+                },
+                {
+                  "label": "Native Hawaiian or Other Pacific Islander",
+                  "value": "6"
+                },
+                {
+                  "label": "White",
+                  "value": "5"
+                },
+                {
+                  "label": "Hispanic or Latino",
+                  "value": "4"
+                },
+                {
+                  "label": "Black or African American",
+                  "value": "3"
+                },
+                {
+                  "label": "Asian",
+                  "value": "2"
+                },
+                {
+                  "label": "American Indian or Alaskan Native",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "required": false,
+          "label": "Gender",
+          "fields": [
+            {
+              "name": "gender",
+              "type": "multi_value_single_select",
+              "values": [
+                {
+                  "label": "Decline To Self Identify",
+                  "value": "3"
+                },
+                {
+                  "label": "Female",
+                  "value": "2"
+                },
+                {
+                  "label": "Male",
+                  "value": "1"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "description": "&lt;h3&gt;&lt;strong&gt;Voluntary Self-Identification&lt;/strong&gt;&lt;/h3&gt;&lt;br/&gt;&lt;p&gt;For government reporting purposes, we ask candidates to respond to the below self-identification survey.\nCompletion of the form is entirely voluntary. Whatever your decision, it will not be considered in the hiring\nprocess or thereafter. Any information that you do provide will be recorded and maintained in a\nconfidential file.&lt;/p&gt;\n\n&lt;p&gt;As set forth in Anduril Industries’s Equal Employment Opportunity policy,\nwe do not discriminate on the basis of any protected group status under any applicable law.&lt;/p&gt;\n"
+    }
+  ],
+  "demographic_questions": null
+}
