@@ -19,7 +19,7 @@ export type DocMeta = {
   kind: DocKind;
   fileName: string; // 上传时用的文件名，例如 "Jane_Doe_Resume.pdf"
   mime: string; // "application/pdf"
-  tags: string[]; // ["swe", "ml"]，按岗位类型挑简历
+  tags: string[]; // 岗位标题关键词，按标题自动挑简历；带 "default" 的是默认简历（lib/docs/pickResume.ts）
   updatedAt: number;
 };
 

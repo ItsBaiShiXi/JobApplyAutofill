@@ -221,9 +221,10 @@ type StoredDoc = {
 
 **按岗位标题自动挑简历**（`lib/docs/pickResume.ts`）：
 
-- 优先级：队列条目指定的 `resumeId` → 按岗位标题自动挑 → 默认简历
-- 每份简历的 tags 兼作标题关键词：不区分大小写，按单词前缀匹配（`robot` 能命中 "Robotics"），多词 tag 按短语匹配（`motion planning`）；命中 tag 最多的那份胜出
-- 都没命中，或者最多的几份平手：用 tags 里带 `default` 的那份
+- 优先级：队列条目指定的 `resumeId` → 按岗位标题自动挑 → 默认简历；队列指定的那份已经删掉了，就照常自动挑
+- 每份简历的 tags 兼作标题关键词：不区分大小写，按单词前缀匹配（`robot` 能命中 "Robotics"），多词 tag 按短语匹配，要连续出现（`motion planning`）；不到 4 个字母的词只认整词（`ai` 不命中 "Airbnb"）；命中 tag 最多的那份胜出
+- 都没命中，或者最多的几份平手：用 tags 里带 `default` 的那份；没有 `default` 时，只有一份简历就用它，否则不挑（`default` 不止一份也算拿不准），由我在浮层里选
+- 只看类型是 resume 的文档，cover letter 的 tags 不参与
 - 浮层的简历下拉框默认选中自动挑的结果，并显示理由（例如 "matched: robotics"），可以手动改
 - 建议的 tags：`resume-swe` 只放 `default`（不放 "software" 之类的词，否则 "Robotics Software Engineer" 会两边都命中而打平）；`resume-robotics` 放 `robotics, robot, autonomy, autonomous, perception, controls, motion planning, manipulation, embodied, slam, reinforcement learning, simulation`
 
@@ -697,7 +698,7 @@ priority 1–3，1 最高。
 - [x] `engine/`：`setNativeValue`、`uploadDoc`、`realClick`、`pickOption`、`waitFor`、`labelFor`，外加 react-select 的读选项 / 选择
 - [x] `mapping/rules.ts` + `fieldMatcher`（含类型兼容检查）+ `pickBoolean` + 单元测试（正例和反例都要有）；`sensitive.ts` 的识别部分也提前写了，拦截同意类题和薪资题现在就要用
 - [x] `adapters/greenhouse.ts`：只支持新版 job-boards 表单，选择器见「ATS adapter 设计」；测试对照 fixture 旁边的 `.questions.json`，确认每道题都被找到（题目、必填、多选都对得上），e2e 在真实 Chromium 里再跑一遍
-- [ ] `lib/docs/pickResume.ts`：按岗位标题自动挑简历 + 单元测试
+- [x] `lib/docs/pickResume.ts`：按岗位标题自动挑简历 + 单元测试
 - [ ] 页内浮层：简历下拉框（默认自动挑的那份）、Fill 按钮、已填/未填统计、debug 高亮
 - [x] `jobKey` 把 Greenhouse 直链、旧域名和内嵌 iframe 链接统一成 `job-boards.greenhouse.io/<公司>/jobs/<id>`（丢掉 `validityToken`）
 - [ ] 每次填表按 URL upsert 一条 applications 记录（经 background 写入）

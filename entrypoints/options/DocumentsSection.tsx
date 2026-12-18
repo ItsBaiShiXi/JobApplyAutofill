@@ -191,11 +191,17 @@ export function DocumentsSection() {
     <Section
       title="Documents"
       description={
-        <p>
-          PDFs are stored inside the extension and uploaded to ATS forms from there. Their text is extracted for LLM
-          context. Uploading with an existing ID replaces the file; use Edit to change the ID, type, file name or tags
-          without re-uploading.
-        </p>
+        <>
+          <p>
+            PDFs are stored inside the extension and uploaded to ATS forms from there. Their text is extracted for LLM
+            context. Uploading with an existing ID replaces the file; use Edit to change the ID, type, file name or tags
+            without re-uploading.
+          </p>
+          <p>
+            A resume&apos;s tags are job-title keywords: the resume matching the most of them is picked for a job. With
+            no match or a tie, the resume tagged <code>default</code> is used.
+          </p>
+        </>
       }
     >
       <form onSubmit={upload} className="grid grid-cols-[8rem_1fr] items-center gap-x-3 gap-y-2">
@@ -270,7 +276,7 @@ export function DocumentsSection() {
           id="doc-tags"
           className={INPUT}
           value={tags}
-          placeholder="Comma-separated, e.g. swe, ml"
+          placeholder="Comma-separated title keywords, e.g. robotics, perception (or default)"
           onChange={(e) => setTags(e.target.value)}
         />
 
