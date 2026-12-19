@@ -480,7 +480,7 @@ export interface AtsAdapter {
   - 第一次跑时 Current location 全部被清空（上面说的失焦清空）：改成联想输入框的写法后三家都选中了 "San Francisco, CA, USA"。地点搜索一般 0.1–3.5 秒返回，有一次在 Zoox 上 6 秒都没回来，所以没等到会再搜一次
   - 学校下拉的第一项是 value="" 的占位项，但写的是 "Click Here (If you encounter an issue…)" / "Please indicate your highest level…"：之前被当成已有答案（“kept”）跳过了；现在 value="" 的选项一律算空
   - Wealthfront 的学校下拉是 Select2：原生 select 写进 "University of California - Berkeley" 后，Select2 画出来的框也显示这个值
-  - 简历解析（`parseResume.js`）大约 5 秒后返回，只回填没收到过 change / paste 事件、或者值为空的框；我们填过的框都没被改。例外是隐藏的 `selectedLocation`：它无条件被解析结果覆盖（假简历里没有地点，变成 `{"name":""}`），输入框里仍是 "San Francisco, CA, USA"。人手先选地点、后等解析完也会这样。2026-12-20 起：别的题先填，等解析结束（解析中显示 `.resume-upload-working`，平时由 CSS 藏着，jQuery 的 show() / hide() 切换行内 display），核对填好的题、被改了就写回，最后填地点；解析写了地点就保留。按 parseResume.js 现在的写法，收到过 change / paste 事件且有值的框不会被覆盖，我们写值时都会发 change，所以核对这一步只是防 Lever 改代码
+  - 简历解析（`parseResume.js`）大约 5 秒后返回，只回填没收到过 change / paste 事件、或者值为空的框；我们填过的框都没被改。例外是隐藏的 `selectedLocation`：它无条件被解析结果覆盖（假简历里没有地点，变成 `{"name":""}`），输入框里仍是 "San Francisco, CA, USA"。人手先选地点、后等解析完也会这样。2026-12-19 起：别的题先填，等解析结束（解析中显示 `.resume-upload-working`，平时由 CSS 藏着，jQuery 的 show() / hide() 切换行内 display），核对填好的题、被改了就写回，最后填地点；解析写了地点就保留。按 parseResume.js 现在的写法，收到过 change / paste 事件且有值的框不会被覆盖，我们写值时都会发 change，所以核对这一步只是防 Lever 改代码。2026-12-19 下午复测（假资料，从没提交）：三家都是解析约 5.5 秒后才搜地点，`selectedLocation` 变成带 id 的 "San Francisco, CA, USA"，每页填完约 6 秒；假简历换成别的名字、电话和 Oakland 地址时，我们填的姓名、邮箱、电话一个没被改（没有触发写回），地点保留了解析出来的 "Oakland, CA, USA"
   - 填完后焦点停在最后填的下拉框上，没有打开的菜单
 
 **Ashby**
@@ -757,7 +757,7 @@ priority 1–3，1 最高。
 - [ ] Yes/No 按钮组和 ARIA combobox 的支持
 - [x] 全名：Lever 只有一个 name 字段，填 `personal.fullName`（名 + 姓）；用不着拆分
 - [x] 2026-12-19 跟进：Lever 残障表代签（全名 + 今天）；“不是退伍军人”也认 "I am not a protected veteran"；race 按 Chinese → East Asian → Asian 往上找
-- [x] Lever：先填别的题，等 Lever 自己的简历解析结束（`.resume-upload-working` 藏起来，最多再等 10 秒），核对填好的题、被页面改了就写回，最后填 Current location；解析已经写了地点就保留（2026-12-19 决定，12-20 完成）
+- [x] Lever：先填别的题，等 Lever 自己的简历解析结束（`.resume-upload-working` 藏起来，最多再等 10 秒），核对填好的题、被页面改了就写回，最后填 Current location；解析已经写了地点就保留（2026-12-19 决定并完成，真实页面复测通过）
 - [ ] 官网内嵌（iframe）里的浮层默认收成一个小按钮，点开才展开，不挡住表单（2026-12-19 决定）
 - [ ] how did you hear 按优先级挑：公司官网 → LinkedIn → Indeed → job board；都没有时选 "Other"，连 Other 也没有就不填（2026-12-19 决定；不选“第一个选项”，它可能是 "Employee referral" 这类不实的答案）
 
