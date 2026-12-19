@@ -505,7 +505,12 @@ export interface AtsAdapter {
 - 页面顶部有一个单独的 "Autofill from resume" 上传框（`.ashby-application-form-autofill-uploader` 里没有 id 的 file input）：它会解析简历、自动填几个字段，不要和真正的 Resume 字段混淆，只往 `#_systemfield_resume` 上传
 - 提交按钮 `.ashby-application-form-submit-button`（"Submit Application"），Notion 的页面带 reCAPTCHA enterprise，由我手动提交时处理
 - Ashby 每改一题就把这题的值存到服务器（`ApiSetFormValue`，值是 "Ada Lovelace"、`true`、"Back End"、`{"text": "San Francisco, …", "providerLocationId": …}` 这种），是它自己的草稿保存，人手填也一样，不是提交
-- 简历放进 `#_systemfield_resume` 后，同一个容器里马上显示文件名；2026-12-19 探查时（拦掉了上传到 S3 的请求）别的字段没有被改。放开上传后 Ashby 会不会解析简历、改写字段，冒烟测试时确认
+- 简历放进 `#_systemfield_resume` 后，同一个容器里马上显示文件名，接着上传（`ApiCreateFileUploadHandle` → S3 → `ApiSetFormValueToFile`）。往这个框上传不会触发 Ashby 的简历解析，别的字段不会被改（冒烟测试里假简历的名字、邮箱、地点都和 profile 不一样，填完 10 秒内一个字段都没变）；会解析、回填的只有顶部的 "Autofill from resume"，我们不用它，所以 Ashby 不需要 `resumeParsing`
+- 真实页面冒烟测试（2026-12-19，openai、notion、skydio；假资料 Ada Lovelace / example.com 邮箱、假简历；只点 Fill，从没提交，测试浏览器里拦掉了所有带 submit 的请求，一个也没碰到；页面发出的只有地点搜索、草稿保存 `ApiSetFormValue` 和简历上传）：
+  - 每页填完 0.1–0.6 秒；OpenAI 填 11 / 未填 7，Notion 10 / 3，Skydio 9 / 4；没填的都是问答题、多选、同意类、每周去几天办公室、以前在不在政府工作这类，和单元测试里的结论一样
+  - 地点选中 "San Francisco, California, United States"（存成带 providerLocationId 的地点）；开始日期写 01/01/2027（存成 2027-01-01），Esc 之后日历收起来了；Yes/No 存成 true / false；EEO 存成 female / asian / non_protected_veteran
+  - 再点一次 Fill：0 填、11 题算已有值，页面上一个值都没变，也没发任何请求（按下的 Yes/No 没有被点掉）
+  - 从 Overview 页点 Application 标签（站内跳转，网址变成 /application）：申请表出来后浮层自动挂上
 - 实现在 `lib/adapters/ashby.ts`：按 `[data-field-path]` 一题一题收（只收表单容器里的）；Yes/No 和多选组由 adapter 自己拼（多选组的 checkbox 名字各不相同，不能按 name 分组），其余交给 collectFields；按 path 直接认的字段：姓名、邮箱、地点、EEO 三题
 
 **Workday**（放到最后做）
@@ -776,7 +781,7 @@ priority 1–3，1 最高。
 - [x] `adapters/ashby.ts`：测试对照每页的 `.questions.json`，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍（2026-12-19）
 - [ ] `adapters/generic.ts`
 - [x] Yes/No 按钮组（`engine/toggle.ts`）和 ARIA combobox（`engine/combobox.ts`）的支持，e2e 在真实 React 上测过；日期选择器按 MM/DD/YYYY 写（2026-12-19）
-- [ ] 真实 Ashby 页面冒烟测试：只点 Fill，不提交
+- [x] 真实 Ashby 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Ashby」）
 - [x] 全名：Lever 只有一个 name 字段，填 `personal.fullName`（名 + 姓）；用不着拆分
 - [x] 2026-12-19 跟进：Lever 残障表代签（全名 + 今天）；“不是退伍军人”也认 "I am not a protected veteran"；race 按 Chinese → East Asian → Asian 往上找
 - [x] Lever：先填别的题，等 Lever 自己的简历解析结束（`.resume-upload-working` 藏起来，最多再等 10 秒），核对填好的题、被页面改了就写回，最后填 Current location；解析已经写了地点就保留（2026-12-19 决定并完成，真实页面复测通过）
