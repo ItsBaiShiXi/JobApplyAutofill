@@ -60,7 +60,9 @@ async function saveGreenhouseQuestions(frameUrl: string, htmlOut: string): Promi
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(url, { waitUntil: 'networkidle', timeout: 60_000 });
+  await page.goto(url, { waitUntil: 'load', timeout: 60_000 });
+  // 等网络安静下来，React 页面才渲染完；有的页面一直有长连接（Wealthfront 的 Lever 页），等不到就算了，下面还会等表单出现
+  await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
   const frameList = () => page.frames().map((f) => `  ${f.url()}`).join('\n');
 
   let target: Frame = page.mainFrame();

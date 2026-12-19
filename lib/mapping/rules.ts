@@ -57,9 +57,17 @@ export const RULES: readonly Rule[] = [
   // ---- 工作、教育 ----
   { re: /^(current )?(company|employer)( name)?$|^org$/, key: 'experience.current.company', kinds: LINE },
   { re: /^current (job )?(title|position|role)$/, key: 'experience.current.title', kinds: LINE },
-  { re: /^(name of )?(school|university|college|institution)( name)?$/, key: 'education.0.school' },
+  // "Which university are you currently attending or did you last attend?" 后面常跟一句选项说明，所以那一种不加结尾锚点；
+  // 只问 "currently attending" 的不收（已经毕业的人不该填）
+  {
+    re: /^(name of )?(school|university|college|institution)( name)?$|^(what|which) (school|university|college) did you (attend|graduate from)$|^(what|which) (school|university|college) are you (currently )?attending or did you (last )?attend\b/,
+    key: 'education.0.school',
+  },
   { re: /^(highest )?degree( type| level| obtained)?$/, key: 'education.0.degree' },
-  { re: /^(major|field of study|area of study|discipline|concentration)$/, key: 'education.0.major' },
+  {
+    re: /^(major|field of study|area of study|discipline|concentration)$|^what (was|is) your (major( field of study)?|field of study|area of study)$/,
+    key: 'education.0.major',
+  },
   { re: /^(cumulative |overall )?gpa$/, key: 'education.0.gpa', kinds: LINE },
   { re: /^((expected|anticipated) )?(graduation year|year of graduation)$/, key: 'education.0.endYear' },
   {
@@ -72,6 +80,12 @@ export const RULES: readonly Rule[] = [
   { re: /^(current )?city( of residence)?$/, key: 'personal.location.city' },
   { re: /^(current )?state( of residence)?$|^state province$/, key: 'personal.location.state' },
   { re: /^(current )?country( of residence)?$/, key: 'personal.location.country' },
+  // "Are you currently located in the US?"：按 profile 里的国家答是 / 否
+  {
+    re: /^(are you (currently )?(located|based|living|residing)|do you (currently )?(live|reside)) in the (us|u s|usa|united states( of america)?)$/,
+    key: 'personal.location.inUS',
+    kinds: CHOICE,
+  },
   { re: /^(zip|postal)( code)?$|^zipcode$/, key: 'personal.location.zip', kinds: LINE },
 
   // ---- 公民身份、工作授权、sponsorship（只写进选择题）----

@@ -80,7 +80,12 @@ describe('profileValue', () => {
     expect(profileValue(testProfile(), 'personal.location.cityState')).toEqual({
       type: 'text',
       text: 'San Francisco, CA',
-      alternatives: ['San Francisco, California, United States', 'San Francisco, California', 'San Francisco, CA, United States'],
+      alternatives: [
+        'San Francisco, California, United States',
+        'San Francisco, California',
+        'San Francisco, CA, United States',
+        'San Francisco, CA, USA', // Lever 的地点联想
+      ],
       exact: true,
     });
     const toronto = testProfile((x) => {
@@ -97,6 +102,44 @@ describe('profileValue', () => {
     expect(m.mode).toBe('strict');
     expect(chooseOptionIndex(m, ['Berkeley College', 'University of California - Berkeley'])).toBe(1);
     expect(chooseOptionIndex(m, ['University of California, Berkeley Extension'])).toBeUndefined();
+  });
+
+  it('school also comes with " - " for searching: Greenhouse finds nothing for the comma form', () => {
+    expect(profileValue(testProfile(), 'education.0.school')).toEqual({
+      type: 'text',
+      text: 'University of California, Berkeley',
+      alternatives: ['University of California - Berkeley'],
+      exact: true,
+    });
+    const mit = testProfile((x) => {
+      if (x.education?.[0]) x.education[0].school = 'Massachusetts Institute of Technology';
+    });
+    expect(profileValue(mit, 'education.0.school')).toEqual({
+      type: 'text',
+      text: 'Massachusetts Institute of Technology',
+      exact: true,
+    });
+  });
+
+  it('gender: Female also picks "Woman", but "Female" when both are there', () => {
+    expect(answer('Gender Identity', ['Man', 'Woman', 'Non-binary or third gender', "I don't wish to answer"])).toBe('Woman');
+    expect(answer('Gender', ['Male', 'Female', 'Woman'])).toBe('Female');
+    const male = testProfile((x) => {
+      if (x.eeo) x.eeo.gender = 'Male';
+    });
+    expect(answer('Gender Identity', ['Man', 'Woman', 'Transgender man'], male)).toBe('Man');
+  });
+
+  it('"currently located in the US" is answered from the profile country', () => {
+    expect(answer('Are you currently located in the US?', ['Yes', 'No'])).toBe('Yes');
+    const toronto = testProfile((x) => {
+      if (x.personal) x.personal.location = { city: 'Toronto', state: 'ON', country: 'Canada', zip: '' };
+    });
+    expect(answer('Are you currently located in the US?', ['Yes', 'No'], toronto)).toBe('No');
+    expect(answer('Do you currently reside in the United States?', ['Yes', 'No'], toronto)).toBe('No');
+    // 问的是别的地方或者更宽的范围：不答
+    expect(answer('Are you currently located in the US or Canada?', ['Yes', 'No'])).toBeUndefined();
+    expect(answer('Are you currently located in the San Francisco Bay Area?', ['Yes', 'No'])).toBeUndefined();
   });
 
   it('picks the city from real Greenhouse search results, not South San Francisco', () => {
@@ -155,6 +198,40 @@ describe('profileValue', () => {
     expect(withAuth(true, false, false)).toEqual({ type: 'bool', value: true });
     expect(withAuth(false, true, true)).toEqual({ type: 'bool', value: false });
     expect(withAuth(true, false, true)).toBeUndefined(); // OPT：现在可以工作，将来需要 sponsorship
+  });
+
+  it('race and Hispanic asked in one question (Lever): Hispanic first, else race, unknown Hispanic gives nothing', () => {
+    // Lever 的真实选项
+    const options = [
+      'Select ...',
+      'Hispanic or Latino',
+      'White (Not Hispanic or Latino)',
+      'Black or African American (Not Hispanic or Latino)',
+      'Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino)',
+      'Asian (Not Hispanic or Latino)',
+      'American Indian or Alaska Native (Not Hispanic or Latino)',
+      'Two or More Races (Not Hispanic or Latino)',
+      'Decline to self-identify',
+    ];
+    const pick = (hispanicLatino: string, race: string) => {
+      const p = testProfile((x) => {
+        x.eeo = { gender: 'Female', hispanicLatino, race, veteran: '', disability: '' };
+      });
+      const m = matchField({ label: 'Race', kind: 'select', profileKey: 'eeo.raceEthnicity' }, p);
+      const i = m ? chooseOptionIndex(m, options) : undefined;
+      return i === undefined ? undefined : options[i];
+    };
+    expect(pick('No', 'Asian')).toBe('Asian (Not Hispanic or Latino)');
+    expect(pick('No', 'White')).toBe('White (Not Hispanic or Latino)');
+    expect(pick('Yes', 'White')).toBe('Hispanic or Latino');
+    expect(pick('Hispanic or Latino', '')).toBe('Hispanic or Latino');
+    expect(pick('Not Hispanic or Latino', 'Two or More Races')).toBe('Two or More Races (Not Hispanic or Latino)');
+    // Hispanic 没填 / 拒答：挑带 "(Not Hispanic or Latino)" 的就是替我答了
+    expect(pick('', 'Asian')).toBeUndefined();
+    expect(pick('Decline to self-identify', 'Asian')).toBeUndefined();
+    expect(pick('', 'Decline to self-identify')).toBe('Decline to self-identify');
+    expect(pick('I don\'t wish to answer', 'Decline to self-identify')).toBe('Decline to self-identify');
+    expect(pick('No', '')).toBeUndefined();
   });
 
   it('degree alternatives', () => {

@@ -4,7 +4,7 @@
 // 单选 / 多选组的题目看 fieldset 的 legend。
 
 import { cleanLabel, labelFor, visibleText } from '@/lib/engine/labelFor';
-import { isReactSelectInput, isReactSelectMulti, nativeSelectOptions } from '@/lib/engine/select';
+import { isReactSelectInput, isReactSelectMulti, nativeSelectOptions, select2Widget } from '@/lib/engine/select';
 import type { ProfileKey } from '@/lib/mapping/profileValue';
 import type { FieldDescriptor, FieldKind } from './types';
 
@@ -19,6 +19,10 @@ export type CollectHooks = {
   description?(el: Element): string | undefined;
   /** 按稳定选择器直接认出来的字段 */
   profileKey?(el: FormControl): ProfileKey | undefined;
+  /** 单选 / 多选组的外层：没有 fieldset / role=group 的表单（Lever）由 adapter 指出每道题的容器 */
+  group?(input: HTMLInputElement): Element | null;
+  /** 页面只用视觉标记（星号）表示必填、没写 required 的控件：返回 true 算必填 */
+  required?(el: Element): boolean;
 };
 
 const NOT_A_FIELD = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
@@ -28,8 +32,11 @@ const GROUP = 'fieldset, [role=radiogroup], [role=group]';
  * 对所有人都隐藏的控件不收集：hidden / inert / aria-hidden 的祖先、display:none、visibility:hidden。
  * react-select 旁边的隐藏必填占位框、蜜罐字段都是 aria-hidden。
  * 只是视觉上藏起来的（visually-hidden 的文件框）不算隐藏，屏幕阅读器还能用到它。
+ * Select2 包装的原生 select 本身是 aria-hidden，看旁边画出来的那个控件
  */
 export function isHiddenField(el: Element): boolean {
+  const widget = select2Widget(el);
+  if (widget) return isHiddenField(widget);
   if (el.closest('[hidden], [inert], [aria-hidden="true"]')) return true;
   if (typeof el.checkVisibility === 'function') return !el.checkVisibility({ visibilityProperty: true });
   return false;
@@ -84,8 +91,12 @@ function kindOf(el: FormControl): FieldKind {
 }
 
 /** 单选 / 多选组：同一个外层组（没有就是整个表单）里 name 相同的同类 input */
-function choiceGroup(input: HTMLInputElement, root: Element): { container: Element | null; inputs: HTMLInputElement[] } {
-  const container = input.closest(GROUP);
+function choiceGroup(
+  input: HTMLInputElement,
+  root: Element,
+  hooks: CollectHooks,
+): { container: Element | null; inputs: HTMLInputElement[] } {
+  const container = input.closest(GROUP) ?? hooks.group?.(input) ?? null;
   if (!input.name) return { container, inputs: [input] };
   const scope = container ?? root;
   const inputs = Array.from(scope.querySelectorAll<HTMLInputElement>(`input[type=${input.type}]`)).filter(
@@ -100,6 +111,7 @@ export function collectFields(root: Element, hooks: CollectHooks = {}): FieldDes
   const grouped = new Set<Element>();
 
   const labelOf = (el: Element) => cleanLabel(hooks.label?.(el) ?? labelFor(el));
+  const requiredByHook = (el: Element | null) => el !== null && (hooks.required?.(el) ?? false);
   const describe = (el: Element, label: string) => {
     const text = descriptionFor(el) ?? hooks.description?.(el);
     return text && text !== label ? { description: text } : {};
@@ -112,7 +124,7 @@ export function collectFields(root: Element, hooks: CollectHooks = {}): FieldDes
 
     const kind = kindOf(el);
     if (el instanceof HTMLInputElement && (kind === 'radio' || kind === 'checkbox')) {
-      const { container, inputs } = choiceGroup(el, root);
+      const { container, inputs } = choiceGroup(el, root, hooks);
       // 一个单独的 checkbox（“我同意……”）按普通字段处理；radio 总是成组
       if (kind === 'radio' || inputs.length > 1) {
         for (const input of inputs) grouped.add(input);
@@ -123,7 +135,7 @@ export function collectFields(root: Element, hooks: CollectHooks = {}): FieldDes
           label,
           ...describe(target, label),
           kind,
-          required: isRequired(container) || inputs.some((input) => isRequired(input)),
+          required: isRequired(container) || inputs.some((input) => isRequired(input)) || requiredByHook(target),
           ...(kind === 'checkbox' ? { multiple: true } : {}),
           options: inputs.map((input) => labelFor(input)),
           inputs,
@@ -142,7 +154,7 @@ export function collectFields(root: Element, hooks: CollectHooks = {}): FieldDes
       ...describe(el, label),
       kind,
       // 文件框的必填写在外层的上传组上
-      required: isRequired(el) || (kind === 'file' && isRequired(el.closest(GROUP))),
+      required: isRequired(el) || (kind === 'file' && isRequired(el.closest(GROUP))) || requiredByHook(el),
       ...(multiple ? { multiple } : {}),
       ...(el instanceof HTMLSelectElement ? { options: nativeSelectOptions(el) } : {}),
       ...(autocomplete ? { autocomplete } : {}),

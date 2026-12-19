@@ -54,8 +54,10 @@ export default defineContentScript({
     // 表单是 React 渲染的，document_idle 时可能还没出来；从岗位列表点进岗位是站内跳转、页面不重新加载，
     // 所以网址一变就拿掉旧浮层，等新页面的申请表出来再挂（上一个岗位的结果不能留在新岗位上）
     let round = 0;
+    let mounted = false;
     const mountWhenFormAppears = async () => {
       const mine = ++round;
+      mounted = false;
       ui.remove();
       try {
         await waitFor(() => adapter.isApplicationForm(document), {
@@ -66,8 +68,24 @@ export default defineContentScript({
       } catch {
         return; // 不是申请页（或者扩展重新加载了）
       }
-      if (mine === round) ui.mount();
+      if (mine !== round) return;
+      ui.mount();
+      mounted = true;
     };
+
+    // 页面自己的 React 水合失败时会把整页重新渲染，挂在 body 上的浮层会被清掉
+    // （Anthropic 的 Greenhouse 页面每次都这样，不装扩展也报 React #418）。
+    // 发现被拿掉就把同一个宿主挂回去：面板里的状态（填表结果）都还在。最多挂 10 次，免得和页面没完没了
+    let reattachments = 0;
+    const keepAttached = new MutationObserver(() => {
+      if (!mounted || ui.shadowHost.isConnected || reattachments >= 10) return;
+      reattachments++;
+      (document.body ?? document.documentElement).append(ui.shadowHost);
+      ui.mounted?.reattached();
+      console.info('[autofill] the page removed the overlay; attached it again');
+    });
+    keepAttached.observe(document.documentElement, { childList: true, subtree: true });
+    ctx.onInvalidated(() => keepAttached.disconnect());
     ctx.addEventListener(window, 'wxt:locationchange', () => void mountWhenFormAppears());
     await mountWhenFormAppears();
   },

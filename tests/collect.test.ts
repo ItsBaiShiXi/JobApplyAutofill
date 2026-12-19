@@ -40,6 +40,20 @@ describe('isHiddenField', () => {
     }
   });
 
+  it('a Select2 select is aria-hidden itself; its drawn widget decides', () => {
+    form(`
+      <select id="a" class="select2-hidden-accessible" aria-hidden="true"><option>x</option></select>
+      <span class="select2 select2-container"><span role="combobox" tabindex="0"></span></span>
+      <select id="b" class="select2-hidden-accessible" aria-hidden="true"><option>x</option></select>
+      <span class="select2 select2-container" hidden></span>
+      <select id="c" class="select2-hidden-accessible" aria-hidden="true"><option>x</option></select>
+      <select id="d" aria-hidden="true"><option>x</option></select>
+      <span class="select2-container"></span>`);
+    const hidden = (id: string) => isHiddenField(document.getElementById(id) as Element);
+    // c：后面紧跟的不是 Select2 的控件；d：没有 select2-hidden-accessible，是普通的隐藏 select
+    expect([hidden('a'), hidden('b'), hidden('c'), hidden('d')]).toEqual([false, true, true, true]);
+  });
+
   it('keeps a visually-hidden file input (screen readers still reach it)', () => {
     form('<input id="f" type="file" class="visually-hidden" style="position:absolute;clip:rect(0 0 0 0)">');
     expect(isHiddenField(document.getElementById('f') as Element)).toBe(false);
@@ -182,6 +196,41 @@ describe('collectFields', () => {
     expect(fields[0]?.profileKey).toBe('personal.email');
     expect(fields[1]).toMatchObject({ description: 'Your portfolio' });
     expect(fields[1]?.profileKey).toBeUndefined();
+  });
+
+  it('applies the hooks: group container for radios without a fieldset, required from a visual marker', () => {
+    const fields = collectFields(
+      form(`
+        <li class="q"><div class="label">Authorized? <span class="req">✱</span></div>
+          <ul><li><label><input type="radio" name="auth" value="Yes">Yes</label></li>
+              <li><label><input type="radio" name="auth" value="No">No</label></li></ul></li>
+        <li class="q"><div class="label">Languages</div>
+          <ul><li><label><input type="checkbox" name="lang" value="en">English</label></li>
+              <li><label><input type="checkbox" name="lang" value="es">Spanish</label></li></ul></li>
+        <li class="q"><div class="label">Resume <span class="req">✱</span></div><input type="file" name="resume"></li>`),
+      {
+        label: (el) => el.closest('.q')?.querySelector('.label')?.textContent ?? undefined,
+        group: (input) => input.closest('.q'),
+        required: (el) => Boolean(el.closest('.q')?.querySelector('.req')),
+      },
+    );
+    expect(fields.map((f) => [f.label, f.kind, f.required, f.el.className])).toEqual([
+      ['Authorized?', 'radio', true, 'q'],
+      ['Languages', 'checkbox', false, 'q'],
+      ['Resume', 'file', true, ''],
+    ]);
+    expect(fields[0]?.options).toEqual(['Yes', 'No']);
+  });
+
+  it('collects a Select2 select with its options', () => {
+    const [field] = collectFields(
+      form(`<label for="u">University</label>
+        <select id="u" class="select2-hidden-accessible" aria-hidden="true" required>
+          <option value="">Select a university</option><option>Stanford University</option></select>
+        <span class="select2 select2-container"><span role="combobox" tabindex="0"></span></span>`),
+    );
+    expect(field).toMatchObject({ label: 'University', kind: 'select', required: true });
+    expect(field?.options).toEqual(['Select a university', 'Stanford University']);
   });
 
   it('drops a description that only repeats the label', () => {

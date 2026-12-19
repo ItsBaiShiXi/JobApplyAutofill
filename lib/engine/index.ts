@@ -18,5 +18,6 @@ export {
   type SelectLike,
 } from './select';
 export { setNativeValue, setText, type TextControl } from './setValue';
+export { chooseSuggestion, type SuggestOptions, type Suggestions } from './suggest';
 export { docToFile, dropFiles, setFiles, uploadDoc } from './uploadFile';
 export { sleep, waitFor, waitForSelector, type WaitOptions } from './waitFor';

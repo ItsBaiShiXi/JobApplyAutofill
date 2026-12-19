@@ -283,13 +283,13 @@ const EXPECTED: Record<(typeof FIXTURES)[number], Record<string, string | null>>
     question_39275634002: 'links.portfolio', // Website
     question_39275635002: 'answers.how_did_you_hear',
     question_39275636002: 'workAuth.authorizedUS', // legally authorized to work in the United States
-    question_39275637002: null, // Are you currently located in the US?
+    question_39275637002: 'personal.location.inUS', // Are you currently located in the US?
     // demographic 版问卷：id 是数字，靠题目文字的规则
     4033064002: 'eeo.gender',
     4033065002: 'eeo.race', // Race and Ethnicity
     4033066002: 'eeo.veteran',
     4033067002: 'eeo.disability',
-    4033068002: 'eeo.gender', // Gender Identity：选项是 Man / Woman……，和 profile 的写法对不上时挑选项会放弃
+    4033068002: 'eeo.gender', // Gender Identity：选项是 Man / Woman……，Female 换成 Woman 来挑
     4033069002: null, // Race or Ethnicity，多选
     4033070002: null, // LGBTQ+（敏感，交给后面）
     gdpr_demographic_data_consent_given_1: null, // 同意类
@@ -344,7 +344,7 @@ describe('Discord demographic questions pick the right option', () => {
     [4033065002, 'Asian'],
     [4033066002, 'I am not a protected veteran'],
     [4033067002, 'No, I do not have a disability and have not had one in the past'],
-    [4033068002, undefined], // Gender Identity：Man / Woman / ……里没有 "Female"，不猜
+    [4033068002, 'Woman'], // Gender Identity：选项是 Man / Woman / ……，profile 的 Female 对应 Woman
   ])('%s → %s', (id, wanted) => {
     const q = api.demographic_questions?.questions.find((x) => x.id === id);
     const field = fields.find((f) => f.el.id === String(id));

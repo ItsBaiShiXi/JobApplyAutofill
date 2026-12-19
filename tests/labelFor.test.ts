@@ -19,6 +19,8 @@ describe('cleanLabel', () => {
     expect(cleanLabel('Email:*')).toBe('Email');
     expect(cleanLabel('Phone: * ')).toBe('Phone');
     expect(cleanLabel('Why *us*?')).toBe('Why *us*?');
+    expect(cleanLabel('Full name✱')).toBe('Full name');
+    expect(cleanLabel('Resume/CV ✱ ')).toBe('Resume/CV');
   });
 });
 

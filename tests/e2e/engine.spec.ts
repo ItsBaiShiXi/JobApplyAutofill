@@ -73,6 +73,31 @@ test('react-select: no match → FillError with the label, nothing selected, men
   expect(await reactState(page)).not.toHaveProperty('sponsor');
 });
 
+test('react-select that shows only part of the chosen option ("United States +1" shows "+1")', async ({ page }) => {
+  const chosen = await page.evaluate(() =>
+    window.engine.chooseReactSelect(document.querySelector<HTMLInputElement>('#country')!, ['United States +1'], {
+      mode: 'strict',
+    }),
+  );
+  expect(chosen).toBe('United States +1');
+  expect(await reactState(page)).toMatchObject({ country: 'United States +1' });
+  await expect(page.locator('#country').locator('xpath=..').locator('..')).toContainText('+1');
+});
+
+test('react-select: a search with no results closes the menu and leaves the field', async ({ page }) => {
+  await expect(
+    page.evaluate(() =>
+      window.engine.chooseReactSelect(document.querySelector<HTMLInputElement>('#gender')!, ['Woman'], {
+        search: 'Woman',
+      }),
+    ),
+  ).rejects.toThrow(/Gender: no single option matches \["Woman"\] \(0 options\)/);
+  await expect(page.locator('#gender')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#gender')).not.toBeFocused();
+  await expect(page.locator('#gender')).toHaveValue('');
+  expect(await reactState(page)).not.toHaveProperty('gender');
+});
+
 test('react-select with a debounced search: waits through "No options" for the results', async ({ page }) => {
   const chosen = await page.evaluate(() =>
     window.engine.chooseReactSelect(

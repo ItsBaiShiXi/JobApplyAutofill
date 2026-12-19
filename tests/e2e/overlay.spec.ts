@@ -273,3 +273,26 @@ test('navigating to another job inside the site starts over with a fresh panel',
   });
   await expect(page.locator('apply-autofill')).toHaveCount(1);
 });
+
+test('if the page throws the overlay away (a React re-render), it comes back with its results', async ({
+  context,
+  page,
+}) => {
+  await seedStorage(context);
+  await page.goto(JOB_URL);
+  const panel = page.getByRole('dialog', { name: 'Apply Autofill' });
+  await panel.getByRole('button', { name: 'Fill', exact: true }).click();
+  await expect(panel.getByRole('status')).toHaveText(/^Filled 12/, { timeout: 30_000 });
+
+  // 像 Greenhouse 页面水合失败后整页重新渲染：body 里不认识的元素都被清掉
+  await page.evaluate(() => document.querySelector('apply-autofill')?.remove());
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('status')).toHaveText(/^Filled 12/);
+
+  // 我关掉的面板，挂回去之后也保持关着
+  await panel.getByRole('button', { name: 'Close Autofill panel' }).click();
+  await page.evaluate(() => document.querySelector('apply-autofill')?.remove());
+  await expect(page.locator('apply-autofill')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Autofill', exact: true })).toBeVisible();
+  await expect(panel).toBeHidden();
+});

@@ -1,6 +1,7 @@
 // adapter 和字段匹配共用的类型。
 // adapter 只管定位和读题（collectFields 等），写值一律走 lib/engine/。
 
+import type { Suggestions } from '@/lib/engine/suggest';
 import type { ProfileKey } from '@/lib/mapping/profileValue';
 import type { KnownAts } from './ats';
 
@@ -25,6 +26,8 @@ export interface FieldDescriptor {
   autocomplete?: string;
   /** adapter 按稳定的选择器直接认出来的字段（PLAN 里的 knownFields）；fieldMatcher 最优先用 */
   profileKey?: ProfileKey;
+  /** 文本框输入后要从页面的联想列表里挑一项才算数（Lever 的 Current location）：列表在哪、每一项怎么找 */
+  suggestions?: Suggestions;
 }
 
 export interface JobMeta {

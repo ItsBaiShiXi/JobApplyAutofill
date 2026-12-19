@@ -136,6 +136,19 @@ describe('fillForm', () => {
     expect(byLabel(report.fields).has('Favorite color')).toBe(false);
   });
 
+  it('an empty-value placeholder option is not an answer, whatever it says', async () => {
+    const { adapter } = setup(`
+      <label for="school">School</label>
+      <select id="school"><option value="">Click Here (If you encounter an issue, try clearing cache)</option>
+        <option>Stanford University</option><option>University of California - Berkeley</option></select>
+      <label for="level">Highest Education Completed?</label>
+      <select id="level"><option value="">Please indicate your highest level of education attained:</option>
+        <option>Bachelor's Degree</option></select>`);
+    const results = byLabel((await fillForm(adapter, document, { profile: testProfile() })).fields);
+    expect(results.get('School')).toMatchObject({ status: 'filled', value: 'University of California - Berkeley' });
+    expect(results.get('Highest Education Completed?')).toMatchObject({ status: 'unfilled' });
+  });
+
   it('a second Fill keeps everything it filled the first time', async () => {
     const { adapter } = setup();
     await fillForm(adapter, document, { profile: testProfile() });

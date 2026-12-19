@@ -23,10 +23,19 @@ export function setNativeValue(el: TextControl, value: string, options: { blur?:
   }
 }
 
-/** setNativeValue + 确认值真的写进去了（type=number 之类的输入框会拒收不合法的值） */
-export function setText(el: TextControl, value: string): void {
+/** setNativeValue + 确认值真的写进去了（type=number 之类的输入框会拒收不合法的值）；返回页面上最终的值 */
+export function setText(el: TextControl, value: string): string {
   setNativeValue(el, value);
-  if (el.value !== value) {
+  if (el.value !== value && !samePhoneNumber(el.value, value)) {
     throw new FillError(labelFor(el), `value was not accepted (wanted "${value}", got "${el.value}")`);
   }
+  return el.value;
+}
+
+const PHONE = /^\+?[\d\s().-]+$/;
+const digits = (s: string) => s.replace(/\D/g, '');
+
+/** 电话号码被页面格式化了（Greenhouse 的 intl-tel-input 把 "+1 415 555 0100" 改成 "+1 415-555-0100"）：数字一样就算写进去了 */
+function samePhoneNumber(got: string, wanted: string): boolean {
+  return PHONE.test(wanted) && PHONE.test(got) && digits(wanted).length >= 7 && digits(got) === digits(wanted);
 }

@@ -1,4 +1,4 @@
-// 下拉框：原生 <select> 和 react-select（Greenhouse 新版 job-boards）。
+// 下拉框：原生 <select>（包括 jQuery Select2 包装过的）和 react-select（Greenhouse 新版 job-boards）。
 // ARIA combobox（Ashby、Workday）在 Phase 2 加。
 
 import { mouseDown, pressKey, realClick } from './events';
@@ -20,6 +20,17 @@ export type ChooseOptions = WaitOptions & {
 
 export function nativeSelectOptions(select: HTMLSelectElement): string[] {
   return Array.from(select.options, (o) => squash(o.text));
+}
+
+/**
+ * jQuery Select2（Lever 的学校下拉）：原生 select 加上 select2-hidden-accessible 藏起来（aria-hidden、1px），
+ * 紧跟着画一个 .select2-container 给人点。值还是存在原生 select 上，Select2 监听它的 change 事件更新显示，
+ * 所以照原生 select 写。返回画出来的那个容器；不是 Select2 返回 null
+ */
+export function select2Widget(el: Element): Element | null {
+  if (!(el instanceof HTMLSelectElement) || !el.classList.contains('select2-hidden-accessible')) return null;
+  const next = el.nextElementSibling;
+  return next?.classList.contains('select2-container') ? next : null;
 }
 
 /**
@@ -114,6 +125,8 @@ async function openMenu(input: HTMLInputElement, wait: WaitOptions): Promise<voi
 
 function closeMenu(input: HTMLInputElement): void {
   if (isOpen(input)) pressKey(input, 'Escape');
+  // 有的页面按了 Esc 菜单还开着（Greenhouse 搜索没结果之后），失焦一定会关；也免得焦点留在这一题上
+  if (input.ownerDocument.activeElement === input) input.blur();
 }
 
 /**
@@ -164,9 +177,17 @@ export async function chooseReactSelect(
     throw new FillError(label, `no single option matches ${JSON.stringify(wanted)} (${elements.length} options)`);
   }
   const text = squash(option.textContent);
+  const want = normText(text);
+  const before = reactSelectValues(input).map(normText);
+  // 有的页面选中后只显示选项文字的一部分（电话国家选 "United States +1"，框里只显示 "+1"）：
+  // 值变了、而且是所选选项里的完整单词，也算选上了
+  const selected = () =>
+    reactSelectValues(input)
+      .map(normText)
+      .some((v) => v === want || (v !== '' && !before.includes(v) && ` ${want} `.includes(` ${v} `)));
   realClick(option);
   try {
-    await waitFor(() => reactSelectValues(input).some((v) => normText(v) === normText(text)), {
+    await waitFor(selected, {
       ...wait,
       timeout: 3000,
       what: `"${text}" to be selected`,

@@ -4,7 +4,7 @@
 // 状态不只靠颜色区分：线型不同（实线 / 点线 / 虚线），title 里也写明状态。
 
 import type { FieldDescriptor } from '@/lib/adapters/types';
-import { isReactSelectInput } from '@/lib/engine/select';
+import { isReactSelectInput, select2Widget } from '@/lib/engine/select';
 
 /** found：Fill 之前，只是认出来了；其余同 FieldResult.status */
 export type HighlightState = 'found' | 'filled' | 'kept' | 'unfilled';
@@ -33,7 +33,7 @@ const CSS = `
 }
 `;
 
-/** 边框画在哪个元素上：react-select 画外框，上传框画整组，单选 / 多选画整组 */
+/** 边框画在哪个元素上：react-select 画外框，Select2 画它画出来的控件，上传框画整组，单选 / 多选画整组 */
 export function highlightTarget(field: FieldDescriptor): Element {
   const { el } = field;
   if (field.kind === 'file') return el.closest('[role=group], fieldset') ?? el;
@@ -41,7 +41,7 @@ export function highlightTarget(field: FieldDescriptor): Element {
     return el.closest('fieldset, [role=radiogroup], [role=group]') ?? el;
   }
   if (isReactSelectInput(el)) return el.closest('[class*="select__control"]') ?? el;
-  return el;
+  return select2Widget(el) ?? el;
 }
 
 function ensureStyle(doc: Document): void {

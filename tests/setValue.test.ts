@@ -74,6 +74,29 @@ describe('setText', () => {
     setText(input, '2027');
     expect(input.value).toBe('2027');
   });
+
+  it('accepts a phone number the page reformats, as long as the digits are the same', () => {
+    // 像 Greenhouse 的 intl-tel-input：输入后把号码改成自己的格式
+    const input = mount<HTMLInputElement>('<label for="p">Phone</label><input id="p" type="tel">', '#p');
+    input.addEventListener('input', () => {
+      input.value = input.value.replace(/^\+1 (\d{3}) (\d{3}) (\d{4})$/, '+1 $1-$2-$3');
+    });
+    expect(setText(input, '+1 415 555 0100')).toBe('+1 415-555-0100');
+  });
+
+  it('still rejects a phone number whose digits changed, and other rewritten text', () => {
+    const input = mount<HTMLInputElement>('<label for="p">Phone</label><input id="p" type="tel">', '#p');
+    input.addEventListener('input', () => {
+      input.value = input.value.replace(/^\+1 /, ''); // 去掉了国家码：数字变了
+    });
+    expect(() => setText(input, '+1 415 555 0100')).toThrow(/value was not accepted/);
+
+    const name = mount<HTMLInputElement>('<label for="n">Name</label><input id="n">', '#n');
+    name.addEventListener('input', () => {
+      name.value = name.value.toUpperCase();
+    });
+    expect(() => setText(name, 'Ada')).toThrow(/value was not accepted/);
+  });
 });
 
 describe('native select', () => {

@@ -18,12 +18,12 @@ export function visibleText(node: Node): string {
   return /^(P|DIV|LI|BR|H[1-6]|TR|TD|LABEL|LEGEND)$/.test(node.tagName) ? ` ${text} ` : text;
 }
 
-/** 压缩空白，去掉末尾的必填星号和冒号："First Name *" → "First Name" */
+/** 压缩空白，去掉末尾的必填星号和冒号："First Name *" → "First Name"；Lever 的星号是 "✱" */
 export function cleanLabel(text: string): string {
   return text
     .replace(/\s+/g, ' ')
     .trim()
-    .replace(/(\s*[*:])+$/, '')
+    .replace(/(\s*[*:✱])+$/, '')
     .trim();
 }
 

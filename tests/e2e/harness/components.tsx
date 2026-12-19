@@ -26,7 +26,15 @@ export function Label({ id, text, required = false }: { id: string; text: string
   );
 }
 
-export function ReactSelectField(props: { id: string; text: string; options: Option[]; onChange: (v: string | null) => void }) {
+export function ReactSelectField(props: {
+  id: string;
+  text: string;
+  options: Option[];
+  onChange: (v: string | null) => void;
+  /** 选中后框里显示的文字（Greenhouse 的电话国家只显示 "+1"） */
+  shownValue?: (label: string) => string;
+}) {
+  const { shownValue } = props;
   return (
     <div className="select__container">
       <Label id={props.id} text={props.text} required />
@@ -37,6 +45,9 @@ export function ReactSelectField(props: { id: string; text: string; options: Opt
         aria-labelledby={`${props.id}-label`}
         options={props.options}
         onChange={(o) => props.onChange(o?.label ?? null)}
+        {...(shownValue
+          ? { formatOptionLabel: (o: Option, meta: { context: string }) => (meta.context === 'value' ? shownValue(o.label) : o.label) }
+          : {})}
       />
     </div>
   );

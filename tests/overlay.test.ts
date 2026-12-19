@@ -45,6 +45,13 @@ describe('highlightTarget', () => {
     expect(highlightTarget(get(f, 'Authorized?')).tagName).toBe('FIELDSET');
     expect(highlightTarget(get(f, 'Gender')).className).toBe('select__control');
   });
+
+  it('outlines the widget Select2 draws, not the hidden select', () => {
+    const f = fields(`<label for="u">University</label>
+      <select id="u" class="select2-hidden-accessible" aria-hidden="true"><option>A</option></select>
+      <span class="select2 select2-container"></span>`);
+    expect(highlightTarget(get(f, 'University')).className).toBe('select2 select2-container');
+  });
 });
 
 describe('createHighlighter', () => {

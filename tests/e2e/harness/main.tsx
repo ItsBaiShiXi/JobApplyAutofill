@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as engine from '@/lib/engine';
-import { GENDER, Label, LocationField, ReactSelectField, YES_NO, type State } from './components';
+import { GENDER, Label, LocationField, opts, ReactSelectField, YES_NO, type State } from './components';
 
 declare global {
   interface Window {
@@ -38,6 +38,13 @@ function App() {
 
       <ReactSelectField id="sponsor" text="Will you require sponsorship?" options={YES_NO} onChange={set('sponsor')} />
       <ReactSelectField id="gender" text="Gender" options={GENDER} onChange={set('gender')} />
+      <ReactSelectField
+        id="country"
+        text="Country"
+        options={opts('Canada +1', 'United States +1', 'United Kingdom +44')}
+        onChange={set('country')}
+        shownValue={(label) => label.split(' ').pop() ?? label}
+      />
       <LocationField onChange={set('location')} />
 
       <div role="group" aria-labelledby="upload-label-resume">

@@ -34,7 +34,11 @@ export type OverlayDeps = {
   send(message: Message): Promise<Reply>;
 };
 
-export type Overlay = { remove(): void };
+export type Overlay = {
+  remove(): void;
+  /** 宿主被页面拿掉又挂回去之后调用：popover 被移出文档时浏览器会关掉它，我没关过就重新打开 */
+  reattached(): void;
+};
 
 type State = {
   job: JobMeta;
@@ -305,7 +309,15 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
 
   // ---------- 事件 ----------
 
-  onClick(close, () => panel.hidePopover());
+  let closedByMe = false;
+  onClick(close, () => {
+    closedByMe = true;
+    panel.hidePopover();
+  });
+  // Autofill 按钮的点击监听先于它切换面板：这时面板开着，就是要关
+  onClick(launcher, () => {
+    closedByMe = panel.matches(':popover-open');
+  });
   onClick(fillButton, () => void fill());
   onClick(openSettings, () => void deps.send({ type: 'openOptions' }).catch(() => undefined));
   env.addEventListener(highlightBox, 'change', applyHighlight);
@@ -340,6 +352,9 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     remove() {
       highlighter.remove();
       container.replaceChildren();
+    },
+    reattached() {
+      if (!closedByMe && panel.isConnected && !panel.matches(':popover-open')) openWithoutFocus();
     },
   };
 }

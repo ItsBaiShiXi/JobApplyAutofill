@@ -73,7 +73,8 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   ├── engine/                   # 通用填表原语（与 ATS 无关）
 │   │   ├── setValue.ts
 │   │   ├── uploadFile.ts
-│   │   ├── select.ts             # 原生 select + react-select + combobox
+│   │   ├── select.ts             # 原生 select（含 jQuery Select2 包装的）+ react-select + combobox
+│   │   ├── suggest.ts            # 没有 ARIA 的联想输入框：输入 → 等联想项 → 点选（Lever 的 Current location）
 │   │   ├── choice.ts             # radio / checkbox
 │   │   ├── waitFor.ts            # MutationObserver 等待元素出现
 │   │   ├── labelFor.ts           # 字段的题目文字
@@ -320,13 +321,15 @@ export function dropFile(zone: Element, file: File) {
 }
 ```
 
-上传后用 `waitFor` 确认页面上出现了文件名，或者“Uploading…”消失，才算成功。Greenhouse 和 Lever 上传简历后会触发自动解析、覆盖部分字段，所以**简历必须第一个上传，等解析完再填其他字段**。
+上传后用 `waitFor` 确认页面上出现了文件名，或者“Uploading…”消失，才算成功。简历第一个上传。Lever 上传后会解析简历、回填字段，但只回填没被动过的框（见「ATS adapter 设计 → Lever」）：我们写值时派发 change，填过的框它不会再改，所以不用等解析完。
 
 **3. 下拉框。** 有三种，按顺序判断：
 
 - 原生 `<select>`：按 option 文本模糊匹配，用 `HTMLSelectElement.prototype` 的 value setter 写入，再派发 `change`
 - react-select（Greenhouse 新版 job-boards 常见，class 包含 `select__control`）：对 control 派发 `mousedown` 打开菜单，用 `setNativeValue` 往内部 input 输入关键词，等 `[role=option]` 出现后点匹配项。选项只在菜单打开时才在 DOM 里，所以 `readOptions(field)` 也归引擎：打开菜单 → 读 `[role=option]` → 按 Esc 关上；adapter 扫描时拿不到选项
 - ARIA combobox（Ashby、Workday）：点击 `[role=combobox]`，等 `[role=listbox] [role=option]` 出现，点匹配项；Workday 的部分下拉需要先输入再按 Enter
+- jQuery Select2（Lever 上很长的学校下拉）：原生 select 加了 `select2-hidden-accessible`（aria-hidden、1px），旁边画一个 `.select2-container`。值还在原生 select 上，Select2 监听它的 change 更新显示，所以照原生 select 写；扫描时看画出来的控件是否可见，高亮也画在它上面
+- 没有 ARIA 的联想输入框（Lever 的 Current location）：adapter 在 `FieldDescriptor.suggestions` 里给出联想列表和列表项选择器；引擎输入要填的值、按一下键触发搜索，等新的联想项出现后精确挑一项点下去；没等到就再搜一次，还是没有或挑不出来就清空输入框
 
 ```ts
 export function realClick(el: Element) {
@@ -448,12 +451,37 @@ export interface AtsAdapter {
 - `getJobMeta`：标题 `h1.section-header--large`；公司名从 `<title>`（“Job Application for X at 公司”）解析；地点 `.job__location`；JD `.job__description`
 - 公司官网内嵌：iframe 地址是 `job-boards.greenhouse.io/embed/job_app?for=<公司>&token=<岗位 id>`，页面结构和直链一样；content script 因为 `all_frames` 会直接运行在 iframe 里
 - 提交按钮旁边有隐形 reCAPTCHA 和 Turnstile，由我手动提交时处理，不影响填表
+- 真实页面冒烟测试（2026-12-18，anthropic、discord、官网内嵌的 nuro；假资料 Ada Lovelace / example.com 邮箱、假简历；只点 Fill，从没提交，页面只发了分析埋点和简历上传到 Greenhouse S3 的请求）发现的事：
+  - 简历用 DataTransfer 塞进 `#resume` 可以：页面会上传到 S3，并显示文件名
+  - `#country`（电话国家）选中 "United States +1" 后框里只显示 "+1"：确认选中时，框里的值是所选选项里的完整单词也算
+  - 电话框（intl-tel-input）会把 "+1 415 555 0100" 改成 "+1 415-555-0100"：数字一样就算写进去了
+  - 学校列表写 "University of California - Berkeley"，搜索按原文匹配，"University of California, Berkeley" 搜不到：校名另带 " - " 写法当搜索词
+  - Discord 的 "Gender Identity" 选项是 Man / Woman / …：profile 写 Female 时也认 Woman（Male ↔ Man 同理）
+  - "Are you currently located in the US?"：按 profile 的国家答是 / 否
+  - react-select 搜索没结果时，按 Esc 菜单可能还开着：之后让输入框失焦
+  - Anthropic 的页面自己有 React 水合错误（#418，不装扩展也有），React 随后整页重新渲染，挂在 body 上的元素会被清掉：content script 监视浮层宿主，被拿掉就把同一个宿主挂回去（状态都在），最多 10 次
+  - 填完一页 13–29 秒（城市、学校要联网搜，每个下拉框都要打开读选项）
+  - 官网内嵌时浮层在 iframe 里，贴着 iframe 可见区域的右下角，不是浏览器窗口的右下角
 
-**Lever**
+**Lever**（2026-12 按 `fixtures/lever/` 的 3 个真实页面核对过：zoox、palantir、wealthfront；实现在 `lib/adapters/lever.ts`）
 
-- 稳定的 name 属性：`name`（全名）、`email`、`phone`、`org`（当前公司）、`location`、`urls[LinkedIn]`、`urls[GitHub]`、`urls[Portfolio]`、`urls[Other]`、`comments`（Additional information）
-- 简历：`input[name="resume"]`；上传后 Lever 会解析并回填姓名、邮箱等字段
-- 自定义题：`cards[<uuid>][fieldN]`，按 label 匹配；EEO：`eeo[gender]`、`eeo[race]`、`eeo[veteran]`
+- 岗位页 `jobs.lever.co/<公司>/<id>` 没有表单，点 Apply 整页跳到 `/apply`；表单是 `form#application-form`，服务端渲染（jQuery），name 属性稳定
+- 每道题是一个 `.application-question`（标准题是 `<li>`，EEO 题是 `<div>`）；题目在 `.application-label` 里（自定义题在它里面的 `.text`），必填是题目后面的 `<span class="required">✱</span>`；标准题用 `<label>` 包住题目和输入框（里面还有上传按钮的文字，所以题目只取 `.application-label`）
+- 标准题按 name 认：`name`（全名，填 `personal.fullName`）、`email`、`phone`、`location`（Current location）、`org`（当前公司）、`urls[LinkedIn]`、`urls[GitHub]`、`urls[Portfolio]`；`urls[Other]`（"Other website"）不知道是哪个链接，不填；`comments`（Additional information）是长文本；`pronouns` 是一组 checkbox（多选，不填；里面的 “Custom” 勾选框和它的文本框不收集）
+- 简历：`input[type=file][name=resume]`（`opacity: 0` 盖在按钮上，没有 required 属性，必填看 ✱）；没有单独的 cover letter 上传
+- 自定义题：`cards[<uuid>][fieldN]`，按题目文字匹配；每张卡片旁边有隐藏的 `cards[<uuid>][baseTemplate]`，是 Lever 自己序列化的题目定义（题目、类型、必填、选项），单元测试拿它当标准答案。类型：text、textarea、multiple-choice（radio）、multiple-select（checkbox）、dropdown（原生 select）、university（几千个选项的原生 select，有的公司用 Select2 包一层）。单选 / 多选组没有 fieldset，选项是一串 name 相同的 input，题目回到 `.application-question` 上找（collectFields 的 `group` 钩子）
+- EEO：`eeo[gender]`、`eeo[race]`、`eeo[veteran]`、`eeo[disability]`。`eeo[race]` 一题里同时问 race 和是不是 Hispanic（选项 "Hispanic or Latino"、"Asian (Not Hispanic or Latino)"……），按 `eeo.raceEthnicity` 答：Hispanic 是 → "Hispanic or Latino"，否 → 按 race 挑；Hispanic 没填或拒答就不填。退伍军人有的问卷选项是 "I am a veteran / I am not a veteran"：profile 写的是“不是受保护的退伍军人”，不等于“不是退伍军人”，不猜
+- 残障表（CC-305）选了答案后会出现签名栏 `eeo[disabilitySignature]`（Name）和 `eeo[disabilitySignatureDate]`（Date）：题目前加上 "Disability self-identification signature:"，不当成普通的姓名题，签名留给我
+- Current location 是联想输入框：输入后（keydown 防抖 500 ms）请求 `/searchLocations`，联想项是 `.dropdown-results` 里的 `.dropdown-location`，按 mousedown 选中，同时写进隐藏的 `selectedLocation`（JSON）；**列表开着时失焦，Lever 会清空输入框**，所以不能直接写字。美国地名写成 "San Francisco, CA, USA"，profile 的 "城市, 州" 另带这个写法；美国以外是三个字母的国家代码（"Toronto, ON, CAN"），对不上就留给我
+- `getJobMeta`：标题 `.posting-header h2`；公司从 `<title>`（“公司 - 岗位”）去掉岗位得到，后备是左上角 logo 的 alt（“X logo”）；地点 `.posting-categories .location`（多个地点用 " / " 隔开）；`/apply` 页上没有 JD
+- 提交按钮前有 hCaptcha（`#hcaptchaSubmitBtn`），由我手动提交时处理，不影响填表
+- 真实页面冒烟测试（2026-12-18，zoox、palantir、wealthfront；假资料 Ada Lovelace / example.com 邮箱、假简历；只点 Fill，从没提交，测试浏览器里拦掉了所有发往 `/apply` 的非 GET 请求；页面只发了分析埋点、hCaptcha 配置、地点搜索和简历解析 `/parseResume` 的请求）发现的事：
+  - 每页填完 1–5 秒；Palantir 填 13 / 未填 13，Wealthfront 11 / 13，Zoox 9 / 8；没填的都是问答题、多选、同意类、安全许可、签名、"how you heard" 这类
+  - 第一次跑时 Current location 全部被清空（上面说的失焦清空）：改成联想输入框的写法后三家都选中了 "San Francisco, CA, USA"。地点搜索一般 0.1–3.5 秒返回，有一次在 Zoox 上 6 秒都没回来，所以没等到会再搜一次
+  - 学校下拉的第一项是 value="" 的占位项，但写的是 "Click Here (If you encounter an issue…)" / "Please indicate your highest level…"：之前被当成已有答案（“kept”）跳过了；现在 value="" 的选项一律算空
+  - Wealthfront 的学校下拉是 Select2：原生 select 写进 "University of California - Berkeley" 后，Select2 画出来的框也显示这个值
+  - 简历解析（`parseResume.js`）大约 5 秒后返回，只回填没收到过 change / paste 事件、或者值为空的框；我们填过的框都没被改。例外是隐藏的 `selectedLocation`：它无条件被解析结果覆盖（假简历里没有地点，变成 `{"name":""}`），输入框里仍是 "San Francisco, CA, USA"。人手先选地点、后等解析完也会这样，暂时不处理，见待决定事项
+  - 填完后焦点停在最后填的下拉框上，没有打开的菜单
 
 **Ashby**
 
@@ -717,14 +745,17 @@ priority 1–3，1 最高。
 - [x] 页内浮层：简历下拉框（默认自动挑的那份）、Fill 按钮、已填/未填统计、debug 高亮（e2e：`tests/e2e/overlay.spec.ts` 在挂到 job-boards.greenhouse.io 上的测试申请页里点 Fill）
 - [x] `jobKey` 把 Greenhouse 直链、旧域名和内嵌 iframe 链接统一成 `job-boards.greenhouse.io/<公司>/jobs/<id>`（丢掉 `validityToken`）
 - [x] 每次填表按 URL upsert 一条 applications 记录（经 background 写入）
-- [ ] 真实 Greenhouse 页面冒烟测试：只点 Fill，人工核对，不提交
+- [x] 真实 Greenhouse 页面冒烟测试：只点 Fill，人工核对，不提交（结论见「ATS adapter 设计 → Greenhouse」）
 
 **Phase 2 · Lever + Ashby + 兜底**
 
-- [ ] Lever、Ashby 各采集 3 个 fixture
-- [ ] `adapters/lever.ts`、`adapters/ashby.ts`、`adapters/generic.ts`
+- [x] Lever 采集 3 个 fixture（zoox、palantir、wealthfront，只读抓取）
+- [ ] Ashby 采集 3 个 fixture
+- [x] `adapters/lever.ts`：测试对照每张卡片的 baseTemplate，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍；Select2 学校下拉、联想输入框（Current location）、race + Hispanic 合在一题的 EEO 问卷
+- [x] 真实 Lever 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Lever」）
+- [ ] `adapters/ashby.ts`、`adapters/generic.ts`
 - [ ] Yes/No 按钮组和 ARIA combobox 的支持
-- [ ] 全名拆分 / 合并（Lever 只有一个 name 字段）
+- [x] 全名：Lever 只有一个 name 字段，填 `personal.fullName`（名 + 姓）；用不着拆分
 
 **Phase 3 · LLM 答题 + Review**
 

@@ -17,6 +17,7 @@ import {
   readReactSelectOptions,
 } from '@/lib/engine/select';
 import { setText } from '@/lib/engine/setValue';
+import { chooseSuggestion } from '@/lib/engine/suggest';
 import { setFiles } from '@/lib/engine/uploadFile';
 import { waitFor, type WaitOptions } from '@/lib/engine/waitFor';
 import { checkedFor, chooseOptionIndex, matchField, textFor, type FieldMatch } from '@/lib/mapping/fieldMatcher';
@@ -131,7 +132,11 @@ export function currentValue(field: FieldDescriptor): string | undefined {
     return checked.length > 0 ? checked.join(', ') : undefined;
   }
   if (el instanceof HTMLSelectElement) {
-    const selected = Array.from(el.selectedOptions, (o) => o.text.trim()).filter((t) => !isPlaceholderOption(normText(t)));
+    // value="" 的选项是占位项（HTML 的写法），不管上面写的是 "Select..." 还是
+    // "Click Here (If you encounter an issue…)"、"Please indicate your highest level…"（Lever 上见过）
+    const selected = Array.from(el.selectedOptions)
+      .filter((o) => o.value !== '' && !isPlaceholderOption(normText(o.text)))
+      .map((o) => o.text.trim());
     return selected.length > 0 ? selected.join(', ') : undefined;
   }
   if (el instanceof HTMLInputElement && isReactSelectInput(el)) {
@@ -188,10 +193,14 @@ async function write(field: FieldDescriptor, match: FieldMatch, wait: WaitOption
     case 'textarea':
     case 'date': {
       if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return undefined;
+      // 要从联想列表里挑的文本框：拿要填的值去搜，按它和其他写法挑一项
+      if (field.suggestions && el instanceof HTMLInputElement && match.value.type === 'text') {
+        const { text, alternatives = [] } = match.value;
+        return chooseSuggestion(el, field.suggestions, [text, ...alternatives], { ...wait, search: text, mode: match.mode });
+      }
       const text = textFor(match, el instanceof HTMLInputElement ? el.type : 'text');
       if (text === undefined) return undefined;
-      setText(el, text);
-      return text;
+      return setText(el, text); // 页面可能改了格式（电话号码），报告页面上的值
     }
     case 'select': {
       if (!(el instanceof HTMLSelectElement)) return undefined;

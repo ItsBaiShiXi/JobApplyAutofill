@@ -40,10 +40,16 @@ describe('RULES: positive examples', () => {
     ['Current Title', 'experience.current.title'],
     ['School', 'education.0.school'],
     ['University Name', 'education.0.school'],
+    ['What university did you attend?', 'education.0.school'],
+    [
+      'Which university are you currently attending or did you last attend? Please select "Other - School Not Listed" if your university is not listed.',
+      'education.0.school',
+    ],
     ['Degree', 'education.0.degree'],
     ['Highest Degree Obtained', 'education.0.degree'],
     ['Discipline', 'education.0.major'],
     ['Field of Study', 'education.0.major'],
+    ['What was your major field of study?', 'education.0.major'],
     ['GPA', 'education.0.gpa'],
     ['Expected Graduation Date', 'education.0.end'],
     ['Graduation Year', 'education.0.endYear'],
@@ -99,6 +105,9 @@ describe('RULES: negative examples (nothing gets filled)', () => {
 
   it.each<[string, FieldKind]>([
     ['Describe your open source contributions', 'textarea'],
+    ['Which university are you currently attending?', 'combobox'],
+    ['What did you like most about your university?', 'textarea'],
+    ['What was your favorite class in your major?', 'textarea'],
     ['How do you embrace feedback?', 'textarea'],
     ["Do you have a bachelor's degree?", 'combobox'],
     ['Would you like to receive emails about future roles?', 'combobox'],

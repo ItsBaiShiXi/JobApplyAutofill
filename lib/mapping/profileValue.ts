@@ -28,6 +28,7 @@ export type ProfileKey =
   | 'personal.location.cityState'
   | 'personal.location.country'
   | 'personal.location.zip'
+  | 'personal.location.inUS'
   | 'links.linkedin'
   | 'links.github'
   | 'links.portfolio'
@@ -53,6 +54,7 @@ export type ProfileKey =
   | 'eeo.gender'
   | 'eeo.hispanicLatino'
   | 'eeo.race'
+  | 'eeo.raceEthnicity'
   | 'eeo.veteran'
   | 'eeo.disability'
   | 'answers.how_did_you_hear';
@@ -111,9 +113,38 @@ function countryAlternatives(country: string): string[] {
     : [];
 }
 
+/** 校名的另一种写法：Greenhouse 的学校列表写 "University of California - Berkeley"，按原文搜索，逗号版搜不到 */
+function schoolAlternatives(school: string): string[] {
+  const s = school.trim();
+  const forms = [s.replace(/\s*,\s*/g, ' - '), s.replace(/\s+-\s+/g, ', ')];
+  return [...new Set(forms)].filter((f) => f !== s);
+}
+
+/** 性别的另一种写法：有的问卷的选项是 Woman / Man（Discord 的 "Gender Identity"） */
+function genderAlternatives(gender: string): string[] {
+  const forms: Record<string, string> = { female: 'Woman', woman: 'Female', male: 'Man', man: 'Male' };
+  const other = forms[normText(gender)];
+  return other ? [other] : [];
+}
+
+const DECLINE = /^(decline|i decline|prefer not|i prefer not|i (do not|don t) wish)\b/;
+
+/**
+ * 一题里同时问 race 和是不是 Hispanic（Lever 的 EEO 问卷：选项是 "Hispanic or Latino"、
+ * "Asian (Not Hispanic or Latino)"……）。是 Hispanic → "Hispanic or Latino"；不是 → 按 race 挑
+ * （"Asian" 宽松匹配到 "Asian (Not Hispanic or Latino)"）。Hispanic 没填或拒答时，
+ * 挑带 "(Not Hispanic or Latino)" 的选项等于替我答了，放弃；只有 race 也是拒答时照填（选拒答那一项）
+ */
+function raceEthnicity(hispanic: string, race: string): ProfileValue | undefined {
+  const h = normText(hispanic);
+  if (/^(yes|hispanic or latin[oax])\b/.test(h)) return text('Hispanic or Latino');
+  if (/^(no|not hispanic)\b/.test(h)) return text(race);
+  return DECLINE.test(normText(race)) ? text(race) : undefined;
+}
+
 /**
  * "城市, 州" 的其他写法。Greenhouse 的城市下拉写全名（"San Francisco, California, United States"），
- * 所以美国的州缩写展开成全名，国家写成 "United States"
+ * 所以美国的州缩写展开成全名，国家写成 "United States"；Lever 的地点联想写 "San Francisco, CA, USA"
  */
 function cityStateAlternatives(city: string, state: string, country: string): string[] {
   const inUS = country.trim() === '' || countryAlternatives(country).length > 0;
@@ -123,6 +154,7 @@ function cityStateAlternatives(city: string, state: string, country: string): st
     countryName ? `${city}, ${stateName}, ${countryName}` : '',
     `${city}, ${stateName}`,
     country.trim() ? `${city}, ${state}, ${country}` : '',
+    inUS && state.trim() ? `${city}, ${state.trim()}, USA` : '',
   ].map((f) => f.trim());
   return [...new Set(forms)].filter((f) => f && f !== `${city}, ${state}`.trim());
 }
@@ -156,6 +188,8 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
       return text(loc.country, countryAlternatives(loc.country));
     case 'personal.location.zip':
       return text(loc.zip);
+    case 'personal.location.inUS':
+      return loc.country.trim() ? bool(countryAlternatives(loc.country).length > 0) : undefined;
     case 'links.linkedin':
       return text(links.linkedin);
     case 'links.github':
@@ -167,7 +201,7 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
     case 'experience.current.title':
       return job ? text(job.title) : undefined;
     case 'education.0.school':
-      return edu ? exactText(edu.school) : undefined;
+      return edu ? exactText(edu.school, schoolAlternatives(edu.school)) : undefined;
     case 'education.0.degree':
       return edu ? text(edu.degree, degreeAlternatives(edu.degree)) : undefined;
     case 'education.0.major':
@@ -206,11 +240,13 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
     case 'preferences.startDate':
       return text(preferences.startDate);
     case 'eeo.gender':
-      return text(eeo.gender);
+      return text(eeo.gender, genderAlternatives(eeo.gender));
     case 'eeo.hispanicLatino':
       return text(eeo.hispanicLatino);
     case 'eeo.race':
       return text(eeo.race);
+    case 'eeo.raceEthnicity':
+      return raceEthnicity(eeo.hispanicLatino, eeo.race);
     case 'eeo.veteran':
       return text(eeo.veteran);
     case 'eeo.disability':
