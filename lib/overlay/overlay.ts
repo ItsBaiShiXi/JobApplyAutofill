@@ -1,6 +1,7 @@
 // 页内浮层（原生 DOM，挂在 createShadowRootUi 的 Shadow DOM 里，样式在 entrypoints/ats.content/overlay.css）。
 // 右下角一个 Autofill 按钮；面板是非模态的 <dialog popover="manual">：在 top layer 里，不挡页面操作，
-// 也不会点外面就关掉。面板里有岗位、简历下拉（默认自动挑的那份 + 理由）、Fill、高亮开关、结果统计，
+// 也不会点外面就关掉。页面加载完自动打开一次；表单嵌在公司官网的 iframe 里时（embedded）不自动打开，
+// 按钮和面板改到 iframe 的右上角：这种 iframe 被撑得和内容一样高，右下角在表单末尾，面板会挡住表单。面板里有岗位、简历下拉（默认自动挑的那份 + 理由）、Fill、高亮开关、结果统计，
 // 以及没填的题和填了的敏感题列表（点一下滚到那道题）。
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
 // 按钮只认真实的点击（isTrusted）：Shadow DOM 是 open 的，页面脚本摸得到按钮，不能让它替我点 Fill 读走 profile。
@@ -26,6 +27,8 @@ export type OverlayDeps = {
   adapter: AtsAdapter;
   /** 申请表所在的页面 */
   doc: Document;
+  /** 申请表在别的网站的 iframe 里（公司官网内嵌） */
+  embedded?: boolean;
   env: OverlayEnv;
   loadProfile(): Promise<ProfileLoad>;
   listResumes(): Promise<DocMeta[]>;
@@ -121,7 +124,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     h('p', { class: 'footnote' }, 'Autofill never submits. Check every answer, then submit yourself.'),
   );
   launcher.popoverTargetElement = panel; // 自带 aria-expanded
-  container.append(h('div', { class: 'overlay' }, launcher, panel));
+  container.append(h('div', { class: deps.embedded ? 'overlay embedded' : 'overlay' }, launcher, panel));
 
   // ---------- 显示 ----------
 
@@ -300,14 +303,15 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
 
   // ---------- 事件 ----------
 
-  let closedByMe = false;
+  // 面板该关着：我关掉的，或者内嵌在 iframe 里、还没点开过
+  let keepClosed = deps.embedded === true;
   onClick(close, () => {
-    closedByMe = true;
+    keepClosed = true;
     panel.hidePopover();
   });
   // Autofill 按钮的点击监听先于它切换面板：这时面板开着，就是要关
   onClick(launcher, () => {
-    closedByMe = panel.matches(':popover-open');
+    keepClosed = panel.matches(':popover-open');
   });
   onClick(fillButton, () => void fill());
   onClick(openSettings, () => void deps.send({ type: 'openOptions' }).catch(() => undefined));
@@ -338,14 +342,16 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   }
 
   render();
-  openWithoutFocus();
+  // 不自动打开时也先读好 profile 和简历：Fill 在读完之前是禁用的，第一次点开时焦点会落到别的按钮上
+  if (keepClosed) void refresh();
+  else openWithoutFocus();
   return {
     remove() {
       highlighter.remove();
       container.replaceChildren();
     },
     reattached() {
-      if (!closedByMe && panel.isConnected && !panel.matches(':popover-open')) openWithoutFocus();
+      if (!keepClosed && panel.isConnected && !panel.matches(':popover-open')) openWithoutFocus();
     },
   };
 }

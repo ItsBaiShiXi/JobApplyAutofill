@@ -60,6 +60,12 @@ button:disabled {
   background: #0757b5;
 }
 
+/* 内嵌在公司官网的 iframe 里：iframe 被撑得和内容一样高，右下角在表单末尾，改到右上角（内嵌内容的开头） */
+.embedded .launcher {
+  top: 16px;
+  bottom: auto;
+}
+
 /* popover 默认居中：改成贴右下角 */
 .panel {
   position: fixed;
@@ -75,6 +81,10 @@ button:disabled {
   background: var(--bg);
   color: var(--fg);
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.22);
+}
+
+.embedded .panel {
+  inset: 16px 16px auto auto;
 }
 
 header {

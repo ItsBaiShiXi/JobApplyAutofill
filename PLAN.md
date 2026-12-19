@@ -461,7 +461,7 @@ export interface AtsAdapter {
   - react-select 搜索没结果时，按 Esc 菜单可能还开着：之后让输入框失焦
   - Anthropic 的页面自己有 React 水合错误（#418，不装扩展也有），React 随后整页重新渲染，挂在 body 上的元素会被清掉：content script 监视浮层宿主，被拿掉就把同一个宿主挂回去（状态都在），最多 10 次
   - 填完一页 13–29 秒（城市、学校要联网搜，每个下拉框都要打开读选项）
-  - 官网内嵌时浮层在 iframe 里，贴着 iframe 可见区域的右下角，不是浏览器窗口的右下角，会挡住表单（Nuro）。2026-12-19 决定：在 iframe 里默认收起（见 Phase 2 待做）
+  - 官网内嵌时浮层在 iframe 里，贴着 iframe 的右下角，不是浏览器窗口的右下角。Nuro 的 iframe 被撑得和内容一样高（5453 px，里面是整页岗位介绍加表单），右下角就是表单末尾，面板挡住了 EEO 题。2026-12-19 改成：在 iframe 里不自动打开，按钮和面板放到 iframe 的右上角（Nuro 上就是岗位标题旁边，一进页面就看得到，点开也不挡下面的表单）
 
 **Lever**（2026-12 按 `fixtures/lever/` 的 3 个真实页面核对过：zoox、palantir、wealthfront；实现在 `lib/adapters/lever.ts`）
 
@@ -673,6 +673,7 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 
 - 右下角一个 Autofill 按钮，面板是非模态的 `<dialog popover="manual">`：在 top layer 里、不挡页面操作、不会点外面就关；有关闭按钮
 - 页面加载完自动打开一次，但不抢焦点（焦点还给页面原来的元素）；点 Autofill 按钮打开时焦点落在 Fill 上
+- 表单在别的网站的 iframe 里（`window !== window.top`，公司官网内嵌）：不自动打开，按钮和面板在 iframe 的右上角；挂载时照样先读 profile 和简历，第一次点开时 Fill 已经可用、焦点落在它上面
 - 面板内容：岗位和公司、简历下拉 + 理由、Fill（没有 profile 时禁用，显示 “Open Settings”）、Highlight fields 开关、`role="status"` 的统计（“Filled N · already had a value K · not filled M”）、简历上传结果、没填的题和填了的敏感题两个列表；点列表里的题会滚过去、聚焦、闪几下（尊重 prefers-reduced-motion）
 - Shadow DOM 是 open 的，页面脚本摸得到按钮：按钮只响应 `isTrusted` 的真实点击，页面不能替我点 Fill 把 profile 填进去读走
 - debug 高亮（`highlight.ts`）：页面里加一个 `<style>`，字段上加 `data-autofill-state` 和 `title`（题目 + 状态 + profile key / 原因），关掉时原样还原。Fill 之前标“认出来了”（紫），之后按结果：绿实线 = 填了，灰点线 = 本来有值，红虚线 = 没填；蓝色留给 Phase 3 的 LLM 答案。状态不只靠颜色，线型和 title 都不同
@@ -758,7 +759,7 @@ priority 1–3，1 最高。
 - [x] 全名：Lever 只有一个 name 字段，填 `personal.fullName`（名 + 姓）；用不着拆分
 - [x] 2026-12-19 跟进：Lever 残障表代签（全名 + 今天）；“不是退伍军人”也认 "I am not a protected veteran"；race 按 Chinese → East Asian → Asian 往上找
 - [x] Lever：先填别的题，等 Lever 自己的简历解析结束（`.resume-upload-working` 藏起来，最多再等 10 秒），核对填好的题、被页面改了就写回，最后填 Current location；解析已经写了地点就保留（2026-12-19 决定并完成，真实页面复测通过）
-- [ ] 官网内嵌（iframe）里的浮层默认收成一个小按钮，点开才展开，不挡住表单（2026-12-19 决定）
+- [x] 官网内嵌（iframe）里的浮层默认收成一个小按钮，点开才展开，不挡住表单；按钮和面板放在 iframe 的右上角（2026-12-19 决定并完成，Nuro 真实页面看过）
 - [ ] how did you hear 按优先级挑：公司官网 → LinkedIn → Indeed → job board；都没有时选 "Other"，连 Other 也没有就不填（2026-12-19 决定；不选“第一个选项”，它可能是 "Employee referral" 这类不实的答案）
 
 **Phase 3 · LLM 答题 + Review**

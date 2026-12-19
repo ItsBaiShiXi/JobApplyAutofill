@@ -255,6 +255,40 @@ test('the panel opens by itself without taking focus; the launcher opens it with
   await expect(panel.getByRole('button', { name: 'Fill', exact: true })).toBeFocused();
 });
 
+test('inside a company site iframe the panel starts closed, with the button at the top of the iframe', async ({
+  context,
+  page,
+}) => {
+  await seedStorage(context);
+  // 公司官网：上面一段介绍，下面是 Greenhouse 的 iframe，像真实的内嵌一样被撑得和表单一样高
+  await context.route('https://careers.acme.test/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><body style="margin:0"><div style="height:200px">Join Acme</div>
+        <iframe src="${JOB_URL}" style="display:block;width:800px;height:3000px;border:0"></iframe></body>`,
+    }),
+  );
+  await page.goto('https://careers.acme.test/jobs/1');
+  const frame = page.frameLocator('iframe');
+  const launcher = frame.getByRole('button', { name: 'Autofill', exact: true });
+  const panel = frame.getByRole('dialog', { name: 'Apply Autofill' });
+  await expect(launcher).toBeVisible();
+  await expect(panel).toBeHidden();
+
+  // 按钮在 iframe 的右上角，不在 3000px 之下的右下角
+  const iframeBox = await page.locator('iframe').boundingBox();
+  const offset = async (box: { x: number; y: number; width: number } | null) =>
+    box && iframeBox ? [Math.round(box.y - iframeBox.y), Math.round(iframeBox.x + iframeBox.width - box.x - box.width)] : null;
+  expect(await offset(await launcher.boundingBox())).toEqual([16, 16]);
+
+  await launcher.click();
+  await expect(panel).toBeVisible();
+  // 第一次点开焦点就在 Fill 上（profile 在挂载时就读好了，Fill 不是禁用的）
+  await expect(panel.getByRole('button', { name: 'Fill', exact: true })).toBeFocused();
+  expect(await offset(await panel.boundingBox())).toEqual([16, 16]);
+  await expect(panel.getByLabel('Resume')).toHaveValue('resume-robotics');
+});
+
 test('navigating to another job inside the site starts over with a fresh panel', async ({ context, page }) => {
   await seedStorage(context);
   await page.goto(JOB_URL);

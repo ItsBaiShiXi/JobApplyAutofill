@@ -39,6 +39,7 @@ export default defineContentScript({
         mountOverlay(container, {
           adapter,
           doc: document,
+          embedded: window !== window.top,
           env: ctx,
           loadProfile,
           listResumes: listDocs,
