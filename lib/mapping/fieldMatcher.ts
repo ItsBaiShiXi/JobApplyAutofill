@@ -51,6 +51,28 @@ const AUTOCOMPLETE: ReadonlyMap<string, ProfileKey> = new Map<string, ProfileKey
 export type MatchableField = Pick<FieldDescriptor, 'label' | 'kind'> &
   Partial<Pick<FieldDescriptor, 'multiple' | 'autocomplete' | 'profileKey'>>;
 
+type Recognized = { key: ProfileKey; source: Exclude<FieldMatch['source'], 'answers'> };
+
+/**
+ * 认出是哪道题：adapter 给的 key、autocomplete、题目文字的规则，不看 profile 里有没有值。
+ * autocomplete 和题目文字认出的不是一回事（如 "Preferred name" 却标了 given-name）时返回 null：拿不准
+ */
+function recognize(field: MatchableField, label: string): Recognized | null | undefined {
+  if (field.profileKey) return { key: field.profileKey, source: 'adapter' };
+  const rule = label ? findRule(label) : undefined;
+  const autoKey = field.autocomplete ? AUTOCOMPLETE.get(field.autocomplete) : undefined;
+  if (autoKey) return rule && rule.key !== autoKey ? null : { key: autoKey, source: 'autocomplete' };
+  if (rule?.key && !rule.unless?.test(label) && (!rule.kinds || rule.kinds.includes(field.kind))) {
+    return { key: rule.key, source: 'rule' };
+  }
+  return undefined;
+}
+
+/** 认得出是哪道题时返回对应的 profile key（不看 profile 里有没有值），用来说明没填的原因 */
+export function recognizedKey(field: MatchableField): ProfileKey | undefined {
+  return recognize(field, normLabel(field.label))?.key;
+}
+
 export function matchField(field: MatchableField, profile: Profile): FieldMatch | undefined {
   if (field.kind === 'file' || field.multiple) return undefined;
   const label = normLabel(field.label);
@@ -64,21 +86,14 @@ export function matchField(field: MatchableField, profile: Profile): FieldMatch 
     return { key, value, source, mode: value.type === 'text' && value.exact ? 'strict' : 'loose', ...tag };
   };
 
-  // adapter 认出来的字段说了算：profile 里没有这个值就不填，不再往下找
-  if (field.profileKey) return fromKey(field.profileKey, 'adapter');
-
-  const rule = label ? findRule(label) : undefined;
-  const autoKey = field.autocomplete ? AUTOCOMPLETE.get(field.autocomplete) : undefined;
-  if (autoKey) {
-    // 题目文字认出的是别的东西（如 "Preferred name" 却标了 given-name）：拿不准，放弃
-    return rule && rule.key !== autoKey ? undefined : fromKey(autoKey, 'autocomplete');
+  const known = recognize(field, label);
+  if (known === null) return undefined;
+  if (known) {
+    const match = fromKey(known.key, known.source);
+    // adapter 和 autocomplete 认出来的说了算：profile 里没有这个值就不填，不再往下找；规则没有值时再查答案库
+    if (match || known.source !== 'rule') return match;
   }
   if (!label) return undefined;
-
-  if (rule?.key && !rule.unless?.test(label) && (!rule.kinds || rule.kinds.includes(field.kind))) {
-    const match = fromKey(rule.key, 'rule');
-    if (match) return match;
-  }
 
   // 答案库：我在 Review 里确认过的答案，按规范化的题目文字存
   const saved = Object.hasOwn(profile.answers, label) ? profile.answers[label]?.trim() : undefined;

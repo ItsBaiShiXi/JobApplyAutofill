@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { checkedFor, chooseOptionIndex, matchField, textFor, type FieldMatch } from '@/lib/mapping/fieldMatcher';
-import { degreeAlternatives, profileValue } from '@/lib/mapping/profileValue';
+import { degreeAlternatives, profileValue, raceAlternatives } from '@/lib/mapping/profileValue';
 import { normLabel } from '@/lib/mapping/rules';
 import { sensitiveCategory } from '@/lib/mapping/sensitive';
 import { testProfile } from './testProfile';
@@ -234,6 +234,55 @@ describe('profileValue', () => {
     expect(pick('No', '')).toBeUndefined();
   });
 
+  it('race: a specific group also tries its broader categories, never the other way', () => {
+    const pick = (race: string, options: string[]) => {
+      const p = testProfile((x) => {
+        x.eeo = { gender: '', hispanicLatino: 'No', race, veteran: '', disability: '' };
+      });
+      const m = matchField({ label: 'Race', kind: 'select' }, p);
+      const i = m ? chooseOptionIndex(m, options) : undefined;
+      return i === undefined ? undefined : options[i];
+    };
+    const split = ['East Asian', 'South Asian', 'Southeast Asian', 'White', 'Decline to self-identify'];
+    const listed = ['Chinese', 'Japanese', 'Korean', 'Asian Indian', 'Other Asian', 'White'];
+    const plain = ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'White', 'Two or More Races'];
+
+    expect(pick('Chinese', listed)).toBe('Chinese');
+    expect(pick('Chinese', split)).toBe('East Asian');
+    expect(pick('Chinese', plain)).toBe('Asian');
+    expect(pick('East Asian', plain)).toBe('Asian');
+    expect(pick('Vietnamese', split)).toBe('Southeast Asian');
+    expect(pick('Indian', split)).toBe('South Asian');
+    // "Asian" 在分得更细的选项里有歧义：不猜是哪一种
+    expect(pick('Asian', split)).toBeUndefined();
+    // 整个值精确比较："American Indian" 不会被当成 "Indian" 推到 Asian
+    expect(raceAlternatives('American Indian')).toEqual([]);
+    expect(raceAlternatives('Chinese')).toEqual(['East Asian', 'Asian']);
+  });
+
+  it('veteran: "not a veteran" also answers "not a protected veteran", and only matches exactly', () => {
+    const pick = (veteran: string, options: string[]) => {
+      const p = testProfile((x) => {
+        x.eeo = { gender: '', hispanicLatino: '', race: '', veteran, disability: '' };
+      });
+      const m = matchField({ label: 'Veteran status', kind: 'select' }, p);
+      const i = m ? chooseOptionIndex(m, options) : undefined;
+      return i === undefined ? undefined : options[i];
+    };
+    const plain = ['I am a veteran', 'I am not a veteran', 'Decline to self-identify'];
+    const protectedOnly = ['I am a protected veteran', 'I am not a protected veteran', "I don't wish to answer"];
+    // 宽松匹配下 "I am not a veteran" 的每个词都在第二项里，会选反
+    const tricky = ['I am a protected veteran', 'I am a veteran, but not a protected veteran', 'Decline'];
+
+    expect(pick('I am not a veteran', plain)).toBe('I am not a veteran');
+    expect(pick('I am not a veteran', protectedOnly)).toBe('I am not a protected veteran');
+    expect(pick('Not a veteran', plain)).toBe('I am not a veteran');
+    expect(pick('I am not a veteran', tricky)).toBeUndefined();
+    // 反过来不推：不是受保护的退伍军人，可能仍是退伍军人
+    expect(pick('I am not a protected veteran', plain)).toBeUndefined();
+    expect(pick('I am not a protected veteran', protectedOnly)).toBe('I am not a protected veteran');
+  });
+
   it('degree alternatives', () => {
     expect(degreeAlternatives('Bachelor of Science')[0]).toBe("Bachelor's Degree");
     expect(degreeAlternatives('B.S.')[0]).toBe("Bachelor's Degree");
@@ -307,6 +356,19 @@ describe('matchField', () => {
   it('gives up when autocomplete and the label disagree', () => {
     expect(matchField({ label: 'Preferred Name', kind: 'text', autocomplete: 'given-name' }, testProfile())).toBeUndefined();
     expect(matchField({ label: 'Website', kind: 'text', autocomplete: 'email' }, testProfile())).toBeUndefined();
+    // 拿不准就是拿不准，答案库里有这道题也不用
+    const withAnswer = testProfile((p) => {
+      p.answers = { 'preferred name': 'Addy' };
+    });
+    expect(matchField({ label: 'Preferred Name', kind: 'text', autocomplete: 'given-name' }, withAnswer)).toBeUndefined();
+  });
+
+  it('a field recognized by autocomplete with no profile value stays empty, like an adapter key', () => {
+    const p = testProfile((x) => {
+      x.personal = { ...x.personal, location: { ...x.personal.location, zip: '' } };
+      x.answers = { zip: '94110' };
+    });
+    expect(matchField({ label: 'Zip', kind: 'text', autocomplete: 'postal-code' }, p)).toBeUndefined();
   });
 
   it('ignores autocomplete tokens with no clear meaning', () => {

@@ -17,7 +17,8 @@ const FORM = 'form#application-form';
 const QUESTION = '.application-question';
 
 // 按 name 直接认得出来的字段（PLAN 里的 knownFields）。urls[Other]（"Other website"）不知道是哪个链接，不收。
-// eeo[race] 一题里同时问 race 和是不是 Hispanic（选项 "Hispanic or Latino"、"Asian (Not Hispanic or Latino)"……）
+// eeo[race] 一题里同时问 race 和是不是 Hispanic（选项 "Hispanic or Latino"、"Asian (Not Hispanic or Latino)"……）。
+// 残障表的签名栏由我决定代签：Name 签全名，Date 填今天（MM/DD/YYYY，和页面上的占位提示一致）
 const KNOWN_FIELDS: ReadonlyMap<string, ProfileKey> = new Map<string, ProfileKey>([
   ['name', 'personal.fullName'],
   ['email', 'personal.email'],
@@ -31,6 +32,8 @@ const KNOWN_FIELDS: ReadonlyMap<string, ProfileKey> = new Map<string, ProfileKey
   ['eeo[race]', 'eeo.raceEthnicity'],
   ['eeo[veteran]', 'eeo.veteran'],
   ['eeo[disability]', 'eeo.disability'],
+  ['eeo[disabilitySignature]', 'personal.fullName'],
+  ['eeo[disabilitySignatureDate]', 'meta.today'],
 ]);
 
 // 不收集：代词题里的 “Custom” 勾选框（没有 name，只是用来展开下面的文本框）和那个文本框；
@@ -39,7 +42,7 @@ const SKIP_ID = /^custom-?pronouns(Option|TextField)$/i;
 const SKIP_NAME = /^(h-captcha|g-recaptcha)-response\b/;
 
 // 残障自我认定表（CC-305）选了答案后才出现的签名栏，题目只有 "Name" / "Date"。
-// 题目前加上来历：只写 "Name" 会被当成普通的姓名题自动签上，签名留给我自己
+// 题目前加上来历，浮层和 Review 里看得出这是签名；填什么由 KNOWN_FIELDS 按 name 决定
 const SIGNATURE = '#disabilitySignatureSection';
 
 const formOf = (doc: Document) => doc.querySelector<HTMLFormElement>(FORM);

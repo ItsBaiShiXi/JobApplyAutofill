@@ -461,7 +461,7 @@ export interface AtsAdapter {
   - react-select 搜索没结果时，按 Esc 菜单可能还开着：之后让输入框失焦
   - Anthropic 的页面自己有 React 水合错误（#418，不装扩展也有），React 随后整页重新渲染，挂在 body 上的元素会被清掉：content script 监视浮层宿主，被拿掉就把同一个宿主挂回去（状态都在），最多 10 次
   - 填完一页 13–29 秒（城市、学校要联网搜，每个下拉框都要打开读选项）
-  - 官网内嵌时浮层在 iframe 里，贴着 iframe 可见区域的右下角，不是浏览器窗口的右下角
+  - 官网内嵌时浮层在 iframe 里，贴着 iframe 可见区域的右下角，不是浏览器窗口的右下角，会挡住表单（Nuro）。2026-12-19 决定：在 iframe 里默认收起（见 Phase 2 待做）
 
 **Lever**（2026-12 按 `fixtures/lever/` 的 3 个真实页面核对过：zoox、palantir、wealthfront；实现在 `lib/adapters/lever.ts`）
 
@@ -470,8 +470,8 @@ export interface AtsAdapter {
 - 标准题按 name 认：`name`（全名，填 `personal.fullName`）、`email`、`phone`、`location`（Current location）、`org`（当前公司）、`urls[LinkedIn]`、`urls[GitHub]`、`urls[Portfolio]`；`urls[Other]`（"Other website"）不知道是哪个链接，不填；`comments`（Additional information）是长文本；`pronouns` 是一组 checkbox（多选，不填；里面的 “Custom” 勾选框和它的文本框不收集）
 - 简历：`input[type=file][name=resume]`（`opacity: 0` 盖在按钮上，没有 required 属性，必填看 ✱）；没有单独的 cover letter 上传
 - 自定义题：`cards[<uuid>][fieldN]`，按题目文字匹配；每张卡片旁边有隐藏的 `cards[<uuid>][baseTemplate]`，是 Lever 自己序列化的题目定义（题目、类型、必填、选项），单元测试拿它当标准答案。类型：text、textarea、multiple-choice（radio）、multiple-select（checkbox）、dropdown（原生 select）、university（几千个选项的原生 select，有的公司用 Select2 包一层）。单选 / 多选组没有 fieldset，选项是一串 name 相同的 input，题目回到 `.application-question` 上找（collectFields 的 `group` 钩子）
-- EEO：`eeo[gender]`、`eeo[race]`、`eeo[veteran]`、`eeo[disability]`。`eeo[race]` 一题里同时问 race 和是不是 Hispanic（选项 "Hispanic or Latino"、"Asian (Not Hispanic or Latino)"……），按 `eeo.raceEthnicity` 答：Hispanic 是 → "Hispanic or Latino"，否 → 按 race 挑；Hispanic 没填或拒答就不填。退伍军人有的问卷选项是 "I am a veteran / I am not a veteran"：profile 写的是“不是受保护的退伍军人”，不等于“不是退伍军人”，不猜
-- 残障表（CC-305）选了答案后会出现签名栏 `eeo[disabilitySignature]`（Name）和 `eeo[disabilitySignatureDate]`（Date）：题目前加上 "Disability self-identification signature:"，不当成普通的姓名题，签名留给我
+- EEO：`eeo[gender]`、`eeo[race]`、`eeo[veteran]`、`eeo[disability]`。`eeo[race]` 一题里同时问 race 和是不是 Hispanic（选项 "Hispanic or Latino"、"Asian (Not Hispanic or Latino)"……），按 `eeo.raceEthnicity` 答：Hispanic 是 → "Hispanic or Latino"，否 → 按 race 挑；Hispanic 没填或拒答就不填。退伍军人有的问卷选项是 "I am a veteran / I am not a veteran"：profile 写“不是退伍军人”时照选；只写了“不是受保护的退伍军人”时不猜（可能仍是退伍军人）
+- 残障表（CC-305）选了答案后会出现签名栏 `eeo[disabilitySignature]`（Name）和 `eeo[disabilitySignatureDate]`（Date）：题目前加上 "Disability self-identification signature:"（浮层和 Review 里看得出是签名），按 name 认：Name 签全名，Date 填今天（MM/DD/YYYY，和页面上的占位提示一样）。2026-12-19 我决定代签
 - Current location 是联想输入框：输入后（keydown 防抖 500 ms）请求 `/searchLocations`，联想项是 `.dropdown-results` 里的 `.dropdown-location`，按 mousedown 选中，同时写进隐藏的 `selectedLocation`（JSON）；**列表开着时失焦，Lever 会清空输入框**，所以不能直接写字。美国地名写成 "San Francisco, CA, USA"，profile 的 "城市, 州" 另带这个写法；美国以外是三个字母的国家代码（"Toronto, ON, CAN"），对不上就留给我
 - `getJobMeta`：标题 `.posting-header h2`；公司从 `<title>`（“公司 - 岗位”）去掉岗位得到，后备是左上角 logo 的 alt（“X logo”）；地点 `.posting-categories .location`（多个地点用 " / " 隔开）；`/apply` 页上没有 JD
 - 提交按钮前有 hCaptcha（`#hcaptchaSubmitBtn`），由我手动提交时处理，不影响填表
@@ -480,7 +480,7 @@ export interface AtsAdapter {
   - 第一次跑时 Current location 全部被清空（上面说的失焦清空）：改成联想输入框的写法后三家都选中了 "San Francisco, CA, USA"。地点搜索一般 0.1–3.5 秒返回，有一次在 Zoox 上 6 秒都没回来，所以没等到会再搜一次
   - 学校下拉的第一项是 value="" 的占位项，但写的是 "Click Here (If you encounter an issue…)" / "Please indicate your highest level…"：之前被当成已有答案（“kept”）跳过了；现在 value="" 的选项一律算空
   - Wealthfront 的学校下拉是 Select2：原生 select 写进 "University of California - Berkeley" 后，Select2 画出来的框也显示这个值
-  - 简历解析（`parseResume.js`）大约 5 秒后返回，只回填没收到过 change / paste 事件、或者值为空的框；我们填过的框都没被改。例外是隐藏的 `selectedLocation`：它无条件被解析结果覆盖（假简历里没有地点，变成 `{"name":""}`），输入框里仍是 "San Francisco, CA, USA"。人手先选地点、后等解析完也会这样，暂时不处理，见待决定事项
+  - 简历解析（`parseResume.js`）大约 5 秒后返回，只回填没收到过 change / paste 事件、或者值为空的框；我们填过的框都没被改。例外是隐藏的 `selectedLocation`：它无条件被解析结果覆盖（假简历里没有地点，变成 `{"name":""}`），输入框里仍是 "San Francisco, CA, USA"。人手先选地点、后等解析完也会这样。2026-12-19 决定：等解析结束再填地点（见 Phase 2 待做）
   - 填完后焦点停在最后填的下拉框上，没有打开的菜单
 
 **Ashby**
@@ -528,7 +528,7 @@ export interface AtsAdapter {
 - 题目点名了别的国家（"authorized to work in Canada"）：工作授权 / sponsorship 规则不答
 - "U.S. person"、ITAR / export control、“公民或绿卡”映射到 `workAuth.usPerson`：公民答“是”，非公民不答（可能是绿卡，profile 里没记）
 - 面试无障碍安排（accommodation）不算 EEO 的残障题
-- 规则从 profile 取值见 `lib/mapping/profileValue.ts`：派生值有全名、"城市, 州"、毕业年份 / 月份（月份下拉也认 "05"、"5"、"May"）；没写别名时 preferred name 用名字；学位、国家带常见写法，例如 "Bachelor of Science" 也能选中 "Bachelor's Degree"
+- 规则从 profile 取值见 `lib/mapping/profileValue.ts`：派生值有全名、"城市, 州"、毕业年份 / 月份（月份下拉也认 "05"、"5"、"May"）；没写别名时 preferred name 用名字；学位、国家带常见写法，例如 "Bachelor of Science" 也能选中 "Bachelor's Degree"；race 只往上一级推（"Chinese" → "East Asian" → "Asian"，选项里有哪一级选哪一级，"Asian" 在分得更细的选项里不猜）；veteran 写“不是退伍军人”时也认 "I am not a protected veteran"，反过来不推，而且只认精确匹配（宽松匹配会把 "I am not a veteran" 配到 "I am a veteran, but not a protected veteran"）；`meta.today` 是今天的日期，不来自 profile
 - 地名和学校名只认完全一致的选项（strict）：Greenhouse 搜 "San Francisco, CA" 会同时出 "South San Francisco, California, United States"，学校也有 "…Berkeley Extension" 这种。所以 "城市, 州" 另外带上 Greenhouse 的写法（美国的州写全称、加 "United States"：`San Francisco, California, United States`），挑不出唯一完全一致的就不填"
 - 测试对照 5 个 Greenhouse 页面逐题写明结论（`tests/greenhouse.test.ts`，经过 adapter 的 collectFields 再匹配）
 
@@ -756,6 +756,10 @@ priority 1–3，1 最高。
 - [ ] `adapters/ashby.ts`、`adapters/generic.ts`
 - [ ] Yes/No 按钮组和 ARIA combobox 的支持
 - [x] 全名：Lever 只有一个 name 字段，填 `personal.fullName`（名 + 姓）；用不着拆分
+- [x] 2026-12-19 跟进：Lever 残障表代签（全名 + 今天）；“不是退伍军人”也认 "I am not a protected veteran"；race 按 Chinese → East Asian → Asian 往上找
+- [ ] Lever：上传简历后等 Lever 自己的简历解析结束（"Analyzing resume..." 消失，最多约 10 秒）再填 Current location；解析已经写了地点就保留（2026-12-19 决定）
+- [ ] 官网内嵌（iframe）里的浮层默认收成一个小按钮，点开才展开，不挡住表单（2026-12-19 决定）
+- [ ] how did you hear 按优先级挑：公司官网 → LinkedIn → Indeed → job board；都没有时我说选第一个选项。开工前要再确认：这和“拿不准就放弃”相反，第一个选项也可能是 "Employee referral" 这类不实的答案
 
 **Phase 3 · LLM 答题 + Review**
 

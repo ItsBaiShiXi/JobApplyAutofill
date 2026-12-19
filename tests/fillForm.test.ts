@@ -95,6 +95,30 @@ describe('fillForm', () => {
     expect($<HTMLInputElement>('#consent').checked).toBe(false);
   });
 
+  it('a recognized question with an empty profile value says so, not "no rule"', async () => {
+    const { adapter } = setup(`
+      <label for="gender">Gender</label>
+      <select id="gender"><option value="">Select...</option><option>Female</option><option>Male</option></select>
+      <label for="clearance">Do you currently hold an active security clearance?</label>
+      <select id="clearance"><option value="">Select...</option><option>Yes</option><option>No</option></select>
+      <label for="itar">Export control: describe your U.S. person status</label><textarea id="itar"></textarea>
+    `);
+    const profile = testProfile((p) => {
+      p.eeo = { ...p.eeo, gender: '' };
+    });
+    const results = byLabel((await fillForm(adapter, document, { profile })).fields);
+    expect(results.get('Gender')).toMatchObject({ status: 'unfilled', reason: 'no answer in profile' });
+    expect(results.get('Do you currently hold an active security clearance?')).toMatchObject({
+      status: 'unfilled',
+      reason: 'sensitive: no rule for this wording',
+    });
+    // 题目文字像 U.S. person 规则，但那条规则只管选择题，问答题不算认得出
+    expect(results.get('Export control: describe your U.S. person status')).toMatchObject({
+      status: 'unfilled',
+      reason: 'sensitive: no rule for this wording',
+    });
+  });
+
   it('reports fields in page order', async () => {
     const { adapter } = setup();
     const report = await fillForm(adapter, document, { profile: testProfile() });

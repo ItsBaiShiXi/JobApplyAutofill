@@ -1,5 +1,6 @@
 // 规则里的 key → profile 里的值。值缺失（''、null、没有这一条）时返回 undefined，规则就不填。
 // 有几个是派生的：全名、"城市, 州"、毕业年月、U.S. person、“无需 sponsorship 即可工作”；没有别名时用名字。
+// meta.today 不来自 profile：今天的日期（残障自我认定表的签名日期）。
 
 import type { Profile } from '@/utils/profile';
 import { normText } from '@/lib/engine/pickOption';
@@ -57,7 +58,8 @@ export type ProfileKey =
   | 'eeo.raceEthnicity'
   | 'eeo.veteran'
   | 'eeo.disability'
-  | 'answers.how_did_you_hear';
+  | 'answers.how_did_you_hear'
+  | 'meta.today';
 
 export const MONTHS = [
   'January',
@@ -127,6 +129,64 @@ function genderAlternatives(gender: string): string[] {
   return other ? [other] : [];
 }
 
+// 具体的族裔 → 上一级的类别，从具体到笼统。选项写法各家不同：有的只有 "Asian"，
+// 有的分 "East Asian" / "South Asian" / "Southeast Asian"，有的列到 "Chinese"。只往上推，不往下猜
+const EAST_ASIAN = ['chinese', 'taiwanese', 'japanese', 'korean', 'mongolian', 'hong konger'];
+const SOUTH_ASIAN = ['indian', 'pakistani', 'bangladeshi', 'sri lankan', 'nepali', 'nepalese', 'bhutanese'];
+const SOUTHEAST_ASIAN = [
+  'vietnamese',
+  'filipino',
+  'thai',
+  'cambodian',
+  'laotian',
+  'hmong',
+  'burmese',
+  'malaysian',
+  'indonesian',
+  'singaporean',
+];
+const RACE_PARENTS: ReadonlyMap<string, string[]> = new Map([
+  ...EAST_ASIAN.map((r): [string, string[]] => [r, ['East Asian', 'Asian']]),
+  ...SOUTH_ASIAN.map((r): [string, string[]] => [r, ['South Asian', 'Asian']]),
+  ...SOUTHEAST_ASIAN.map((r): [string, string[]] => [r, ['Southeast Asian', 'Asian']]),
+  ['east asian', ['Asian']],
+  ['south asian', ['Asian']],
+  ['southeast asian', ['Asian']],
+]);
+
+/** race 的上一级写法（"Chinese" → "East Asian"、"Asian"）。整个值精确比较："American Indian" 不是 "Indian" */
+export function raceAlternatives(race: string): string[] {
+  return RACE_PARENTS.get(normText(race)) ?? [];
+}
+
+// “不是退伍军人”的几种说法。不是退伍军人当然也不是受保护的退伍军人，所以可以选 "I am not a protected veteran"；
+// 反过来不行：不是受保护的退伍军人，可能仍是退伍军人（Zoox 的选项是 "I am a veteran / I am not a veteran"）
+const NOT_VETERAN = /^(i am |i m )?not a veteran$/;
+const NOT_VETERAN_FORMS = [
+  'I am not a veteran',
+  'I am not a protected veteran',
+  "I'm not a veteran",
+  "I'm not a protected veteran",
+  'Not a veteran',
+  'Not a protected veteran',
+];
+
+/**
+ * 退伍军人题。“不是退伍军人”只认精确匹配：宽松匹配里 "I am not a veteran" 的每个词都出现在
+ * "I am a veteran, but not a protected veteran" 里，会选反
+ */
+function veteran(v: string): ProfileValue | undefined {
+  if (!NOT_VETERAN.test(normText(v))) return text(v);
+  return exactText(v, NOT_VETERAN_FORMS.filter((f) => normText(f) !== normText(v)));
+}
+
+/** 今天的日期，MM/DD/YYYY（Lever 残障表签名日期的格式） */
+function today(): ProfileValue | undefined {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return text(`${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`);
+}
+
 const DECLINE = /^(decline|i decline|prefer not|i prefer not|i (do not|don t) wish)\b/;
 
 /**
@@ -138,7 +198,7 @@ const DECLINE = /^(decline|i decline|prefer not|i prefer not|i (do not|don t) wi
 function raceEthnicity(hispanic: string, race: string): ProfileValue | undefined {
   const h = normText(hispanic);
   if (/^(yes|hispanic or latin[oax])\b/.test(h)) return text('Hispanic or Latino');
-  if (/^(no|not hispanic)\b/.test(h)) return text(race);
+  if (/^(no|not hispanic)\b/.test(h)) return text(race, raceAlternatives(race));
   return DECLINE.test(normText(race)) ? text(race) : undefined;
 }
 
@@ -244,14 +304,16 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
     case 'eeo.hispanicLatino':
       return text(eeo.hispanicLatino);
     case 'eeo.race':
-      return text(eeo.race);
+      return text(eeo.race, raceAlternatives(eeo.race));
     case 'eeo.raceEthnicity':
       return raceEthnicity(eeo.hispanicLatino, eeo.race);
     case 'eeo.veteran':
-      return text(eeo.veteran);
+      return veteran(eeo.veteran);
     case 'eeo.disability':
       return text(eeo.disability);
     case 'answers.how_did_you_hear':
       return text(profile.answers['how_did_you_hear'] ?? '');
+    case 'meta.today':
+      return today();
   }
 }

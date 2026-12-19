@@ -4,7 +4,7 @@
 // 题目、类型、必填、选项都对得上；标准题（姓名、邮箱……）和 EEO 题按 name 核对。
 // 再逐题写明 adapter + fieldMatcher 的结论，和几道选择题实际挑中的选项。
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detectAdapter } from '@/lib/adapters';
 import { lever } from '@/lib/adapters/lever';
 import type { FieldDescriptor } from '@/lib/adapters/types';
@@ -222,9 +222,9 @@ const EXPECTED: Record<Fixture, Record<string, string | null>> = {
     comments: null,
     'eeo[veteran]': 'eeo.veteran',
     'eeo[disability]': 'eeo.disability',
-    // 残障表的签名栏：选了残障答案才出现（浏览器里那之前不收集），签名留给我
-    'eeo[disabilitySignature]': null,
-    'eeo[disabilitySignatureDate]': null,
+    // 残障表的签名栏：选了残障答案才出现（浏览器里那之前不收集），代签全名和今天的日期
+    'eeo[disabilitySignature]': 'personal.fullName',
+    'eeo[disabilitySignatureDate]': 'meta.today',
   },
   wealthfront: {
     opportunityLocationId: null, // 申请哪个办公室：由我选
@@ -300,8 +300,55 @@ describe('Lever questions pick the right option', () => {
     expect(pick(name, id)).toBe(wanted);
   });
 
-  it('the disability signature is labelled as a signature, so "Name" is not filled as my name', () => {
-    const field = lever.collectFields(load('palantir')).find((f) => fieldName(f) === 'eeo[disabilitySignature]');
+});
+
+describe('Lever disability-form signature', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const signature = (id: string) => {
+    const field = lever.collectFields(load('palantir')).find((f) => fieldName(f) === id);
+    return { field, match: field && matchField(field, testProfile()) };
+  };
+
+  it('is labelled as a signature, and signed with my full name', () => {
+    const { field, match } = signature('eeo[disabilitySignature]');
     expect(field?.label).toBe('Disability self-identification signature: Name');
+    expect(match?.value).toEqual({ type: 'text', text: 'Ada Lovelace' });
+  });
+
+  it('is dated today as MM/DD/YYYY, like the placeholder', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 0, 5, 23, 30)); // 本地时间，月和日补零
+    const { field, match } = signature('eeo[disabilitySignatureDate]');
+    expect(field?.el.getAttribute('placeholder')).toBe('MM/DD/YYYY');
+    expect(match?.value).toEqual({ type: 'text', text: '01/05/2026' });
+  });
+});
+
+// 我自己的答案：不是退伍军人、race 填 "Chinese"、不是 Hispanic
+describe('Lever EEO with "not a veteran" and a specific race', () => {
+  const profile = testProfile((p) => {
+    p.eeo = { ...p.eeo, hispanicLatino: 'No', race: 'Chinese', veteran: 'I am not a veteran' };
+  });
+  const pick = (name: Fixture, id: string) => {
+    const field = lever.collectFields(load(name)).find((f) => fieldName(f) === id);
+    const match = field && matchField(field, profile);
+    if (!field?.options || !match) return undefined;
+    const index = chooseOptionIndex(match, field.options);
+    return index === undefined ? undefined : field.options[index];
+  };
+
+  it.each<[Fixture, string, string]>([
+    ['zoox', 'eeo[veteran]', 'I am not a veteran'],
+    ['wealthfront', 'eeo[veteran]', 'I am not a veteran'],
+    // 不是退伍军人，自然也不是受保护的退伍军人
+    ['palantir', 'eeo[veteran]', 'I am not a protected veteran'],
+    // "Chinese" → "East Asian" → "Asian"，宽松匹配到 "Asian (Not Hispanic or Latino)"
+    ['zoox', 'eeo[race]', 'Asian (Not Hispanic or Latino)'],
+    ['wealthfront', 'eeo[race]', 'Asian (Not Hispanic or Latino)'],
+  ])('%s %s → %s', (name, id, wanted) => {
+    expect(pick(name, id)).toBe(wanted);
   });
 });

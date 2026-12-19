@@ -20,7 +20,7 @@ import { setText } from '@/lib/engine/setValue';
 import { chooseSuggestion } from '@/lib/engine/suggest';
 import { setFiles } from '@/lib/engine/uploadFile';
 import { waitFor, type WaitOptions } from '@/lib/engine/waitFor';
-import { checkedFor, chooseOptionIndex, matchField, textFor, type FieldMatch } from '@/lib/mapping/fieldMatcher';
+import { checkedFor, chooseOptionIndex, matchField, recognizedKey, textFor, type FieldMatch } from '@/lib/mapping/fieldMatcher';
 import { normLabel } from '@/lib/mapping/rules';
 import { sensitiveCategory, type SensitiveCategory } from '@/lib/mapping/sensitive';
 import type { Profile } from '@/utils/profile';
@@ -155,16 +155,12 @@ export function currentValue(field: FieldDescriptor): string | undefined {
 function whyUnmatched(field: FieldDescriptor): string {
   if (field.kind === 'file') return 'file upload';
   if (field.multiple) return 'multi-select: answer yourself';
-  switch (sensitiveCategory(normLabel(field.label))) {
-    case 'consent':
-      return 'needs your confirmation';
-    case 'salary':
-      return 'salary: fill in yourself';
-    case undefined:
-      return 'no answer in profile';
-    default:
-      return 'sensitive: no rule for this wording';
-  }
+  const category = sensitiveCategory(normLabel(field.label));
+  if (category === 'consent') return 'needs your confirmation';
+  if (category === 'salary') return 'salary: fill in yourself';
+  // 认得出是哪道题，只是 profile 里这一项空着（例如 gender 没填）
+  if (!category || recognizedKey(field)) return 'no answer in profile';
+  return 'sensitive: no rule for this wording';
 }
 
 export async function fillField(field: FieldDescriptor, profile: Profile, wait: WaitOptions = {}): Promise<FieldResult> {
