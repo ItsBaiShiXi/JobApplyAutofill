@@ -39,8 +39,8 @@ export const RULES: readonly Rule[] = [
 
   // ---- how did you hear：放在 linkedin 前面，它的题目里常带 "e.g. LinkedIn" ----
   {
-    re: /\bhow did you hear\b|\bhow did you (find out|learn) about (us|this|the (job|role|position|opening|opportunity))\b|\bwhere did you (hear|see|find) (about )?(us|this|the)\b|^(referral )?source$/,
-    key: 'answers.how_did_you_hear',
+    re: /\bhow did you hear\b|\bhow you heard about\b|\bhow did you (find out|learn) about (us|this|the (job|role|position|opening|opportunity))\b|\bwhere did you (hear|see|find) (about )?(us|this|the)\b|^(referral )?source$/,
+    key: 'preferences.howDidYouHear',
   },
 
   // ---- 姓名、联系方式 ----

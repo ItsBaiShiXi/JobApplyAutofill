@@ -39,7 +39,7 @@ describe('ProfileSchema', () => {
     expect(p.links).toEqual({ linkedin: '', github: '', portfolio: '', other: [] });
     expect(p.education).toEqual([]);
     expect(p.experience).toEqual([]);
-    expect(p.preferences).toEqual({ relocate: null, remote: 'any', startDate: '', salaryExpectation: '' });
+    expect(p.preferences).toEqual({ relocate: null, remote: 'any', startDate: '', salaryExpectation: '', howDidYouHear: [] });
     expect(p.eeo).toEqual({ gender: '', hispanicLatino: '', race: '', veteran: '', disability: '' });
     expect(p.answers).toEqual({});
     expect(p.personal.preferredName).toBe('');

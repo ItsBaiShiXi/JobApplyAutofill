@@ -168,7 +168,7 @@ describe('profileValue', () => {
     });
     expect(profileValue(p, 'links.github')).toBeUndefined();
     expect(profileValue(p, 'preferences.relocate')).toBeUndefined();
-    expect(profileValue(p, 'answers.how_did_you_hear')).toMatchObject({ text: 'LinkedIn' });
+    expect(profileValue(p, 'preferences.howDidYouHear')).toBeUndefined(); // 空列表
   });
 
   it('current company only comes from a current job, not a past internship', () => {
@@ -393,6 +393,69 @@ describe('matchField', () => {
   });
 });
 
+// 我的 how did you hear 顺序（2026-12-19）：公司官网 → LinkedIn → Indeed → job board → Other
+const MY_SOURCES = ['Company website', 'LinkedIn', 'Indeed', 'Job board', 'Other'];
+
+describe('how did you hear: sources in my order', () => {
+  const p = testProfile((x) => {
+    x.preferences = { ...x.preferences, howDidYouHear: MY_SOURCES };
+  });
+  const pick = (options: string[]) => {
+    const m = matchField({ label: 'How did you hear about us?', kind: 'select' }, p);
+    const i = m ? chooseOptionIndex(m, options) : undefined;
+    return i === undefined ? undefined : options[i];
+  };
+
+  it.each<[string[], string | undefined]>([
+    [['Glassdoor', 'Company Careers Page', 'LinkedIn', 'Other'], 'Company Careers Page'],
+    [['LinkedIn', 'Acme Career Page'], 'Acme Career Page'],
+    [['LinkedIn', 'Careers Site'], 'Careers Site'],
+    [['LinkedIn', 'Career site (acme.com)'], 'Career site (acme.com)'],
+    [['Glassdoor', 'Indeed', 'LinkedIn', 'Other'], 'LinkedIn'],
+    [['Glassdoor', 'Indeed', 'Employee Referral', 'Other'], 'Indeed'],
+    [['Glassdoor', 'Online Job Board', 'Employee Referral', 'Other'], 'Online Job Board'],
+    [['Glassdoor', 'Job Boards', 'Other'], 'Job Boards'],
+    [['Glassdoor', 'Employee Referral', 'Other (please specify)'], 'Other (please specify)'],
+    // "Career Fair" 不是公司官网
+    [['Career Fair', 'LinkedIn'], 'LinkedIn'],
+    // 一个都对不上、也没有 Other：不填，不会随便选第一项
+    [['Employee Referral', 'Career Fair', 'Glassdoor'], undefined],
+  ])('%j → %s', (options, wanted) => {
+    expect(pick(options)).toBe(wanted);
+  });
+
+  it('a source without known spellings is matched as written', () => {
+    const glassdoor = testProfile((x) => {
+      x.preferences = { ...x.preferences, howDidYouHear: ['Company website', 'Glassdoor', 'Other'] };
+    });
+    const m = matchField({ label: 'How did you hear about us?', kind: 'select' }, glassdoor);
+    const options = ['LinkedIn', 'Glassdoor', 'Other'];
+    expect(m && options[chooseOptionIndex(m, options) ?? -1]).toBe('Glassdoor');
+  });
+
+  it('any spelling of the company website finds the others ("Careers page" finds "Company Website")', () => {
+    const careers = testProfile((x) => {
+      x.preferences = { ...x.preferences, howDidYouHear: ['Careers page'] };
+    });
+    const m = matchField({ label: 'How did you hear about us?', kind: 'select' }, careers);
+    // 只写 "Website" 在这里有歧义，要靠 "Company website" 这种写法
+    const options = ['LinkedIn', 'Company Website', 'Personal Website'];
+    expect(m && options[chooseOptionIndex(m, options) ?? -1]).toBe('Company Website');
+  });
+
+  it('a text question gets the first source', () => {
+    const m = matchField({ label: 'How did you hear about this job?', kind: 'text' }, p);
+    expect(m && textFor(m)).toBe('Company website');
+  });
+
+  it('no sources, no answer', () => {
+    const empty = testProfile((x) => {
+      x.preferences = { ...x.preferences, howDidYouHear: [] };
+    });
+    expect(matchField({ label: 'How did you hear about us?', kind: 'select' }, empty)).toBeUndefined();
+  });
+});
+
 describe('choosing among real Greenhouse options', () => {
   it('sponsorship: No', () => {
     expect(answer('Do you require visa sponsorship?', optionsOf('anthropic', 'question_18272545008'))).toBe('No');
@@ -411,6 +474,16 @@ describe('choosing among real Greenhouse options', () => {
 
   it('how did you hear: LinkedIn', () => {
     expect(answer('How did you hear about Anduril?', optionsOf('anduril', 'question_12820308007'))).toBe('LinkedIn');
+  });
+
+  it('how did you hear, in my order: the company website first ("Anduril Website")', () => {
+    const p = testProfile((x) => {
+      x.preferences = { ...x.preferences, howDidYouHear: MY_SOURCES };
+    });
+    const m = matchField({ label: 'How did you hear about Anduril?', kind: 'combobox' }, p);
+    const options = optionsOf('anduril', 'question_12820308007');
+    const i = m ? chooseOptionIndex(m, options) : undefined;
+    expect(i === undefined ? undefined : options[i]).toBe('Anduril Website');
   });
 
   it('EEO answers', () => {

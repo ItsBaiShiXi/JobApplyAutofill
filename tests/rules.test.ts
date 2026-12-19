@@ -79,8 +79,9 @@ describe('RULES: positive examples', () => {
     ['Race/Ethnicity', 'eeo.race'],
     ['Veteran Status', 'eeo.veteran'],
     ['Disability Status', 'eeo.disability'],
-    ['How did you hear about us? (e.g. LinkedIn, referral)', 'answers.how_did_you_hear'],
-    ['Where did you hear about this job?', 'answers.how_did_you_hear'],
+    ['How did you hear about us? (e.g. LinkedIn, referral)', 'preferences.howDidYouHear'],
+    ['Where did you hear about this job?', 'preferences.howDidYouHear'],
+    ['Please tell us how you heard about this opportunity.', 'preferences.howDidYouHear'],
   ])('%s → %s', (label, key) => {
     expect(keyOf(label)).toBe(key);
   });
@@ -96,7 +97,6 @@ describe('RULES: positive examples', () => {
 describe('RULES: negative examples (nothing gets filled)', () => {
   const profile = testProfile((p) => {
     p.answers = {
-      how_did_you_hear: 'LinkedIn',
       // 答案库里就算存了，同意类题和薪资题也不能复用
       'ai policy for application': 'Yes',
       'what are your salary expectations': '$150k',

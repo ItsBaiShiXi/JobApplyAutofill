@@ -196,10 +196,11 @@ export const ProfileSchema = z.object({
   preferences: z.object({
     relocate: z.boolean(), remote: z.enum(["remote", "hybrid", "onsite", "any"]),
     startDate: z.string(), salaryExpectation: z.string().optional(),
+    howDidYouHear: z.array(z.string()),  // 按优先级排的来源："Company website", "LinkedIn", "Indeed", "Job board", "Other"
   }),
   eeo: z.object({ gender: z.string(), hispanicLatino: z.string(), race: z.string(), veteran: z.string(), disability: z.string() })
     .partial(),          // 每项默认都可以填 "Decline to self-identify"
-  answers: z.record(z.string(), z.string()),  // 复用的固定答案："how_did_you_hear" → "LinkedIn"
+  answers: z.record(z.string(), z.string()),  // 复用的固定答案（Phase 3 答案库）；how did you hear 已挪到 preferences.howDidYouHear
   skills: z.array(z.string()),
   summary: z.string(),   // 给 LLM 用的个人简介，200–400 词
 });
@@ -528,7 +529,7 @@ export interface AtsAdapter {
 - 题目点名了别的国家（"authorized to work in Canada"）：工作授权 / sponsorship 规则不答
 - "U.S. person"、ITAR / export control、“公民或绿卡”映射到 `workAuth.usPerson`：公民答“是”，非公民不答（可能是绿卡，profile 里没记）
 - 面试无障碍安排（accommodation）不算 EEO 的残障题
-- 规则从 profile 取值见 `lib/mapping/profileValue.ts`：派生值有全名、"城市, 州"、毕业年份 / 月份（月份下拉也认 "05"、"5"、"May"）；没写别名时 preferred name 用名字；学位、国家带常见写法，例如 "Bachelor of Science" 也能选中 "Bachelor's Degree"；race 只往上一级推（"Chinese" → "East Asian" → "Asian"，选项里有哪一级选哪一级，"Asian" 在分得更细的选项里不猜）；veteran 写“不是退伍军人”时也认 "I am not a protected veteran"，反过来不推，而且只认精确匹配（宽松匹配会把 "I am not a veteran" 配到 "I am a veteran, but not a protected veteran"）；`meta.today` 是今天的日期，不来自 profile
+- 规则从 profile 取值见 `lib/mapping/profileValue.ts`：派生值有全名、"城市, 州"、毕业年份 / 月份（月份下拉也认 "05"、"5"、"May"）；没写别名时 preferred name 用名字；学位、国家带常见写法，例如 "Bachelor of Science" 也能选中 "Bachelor's Degree"；race 只往上一级推（"Chinese" → "East Asian" → "Asian"，选项里有哪一级选哪一级，"Asian" 在分得更细的选项里不猜）；veteran 写“不是退伍军人”时也认 "I am not a protected veteran"，反过来不推，而且只认精确匹配（宽松匹配会把 "I am not a veteran" 配到 "I am a veteran, but not a protected veteran"）；`meta.today` 是今天的日期，不来自 profile；how did you hear 按 `preferences.howDidYouHear` 的顺序逐个来源试，每个来源带常见写法（"Company website" 也认 "Careers page"、"Career site"、"Anduril Website"，"LinkedIn" 也认 "LinkedIn Job Postings"，"Job board" 也认 "Online Job Board"），前一个来源选不出唯一的选项才试下一个；文本框写第一个来源
 - 地名和学校名只认完全一致的选项（strict）：Greenhouse 搜 "San Francisco, CA" 会同时出 "South San Francisco, California, United States"，学校也有 "…Berkeley Extension" 这种。所以 "城市, 州" 另外带上 Greenhouse 的写法（美国的州写全称、加 "United States"：`San Francisco, California, United States`），挑不出唯一完全一致的就不填"
 - 测试对照 5 个 Greenhouse 页面逐题写明结论（`tests/greenhouse.test.ts`，经过 adapter 的 collectFields 再匹配）
 
@@ -538,7 +539,7 @@ const TEXT: FieldKind[] = ["text", "textarea"];
 const CHOICE: FieldKind[] = ["select", "combobox", "radio", "checkbox"];
 
 export const RULES: { re: RegExp; key: string; kinds?: FieldKind[] }[] = [
-  { re: /\bhow did you (hear|find|learn)\b|^(referral )?source$/, key: "answers.how_did_you_hear" },  // 放在 linkedin 前面
+  { re: /\bhow did you (hear|find|learn)\b|^(referral )?source$/, key: "preferences.howDidYouHear" },  // 放在 linkedin 前面
   { re: /^(legal )?first name\b|\bgiven name\b/, key: "personal.firstName", kinds: TEXT },
   { re: /^(legal )?last name\b|\bfamily name\b|\bsurname\b/, key: "personal.lastName", kinds: TEXT },
   { re: /^(full )?(legal )?name$/, key: "personal.fullName", kinds: TEXT },        // 派生字段：first + last
@@ -760,7 +761,7 @@ priority 1–3，1 最高。
 - [x] 2026-12-19 跟进：Lever 残障表代签（全名 + 今天）；“不是退伍军人”也认 "I am not a protected veteran"；race 按 Chinese → East Asian → Asian 往上找
 - [x] Lever：先填别的题，等 Lever 自己的简历解析结束（`.resume-upload-working` 藏起来，最多再等 10 秒），核对填好的题、被页面改了就写回，最后填 Current location；解析已经写了地点就保留（2026-12-19 决定并完成，真实页面复测通过）
 - [x] 官网内嵌（iframe）里的浮层默认收成一个小按钮，点开才展开，不挡住表单；按钮和面板放在 iframe 的右上角（2026-12-19 决定并完成，Nuro 真实页面看过）
-- [ ] how did you hear 按优先级挑：公司官网 → LinkedIn → Indeed → job board；都没有时选 "Other"，连 Other 也没有就不填（2026-12-19 决定；不选“第一个选项”，它可能是 "Employee referral" 这类不实的答案）
+- [x] how did you hear 按优先级挑：公司官网 → LinkedIn → Indeed → job board；都没有时选 "Other"，连 Other 也没有就不填（2026-12-19 决定；不选“第一个选项”，它可能是 "Employee referral" 这类不实的答案；完成：来源列表放在 `preferences.howDidYouHear`，旧的 `answers.how_did_you_hear` 不再用；"If other, please specify" 这类追问不填）
 
 **Phase 3 · LLM 答题 + Review**
 

@@ -19,7 +19,7 @@ export function testProfile(changes: (p: ProfileInput) => void = () => {}): Prof
       { company: 'Analytical Engines', title: 'Software Engineer Intern', start: '2025-06', end: '2025-09', current: false },
     ],
     workAuth: { usCitizen: true, authorizedUS: true, needsSponsorshipNow: false, needsSponsorshipFuture: false },
-    preferences: { relocate: true, startDate: 'June 2026' },
+    preferences: { relocate: true, startDate: 'June 2026', howDidYouHear: ['LinkedIn'] },
     eeo: {
       gender: 'Female',
       hispanicLatino: 'No',
@@ -27,7 +27,7 @@ export function testProfile(changes: (p: ProfileInput) => void = () => {}): Prof
       veteran: 'I am not a protected veteran',
       disability: 'No, I do not have a disability',
     },
-    answers: { how_did_you_hear: 'LinkedIn' },
+    answers: {},
   };
   changes(input);
   const result = parseProfile(input);

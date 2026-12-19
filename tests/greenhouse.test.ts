@@ -245,7 +245,7 @@ const EXPECTED: Record<(typeof FIXTURES)[number], Record<string, string | null>>
     question_12820305007: null, // CONFLICT OF INTEREST
     question_12820306007: null, // top location preference
     question_12820307007: null, // 3 months - 2 years of technical work ... start full time in 2027
-    question_12820308007: 'answers.how_did_you_hear',
+    question_12820308007: 'preferences.howDidYouHear',
     question_12820309007: null, // If other, please specify
     question_13267361007: 'personal.firstName', // Legal First Name
     question_13267362007: 'personal.lastName', // Legal Last Name
@@ -281,7 +281,7 @@ const EXPECTED: Record<(typeof FIXTURES)[number], Record<string, string | null>>
     'discipline--0': 'education.0.major',
     question_39275633002: 'links.linkedin',
     question_39275634002: 'links.portfolio', // Website
-    question_39275635002: 'answers.how_did_you_hear',
+    question_39275635002: 'preferences.howDidYouHear',
     question_39275636002: 'workAuth.authorizedUS', // legally authorized to work in the United States
     question_39275637002: 'personal.location.inUS', // Are you currently located in the US?
     // demographic 版问卷：id 是数字，靠题目文字的规则

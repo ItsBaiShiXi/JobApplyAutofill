@@ -213,7 +213,7 @@ const EXPECTED: Record<Fixture, Record<string, string | null>> = {
     'cards[1c719ca9-5069-4afe-9e82-39ca420e0edb][field0]': 'workAuth.authorizedUS',
     'cards[1c719ca9-5069-4afe-9e82-39ca420e0edb][field1]': 'workAuth.needsSponsorshipFuture',
     'cards[3da58b41-acf5-40a1-945e-c7f047ef8050][field0]': 'education.0.school', // 3301 所学校的下拉
-    'cards[a6197d84-549e-4a91-8bb0-6af972510013][field0]': null, // "how you heard about this opportunity"，不是规则的说法
+    'cards[a6197d84-549e-4a91-8bb0-6af972510013][field0]': 'preferences.howDidYouHear', // "how you heard about this opportunity"
     'cards[f30bc442-2120-4db9-b5ac-2f9bf563cad9][field0]': null, // 现在有没有安全许可（敏感，规则不认）
     'cards[f30bc442-2120-4db9-b5ac-2f9bf563cad9][field1]': null, // 能不能拿到安全许可
     'cards[ce72d538-c9ad-41f3-8e9a-618d40c82e3a][field0]': null, // 问答题
@@ -238,7 +238,7 @@ const EXPECTED: Record<Fixture, Record<string, string | null>> = {
     'urls[Other]': null,
     'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field0]': null, // 是不是 Wealthfront 用户
     'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field1]': null, // Why Wealthfront
-    'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field2]': 'answers.how_did_you_hear', // 认得出，但选项里挑不出（见下）
+    'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field2]': 'preferences.howDidYouHear',
     'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field3]': null, // If other, please specify
     'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field4]': 'workAuth.needsSponsorshipFuture',
     'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field5]': null, // 最高学历：不一定是 education[0]
@@ -291,8 +291,9 @@ describe('Lever questions pick the right option', () => {
     ['palantir', 'cards[3da58b41-acf5-40a1-945e-c7f047ef8050][field0]', 'University of California - Berkeley'],
     ['palantir', 'eeo[veteran]', 'I am not a protected veteran'],
     ['palantir', 'eeo[disability]', 'No, I do not have a disability and have not had one in the past'],
-    // 答案库里是 "LinkedIn"，选项有 "LinkedIn Job Postings" 和 "LinkedIn Advertising"：有歧义，不选
-    ['wealthfront', 'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field2]', undefined],
+    // profile 写 "LinkedIn"，选项有 "LinkedIn Job Postings" 和 "LinkedIn Advertising"：选招聘帖那一项
+    ['wealthfront', 'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field2]', 'LinkedIn Job Postings'],
+    ['palantir', 'cards[a6197d84-549e-4a91-8bb0-6af972510013][field0]', 'LinkedIn'],
     ['wealthfront', 'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field4]', 'No'],
     ['wealthfront', 'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field8]', 'University of California - Berkeley'],
     ['wealthfront', 'eeo[race]', 'Asian (Not Hispanic or Latino)'],
@@ -347,10 +348,11 @@ describe('Lever disability-form signature', () => {
   });
 });
 
-// 我自己的答案：不是退伍军人、race 填 "Chinese"、不是 Hispanic
-describe('Lever EEO with "not a veteran" and a specific race', () => {
+// 我自己的答案：不是退伍军人、race 填 "Chinese"、不是 Hispanic；how did you hear 的顺序
+describe('Lever with my own answers', () => {
   const profile = testProfile((p) => {
     p.eeo = { ...p.eeo, hispanicLatino: 'No', race: 'Chinese', veteran: 'I am not a veteran' };
+    p.preferences = { ...p.preferences, howDidYouHear: ['Company website', 'LinkedIn', 'Indeed', 'Job board', 'Other'] };
   });
   const pick = (name: Fixture, id: string) => {
     const field = lever.collectFields(load(name)).find((f) => fieldName(f) === id);
@@ -361,6 +363,9 @@ describe('Lever EEO with "not a veteran" and a specific race', () => {
   };
 
   it.each<[Fixture, string, string]>([
+    // how did you hear，按我的顺序：公司官网 → LinkedIn → Indeed → job board → Other
+    ['palantir', 'cards[a6197d84-549e-4a91-8bb0-6af972510013][field0]', 'Palantir Website'],
+    ['wealthfront', 'cards[a1d93a51-fdfb-40d0-88bc-10dabbf56636][field2]', 'LinkedIn Job Postings'],
     ['zoox', 'eeo[veteran]', 'I am not a veteran'],
     ['wealthfront', 'eeo[veteran]', 'I am not a veteran'],
     // 不是退伍军人，自然也不是受保护的退伍军人

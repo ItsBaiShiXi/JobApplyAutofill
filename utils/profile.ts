@@ -96,6 +96,9 @@ export const ProfileSchema = z.object({
       remote: z.enum(['remote', 'hybrid', 'onsite', 'any']).default('any'),
       startDate: optText,
       salaryExpectation: optText, // 只作参考：薪资题每次手填，不交给 LLM
+      // “How did you hear about us?”：按优先级排的来源，选项里有哪个就选哪个（例如 "Company website"、
+      // "LinkedIn"、"Other"）；文本题填第一项。都对不上就不填
+      howDidYouHear: z.array(required).default([]),
     })
     .prefault({}),
   // 每项可以填选项原文，例如 "Decline to self-identify"；空字符串 = 没填，规则跳过
@@ -143,7 +146,7 @@ export function profileTemplate(): Record<keyof ProfileInput, unknown> {
       clearance: '',
       note: '',
     },
-    preferences: { relocate: null, remote: 'any', startDate: '', salaryExpectation: '' },
+    preferences: { relocate: null, remote: 'any', startDate: '', salaryExpectation: '', howDidYouHear: [] },
     eeo: { gender: '', hispanicLatino: '', race: '', veteran: '', disability: '' },
     answers: {},
     skills: [],

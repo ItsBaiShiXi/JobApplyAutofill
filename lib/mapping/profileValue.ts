@@ -58,7 +58,7 @@ export type ProfileKey =
   | 'eeo.raceEthnicity'
   | 'eeo.veteran'
   | 'eeo.disability'
-  | 'answers.how_did_you_hear'
+  | 'preferences.howDidYouHear'
   | 'meta.today';
 
 export const MONTHS = [
@@ -187,6 +187,31 @@ function today(): ProfileValue | undefined {
   return text(`${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`);
 }
 
+// how did you hear 的来源在选项里的常见写法（键是 normText 后的来源；不在表里的来源，比如 Indeed、Other，
+// 按原文匹配）。宽松匹配按整词比，
+// 选项里多出来的词不要紧（"Careers page" 认得出 "Company Careers Page"），单复数要分开写。
+// 公司官网常写成 "<公司> Website"（"Anduril Website"、"Palantir Website"），"Website" 认得出；
+// LinkedIn 有的分 "LinkedIn Job Postings" / "LinkedIn Advertising"，"LinkedIn" 有歧义时选前者
+const COMPANY_WEBSITE = ['Company website', 'Careers page', 'Career page', 'Careers site', 'Career site', 'Website'];
+const SOURCE_FORMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ...['company website', 'website', 'careers page', 'career site', 'careers site'].map(
+    (k): [string, readonly string[]] => [k, COMPANY_WEBSITE],
+  ),
+  ['linkedin', ['LinkedIn', 'LinkedIn Job Postings', 'LinkedIn Job Posting', 'LinkedIn Jobs']],
+  ['job board', ['Job board', 'Job boards']],
+]);
+
+/**
+ * how did you hear：按我排的优先级把每个来源的常见写法依次排开，pickOptionIndex 按顺序试，
+ * 第一个能唯一选中的就是答案；文本题填第一项
+ */
+function howDidYouHear(sources: readonly string[]): ProfileValue | undefined {
+  const forms = sources.flatMap((s) => SOURCE_FORMS.get(normText(s)) ?? [s]);
+  const [first] = sources;
+  if (first === undefined) return undefined;
+  return text(first, [...new Set(forms)].filter((f) => f !== first));
+}
+
 const DECLINE = /^(decline|i decline|prefer not|i prefer not|i (do not|don t) wish)\b/;
 
 /**
@@ -311,8 +336,8 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
       return veteran(eeo.veteran);
     case 'eeo.disability':
       return text(eeo.disability);
-    case 'answers.how_did_you_hear':
-      return text(profile.answers['how_did_you_hear'] ?? '');
+    case 'preferences.howDidYouHear':
+      return howDidYouHear(preferences.howDidYouHear);
     case 'meta.today':
       return today();
   }
