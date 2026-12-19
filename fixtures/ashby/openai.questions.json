@@ -1,0 +1,320 @@
+{
+  "_source": "https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobPosting",
+  "_captured": "2026-12-19",
+  "title": "Software Engineer, Scaled Abuse",
+  "locationName": "San Francisco",
+  "applicationForm": {
+    "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb",
+    "sections": [
+      {
+        "title": null,
+        "descriptionHtml": null,
+        "isHidden": null,
+        "fieldEntries": [
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb__systemfield_name",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": "<p>Please enter your legal name exactly as shown on your government-issued ID. This helps keep records accurate for later hiring steps.</p>",
+            "field": {
+              "path": "_systemfield_name",
+              "title": "Legal Name",
+              "type": "String",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_acf25a78-91cd-4fd8-ab58-db6ecf806533",
+            "isRequired": false,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "acf25a78-91cd-4fd8-ab58-db6ecf806533",
+              "title": "Preferred Name (if applicable)",
+              "type": "String",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb__systemfield_email",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "_systemfield_email",
+              "title": "Email",
+              "type": "Email",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb__systemfield_resume",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "_systemfield_resume",
+              "title": "Resume",
+              "type": "File",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_60eb9b55-1874-4af6-9c3c-5593a7075191",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "60eb9b55-1874-4af6-9c3c-5593a7075191",
+              "title": "Phone Number",
+              "type": "Phone",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_4d72cf75-e65f-4af7-a6a1-981ac38ab84c",
+            "isRequired": false,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "4d72cf75-e65f-4af7-a6a1-981ac38ab84c",
+              "title": "LinkedIn",
+              "type": "String",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb__systemfield_location",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "_systemfield_location",
+              "title": "Where are you currently located?",
+              "type": "Location",
+              "isMany": false,
+              "locationTypes": [
+                "Country",
+                "Region",
+                "City"
+              ]
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_f200179f-a2f6-4730-8937-3e84c2286beb",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "f200179f-a2f6-4730-8937-3e84c2286beb",
+              "title": "When can you start a new role?",
+              "type": "Date",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_fa073c03-b0bc-47ce-925f-2f19ddc5c842",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "fa073c03-b0bc-47ce-925f-2f19ddc5c842",
+              "title": "Are you authorized to work in the country where the job is located?",
+              "type": "Boolean",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_470aecd9-97e0-4c4e-8b31-4946cefa9c28",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": "<p>We may provide immigration and sponsorship support to new employees based on their unique circumstances.</p>",
+            "field": {
+              "path": "470aecd9-97e0-4c4e-8b31-4946cefa9c28",
+              "title": "Will you now or in the future require sponsorship for employment visa status in this country?",
+              "type": "Boolean",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_2aef4b47-4c69-43df-ae02-d4c4cf16fd27",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "2aef4b47-4c69-43df-ae02-d4c4cf16fd27",
+              "title": "Are you able to work from our US office three days per week?",
+              "type": "Boolean",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_14f01867-cd65-4372-9c87-0e8ce660c16a",
+            "isRequired": false,
+            "isHidden": null,
+            "descriptionHtml": "<p>Please share anything else you want us to know, such as your motivation to apply or additional context for your application.</p>",
+            "field": {
+              "path": "14f01867-cd65-4372-9c87-0e8ce660c16a",
+              "title": "Additional Information",
+              "type": "LongText",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_cb991a40-fc6f-44d1-af7d-5adc8cebca56",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "cb991a40-fc6f-44d1-af7d-5adc8cebca56",
+              "title": "What percentage of time do you generally enjoy spending coding?",
+              "type": "String",
+              "isMany": false
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_2029ebf2-02f7-474d-828b-836d26da4450",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "2029ebf2-02f7-474d-828b-836d26da4450",
+              "title": "What technical domain do you prefer to work in and have most expertise with?",
+              "type": "ValueSelect",
+              "isMany": false,
+              "selectableValues": [
+                {
+                  "label": "Front End",
+                  "value": "Front End"
+                },
+                {
+                  "label": "Full Stack",
+                  "value": "Full Stack"
+                },
+                {
+                  "label": "Back End",
+                  "value": "Back End"
+                },
+                {
+                  "label": "Infrastructure",
+                  "value": "Infrastructure"
+                },
+                {
+                  "label": "Database Operations / SRE",
+                  "value": "Database Operations / SRE"
+                },
+                {
+                  "label": "Low-Level Systems Development",
+                  "value": "Low-Level Systems Development"
+                },
+                {
+                  "label": "Distributed Systems",
+                  "value": "Distributed Systems"
+                }
+              ]
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_66623b98-3130-4690-8aba-1e868368bbce",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": null,
+            "field": {
+              "path": "66623b98-3130-4690-8aba-1e868368bbce",
+              "title": "How many years of industry experience do you have?",
+              "type": "String",
+              "isMany": false
+            }
+          }
+        ]
+      },
+      {
+        "title": null,
+        "descriptionHtml": null,
+        "isHidden": null,
+        "fieldEntries": [
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_a90e16d2-baaf-4c31-b3e5-70b53f261040",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": "<p><a target=\"_blank\" rel=\"noopener noreferrer nofollow\" href=\"https://cdn.openai.com/pdf/applicant-arbitration-agreement.pdf\">Applicant Arbitration Agreement</a></p>",
+            "field": {
+              "path": "a90e16d2-baaf-4c31-b3e5-70b53f261040",
+              "title": "Applicant Arbitration Agreement Acknowledgement",
+              "type": "MultiValueSelect",
+              "isMany": false,
+              "selectableValues": [
+                {
+                  "label": "I acknowledge that I have opened, read, and understood the Arbitration Agreement. I understand that by submitting my application, I am agreeing to be bound by the terms of the Arbitration Agreement.",
+                  "value": "I acknowledge that I have opened, read, and understood the Arbitration Agreement. I understand that by submitting my application, I am agreeing to be bound by the terms of the Arbitration Agreement.",
+                  "isArchived": false
+                }
+              ]
+            }
+          },
+          {
+            "id": "7600ebf9-954d-44ba-81b5-cf724a512ecb_7fe82de7-a1d7-4d8a-95a5-e5cc9adc84ea",
+            "isRequired": true,
+            "isHidden": null,
+            "descriptionHtml": "<p><strong>OpenAI is not seeking, nor should you disclose, any information that may be subject to confidentiality obligations to third parties, including but not limited to, your current employer.</strong></p>",
+            "field": {
+              "path": "7fe82de7-a1d7-4d8a-95a5-e5cc9adc84ea",
+              "title": "I hereby certify that I have not knowingly withheld any information that might adversely affect my chances for employment and that the answers given by me are true and correct to the best of my knowledge. I further certify that I, the undersigned applicant, have personally completed this application. I understand that, to the extent permitted by applicable law, any omission or misstatement of material fact on this application or on any document used to secure employment shall be grounds for rejection of this application or for immediate discharge if I am employed, regardless of the time elapsed before discovery. ",
+              "type": "MultiValueSelect",
+              "isMany": false,
+              "selectableValues": [
+                {
+                  "label": "I confirm I have read the above.",
+                  "value": "I confirm I have read the above.",
+                  "isArchived": false
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "surveyForms": [
+    {
+      "id": "1d662be1-bca8-4499-8e45-6ec49dfe0ccc",
+      "sections": [
+        {
+          "title": "Self-Identification of Veteran Status",
+          "descriptionHtml": "<p>(Completion is voluntary and will not subject you to adverse treatment)</p><p>OpenAI is a Government contractor subject to Section 4212 of the Vietnam Era Veterans’ Readjustment Assistance Act of 1974, as amended by the Jobs for Veterans Act of 2002, which requires Government contractors to take affirmative action to employ and advance in employment protected veterans. If you believe that you belong to any of the following categories of protected veterans, please indicate by making the appropriate selection. </p><ul><li><p><strong>Active Duty Wartime or Campaign Badge Veteran </strong>– A veteran who served on active duty in the U.S. military during a war, or in a campaign or expedition for which a campaign badge was authorized under the laws administered by the Department of Defense</p></li><li><p><strong>Armed Forces Service Medal Veteran</strong> - Armed forces service medal veteran – A veteran who, while serving on active duty in the U.S. military ground, naval, or air service, participated in a United States military operation for which an Armed Forces service medal was awarded pursuant to Executive Order 12985 (61 Fed. Reg. 1209).</p></li><li><p><strong>Disabled Veteran</strong> – A veteran who served on active duty in the U.S. military and is entitled to disability compensation (or who but for the receipt of military retired pay would be entitled to disability compensation) under laws administered by the Secretary of Veterans Affairs, or was discharged or released from active duty because of a service-connected disability.</p></li><li><p><strong>Recently Separated Veteran</strong> – A veteran separated during the three-year period beginning on the date of the veteran's discharge or release from active duty in the U.S military, ground, naval, or air service</p></li></ul>",
+          "isHidden": null,
+          "fieldEntries": [
+            {
+              "id": "1d662be1-bca8-4499-8e45-6ec49dfe0ccc_e12ab27d-8b91-4297-9f6b-1de415c76ba7",
+              "isRequired": false,
+              "isHidden": null,
+              "descriptionHtml": null,
+              "field": {
+                "path": "e12ab27d-8b91-4297-9f6b-1de415c76ba7",
+                "title": "Veteran Status",
+                "type": "ValueSelect",
+                "isMany": false,
+                "selectableValues": [
+                  {
+                    "label": "I identify as one or more of the classifications of protected veteran listed above",
+                    "value": "I identify as one or more of the classifications of protected veteran listed above"
+                  },
+                  {
+                    "label": "I am not a protected veteran",
+                    "value": "I am not a protected veteran",
+                    "isArchived": false
+                  },
+                  {
+                    "label": "I decline to self-identify",
+                    "value": "I decline to self-identify",
+                    "isArchived": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

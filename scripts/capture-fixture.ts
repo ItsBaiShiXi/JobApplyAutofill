@@ -2,12 +2,15 @@
 // 只读取页面：不点击、不填写、不提交。保存前去掉 <script>，测试里不会执行别人的代码。
 // Greenhouse 页面另外从公开的 Job Board API 存一份 <company>.questions.json：
 // react-select 的选项只在菜单打开时才在 DOM 里，静态 HTML 里没有，测选项要用这份。
+// Ashby 页面加载时自己会请求表单定义（non-user-graphql?op=ApiJobPosting）：记下这个响应，
+// 精简后同样存成 <company>.questions.json（每题的 path、题目、类型、必填、选项）。
 //
 // 用法：
 //   npm run fixture -- <url> <out.html> [--frame <iframe URL 片段>] [--screenshot <png>]
 // 例：
 //   npm run fixture -- https://job-boards.greenhouse.io/acme/jobs/123 fixtures/greenhouse/acme.html
 //   npm run fixture -- https://acme.com/careers?gh_jid=123 fixtures/greenhouse/acme-embed.html --frame greenhouse.io/embed
+//   npm run fixture -- https://jobs.ashbyhq.com/acme/<uuid>/application fixtures/ashby/acme.html
 import { chromium, type Frame } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -57,9 +60,64 @@ async function saveGreenhouseQuestions(frameUrl: string, htmlOut: string): Promi
   return out;
 }
 
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+/** Ashby 的表单定义只留和题目有关的字段 */
+function ashbyForm(form: unknown): Json | undefined {
+  if (!isObject(form)) return undefined;
+  return {
+    id: form.id,
+    sections: list(form.sections).filter(isObject).map((section) => ({
+      title: section.title,
+      descriptionHtml: section.descriptionHtml,
+      isHidden: section.isHidden,
+      fieldEntries: list(section.fieldEntries).filter(isObject).map((entry) => {
+        const field = isObject(entry.field) ? entry.field : {};
+        const kept: Json = { path: field.path, title: field.title, type: field.type };
+        for (const key of ['isMany', 'selectableValues', 'locationTypes'] as const)
+          if (key in field) kept[key] = field[key];
+        return {
+          id: entry.id, isRequired: entry.isRequired, isHidden: entry.isHidden,
+          descriptionHtml: entry.descriptionHtml, field: kept,
+        };
+      }),
+    })),
+  };
+}
+
+async function saveAshbyQuestions(posting: unknown, source: string, htmlOut: string): Promise<string | undefined> {
+  if (!isObject(posting)) return undefined;
+  const kept: Json = {
+    _source: source,
+    _captured: new Date().toISOString().slice(0, 10),
+    title: posting.title,
+    locationName: posting.locationName,
+    applicationForm: ashbyForm(posting.applicationForm),
+    surveyForms: list(posting.surveyForms).map(ashbyForm),
+  };
+  const out = htmlOut.replace(/\.html$/, '') + '.questions.json';
+  await writeFile(out, JSON.stringify(kept, null, 2) + '\n');
+  return out;
+}
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  // Ashby：记下页面自己请求到的表单定义（只读，不改请求）
+  let ashbyPosting: { data: unknown; source: string } | undefined;
+  page.on('response', async (res) => {
+    const u = new URL(res.url());
+    if (u.hostname !== 'jobs.ashbyhq.com' || u.searchParams.get('op') !== 'ApiJobPosting') return;
+    try {
+      const body: unknown = await res.json();
+      const data = isObject(body) && isObject(body.data) ? body.data.jobPosting : undefined;
+      if (data) ashbyPosting = { data, source: `${u.origin}${u.pathname}?op=ApiJobPosting` };
+    } catch {
+      // 响应读不出来就算了，HTML 照样保存
+    }
+  });
   await page.goto(url, { waitUntil: 'load', timeout: 60_000 });
   // 等网络安静下来，React 页面才渲染完；有的页面一直有长连接（Wealthfront 的 Lever 页），等不到就算了，下面还会等表单出现
   await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
@@ -102,7 +160,9 @@ try {
   await mkdir(dirname(out), { recursive: true });
   await writeFile(out, `<!doctype html>\n${header}\n${html}\n`);
   if (screenshot) await page.screenshot({ path: screenshot, fullPage: true });
-  const questions = await saveGreenhouseQuestions(target.url(), out);
+  const questions =
+    (await saveGreenhouseQuestions(target.url(), out)) ??
+    (ashbyPosting && (await saveAshbyQuestions(ashbyPosting.data, ashbyPosting.source, out)));
 
   console.log(JSON.stringify({ out, questions, bytes: html.length, page: page.url(), frame: target.url(), ...summary }, null, 2));
 } finally {

@@ -484,11 +484,25 @@ export interface AtsAdapter {
   - 简历解析（`parseResume.js`）大约 5 秒后返回，只回填没收到过 change / paste 事件、或者值为空的框；我们填过的框都没被改。例外是隐藏的 `selectedLocation`：它无条件被解析结果覆盖（假简历里没有地点，变成 `{"name":""}`），输入框里仍是 "San Francisco, CA, USA"。人手先选地点、后等解析完也会这样。2026-12-19 起：别的题先填，等解析结束（解析中显示 `.resume-upload-working`，平时由 CSS 藏着，jQuery 的 show() / hide() 切换行内 display），核对填好的题、被改了就写回，最后填地点；解析写了地点就保留。按 parseResume.js 现在的写法，收到过 change / paste 事件且有值的框不会被覆盖，我们写值时都会发 change，所以核对这一步只是防 Lever 改代码。2026-12-19 下午复测（假资料，从没提交）：三家都是解析约 5.5 秒后才搜地点，`selectedLocation` 变成带 id 的 "San Francisco, CA, USA"，每页填完约 6 秒；假简历换成别的名字、电话和 Oakland 地址时，我们填的姓名、邮箱、电话一个没被改（没有触发写回），地点保留了解析出来的 "Oakland, CA, USA"
   - 填完后焦点停在最后填的下拉框上，没有打开的菜单
 
-**Ashby**
+**Ashby**（2026-12-19 按 `fixtures/ashby/` 的 3 个真实页面核对过：openai、notion、skydio）
 
-- 系统字段 id 带 `_systemfield_` 前缀（如 `_systemfield_name`、`_systemfield_email`、`_systemfield_resume`），其余字段 id 是 UUID，只能用 label 匹配
-- 页面顶部可能有一个单独的“Autofill from resume”上传框，不要和真正的 Resume 字段混淆；只往 label 为 Resume 的那个 input 上传
-- Yes/No 题是两个 button，用 `realClick` 点文本匹配的那个
+- 申请表在 `jobs.ashbyhq.com/<公司>/<岗位 uuid>/application`（React SPA；同一岗位的 Overview 页不带 `/application`）。页面里**没有 `<form>`**：申请表和问卷各是一个 `.ashby-application-form-container`，第二个是 EEO / 退伍军人问卷（surveyForms）
+- 页面加载时自己请求 `non-user-graphql?op=ApiJobPosting`，返回完整表单定义：每题的 path、题目、类型（String、Email、Phone、File、LongText、Boolean、ValueSelect、MultiValueSelect、Location、Date）、必填、选项。抓 fixture 时把它精简存成 `<公司>.questions.json`，单元测试拿它当标准答案
+- class 名有两套：`_input_80epu_28` 这种 CSS Modules 哈希（会变），和稳定的 `ashby-application-form-*`；只用后者，再加 `data-field-path`
+- 每题外层是 `[data-field-path]`（值就是题目定义里的 path）；题目是 `label.ashby-application-form-question-title`，说明是 `.ashby-application-form-question-description`。必填在题目 label 的哈希 class `_required_…` 上（星号是 CSS 画的）；文本框、上传框、日期框另有 `required` 属性，Yes/No 和单选 / 多选组没有
+- 系统字段 path 带 `_systemfield_` 前缀：`_systemfield_name`（全名，有的公司写 "Legal Name"）、`_systemfield_email`、`_systemfield_resume`、`_systemfield_location`；EEO 是 `_systemfield_eeoc_gender`、`_systemfield_eeoc_race`（race 和 Hispanic 合在一题，和 Lever 一样："Asian (Not Hispanic or Latino)"）、`_systemfield_eeoc_veteran_status`。其余 path 大多是 UUID，只能按题目文字匹配；Skydio 的是 Greenhouse 风格（`phone`、`cover_letter`、`question_21157025003`），像是从 Greenhouse 迁过来的
+- 控件（都在 `[data-field-path]` 里）：
+  - 文本 / 邮箱 / 电话：`input.ashby-application-form-input`，id = name = path；电话有的公司是 Phone 类型（tel），有的就是 String
+  - 长文本：`textarea`，id = path
+  - 上传：`input[type=file]#<path>`（`_systemfield_resume`、Skydio 的 `cover_letter`），旁边是 Upload File 按钮
+  - Yes/No（Boolean）：`.ashby-application-form-input-yesno` 里两个 `button[data-option=yes|no]`（`aria-pressed` 表示选中），外加一个藏起来的 `input[type=checkbox][name=<path>]`；用 `realClick` 点按钮
+  - 单选（ValueSelect）：`fieldset` 里一串 `input[type=radio]`，同组共用 name（`<表单 id>_<path>`），id 是 `<表单 id>_<path>-labeled-radio-N`，选项文字在 `label[for]`（`.ashby-application-form-input-radio-group-option-label`）里。表单 id 每次加载都变（两次抓取分别是 c36bdd64… 和 7600ebf9…），这些 id 和 name 不能拿来定位，只能从外层 `[data-field-path]` 往里找。题目在 fieldset 里的 label 上，不是 legend
+  - 多选（MultiValueSelect）：同样的 fieldset，`input[type=checkbox]`，id 是 `…-labeled-checkbox-N`，name 是选项文字；同意类题（OpenAI 的仲裁协议、“I confirm I have read the above.”）也是只有一个选项的多选组
+  - 地点（Location）：`input[role=combobox].ashby-application-form-input-autocomplete`（没有 id，aria-autocomplete=list），输入后请求 `ApiAutocompleteGeoLocation` 出联想
+  - 日期（Date）：react-datepicker 的文本框（"Pick date..."，没有 id）
+  - label 的 `for` 指向 path，但地点、日期、Yes/No、单选 / 多选组里没有这个 id 的元素，题目要从外层 `[data-field-path]` 找
+- 页面顶部有一个单独的 "Autofill from resume" 上传框（`.ashby-application-form-autofill-uploader` 里没有 id 的 file input）：它会解析简历、自动填几个字段，不要和真正的 Resume 字段混淆，只往 `#_systemfield_resume` 上传
+- 提交按钮 `.ashby-application-form-submit-button`（"Submit Application"），Notion 的页面带 reCAPTCHA enterprise，由我手动提交时处理
 
 **Workday**（放到最后做）
 
@@ -752,7 +766,7 @@ priority 1–3，1 最高。
 **Phase 2 · Lever + Ashby + 兜底**
 
 - [x] Lever 采集 3 个 fixture（zoox、palantir、wealthfront，只读抓取）
-- [ ] Ashby 采集 3 个 fixture
+- [x] Ashby 采集 3 个 fixture（openai、notion、skydio，只读抓取；附页面自己请求到的表单定义 `.questions.json`）
 - [x] `adapters/lever.ts`：测试对照每张卡片的 baseTemplate，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍；Select2 学校下拉、联想输入框（Current location）、race + Hispanic 合在一题的 EEO 问卷
 - [x] 真实 Lever 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Lever」）
 - [ ] `adapters/ashby.ts`、`adapters/generic.ts`
