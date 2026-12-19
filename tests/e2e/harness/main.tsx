@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as engine from '@/lib/engine';
-import { GENDER, Label, LocationField, opts, ReactSelectField, YES_NO, type State } from './components';
+import { AriaLocation, GENDER, Label, LocationField, opts, ReactSelectField, YES_NO, YesNoButtons, type State } from './components';
 
 declare global {
   interface Window {
@@ -46,6 +46,10 @@ function App() {
         shownValue={(label) => label.split(' ').pop() ?? label}
       />
       <LocationField onChange={set('location')} />
+
+      {/* Ashby 的控件 */}
+      <YesNoButtons id="authorized" text="Are you authorized to work in the country where the job is located?" onChange={set('authorized')} />
+      <AriaLocation id="_systemfield_location" text="Where are you currently located?" onChange={set('ashby_location')} />
 
       <div role="group" aria-labelledby="upload-label-resume">
         <div id="upload-label-resume">Resume/CV</div>

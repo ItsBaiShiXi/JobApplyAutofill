@@ -328,7 +328,8 @@ export function dropFile(zone: Element, file: File) {
 
 - 原生 `<select>`：按 option 文本模糊匹配，用 `HTMLSelectElement.prototype` 的 value setter 写入，再派发 `change`
 - react-select（Greenhouse 新版 job-boards 常见，class 包含 `select__control`）：对 control 派发 `mousedown` 打开菜单，用 `setNativeValue` 往内部 input 输入关键词，等 `[role=option]` 出现后点匹配项。选项只在菜单打开时才在 DOM 里，所以 `readOptions(field)` 也归引擎：打开菜单 → 读 `[role=option]` → 按 Esc 关上；adapter 扫描时拿不到选项
-- ARIA combobox（Ashby、Workday）：点击 `[role=combobox]`，等 `[role=listbox] [role=option]` 出现，点匹配项；Workday 的部分下拉需要先输入再按 Enter
+- ARIA combobox（Ashby 的地点；Workday 以后再看）：在 `[role=combobox]` 输入框里写要填的值去搜，按输入框的 `aria-controls` 找到 `[role=listbox]`（常挂在 body 下的浮层里，只在展开时才有），等新的 `[role=option]` 出现后挑一项点下去，确认框里变成了这一项；挑不出来就清空输入框（`lib/engine/combobox.ts`）
+- 按钮组形式的单选（Ashby 的 Yes/No）：每个选项是一个 `aria-pressed` 的 button，点对应的那个，等它变成 `aria-pressed="true"`；已经按下的不再点，再点一次会取消选中（`lib/engine/toggle.ts`）
 - jQuery Select2（Lever 上很长的学校下拉）：原生 select 加了 `select2-hidden-accessible`（aria-hidden、1px），旁边画一个 `.select2-container`。值还在原生 select 上，Select2 监听它的 change 更新显示，所以照原生 select 写；扫描时看画出来的控件是否可见，高亮也画在它上面
 - 没有 ARIA 的联想输入框（Lever 的 Current location）：adapter 在 `FieldDescriptor.suggestions` 里给出联想列表和列表项选择器；引擎输入要填的值、按一下键触发搜索，等新的联想项出现后精确挑一项点下去；没等到就再搜一次，还是没有或挑不出来就清空输入框
 
@@ -495,14 +496,17 @@ export interface AtsAdapter {
   - 文本 / 邮箱 / 电话：`input.ashby-application-form-input`，id = name = path；电话有的公司是 Phone 类型（tel），有的就是 String
   - 长文本：`textarea`，id = path
   - 上传：`input[type=file]#<path>`（`_systemfield_resume`、Skydio 的 `cover_letter`），旁边是 Upload File 按钮
-  - Yes/No（Boolean）：`.ashby-application-form-input-yesno` 里两个 `button[data-option=yes|no]`（`aria-pressed` 表示选中），外加一个藏起来的 `input[type=checkbox][name=<path>]`；用 `realClick` 点按钮
+  - Yes/No（Boolean）：`.ashby-application-form-input-yesno` 里两个 `button[data-option=yes|no]`（`aria-pressed` 表示选中），外加一个藏起来的 `input[type=checkbox][name=<path>]`（只有选 Yes 才勾上，不收集）；用 `realClick` 点按钮。再点一次已经按下的按钮会取消选中
   - 单选（ValueSelect）：`fieldset` 里一串 `input[type=radio]`，同组共用 name（`<表单 id>_<path>`），id 是 `<表单 id>_<path>-labeled-radio-N`，选项文字在 `label[for]`（`.ashby-application-form-input-radio-group-option-label`）里。表单 id 每次加载都变（两次抓取分别是 c36bdd64… 和 7600ebf9…），这些 id 和 name 不能拿来定位，只能从外层 `[data-field-path]` 往里找。题目在 fieldset 里的 label 上，不是 legend
   - 多选（MultiValueSelect）：同样的 fieldset，`input[type=checkbox]`，id 是 `…-labeled-checkbox-N`，name 是选项文字；同意类题（OpenAI 的仲裁协议、“I confirm I have read the above.”）也是只有一个选项的多选组
-  - 地点（Location）：`input[role=combobox].ashby-application-form-input-autocomplete`（没有 id，aria-autocomplete=list），输入后请求 `ApiAutocompleteGeoLocation` 出联想
-  - 日期（Date）：react-datepicker 的文本框（"Pick date..."，没有 id）
+  - 地点（Location）：`input[role=combobox].ashby-application-form-input-autocomplete`（没有 id，aria-autocomplete=list），输入后请求 `ApiAutocompleteGeoLocation` 出联想。程序写入文字（不按键）就会搜；列表是挂在 body 下的 `[role=listbox]` 浮层，输入框的 `aria-controls` 只在展开时指向它；选项 `[role=option]`，点下去框里变成全文 "San Francisco, California, United States"（和 Greenhouse 的写法一样，profile 的 "城市, 州" 已经带这个写法），列表收起
+  - 日期（Date）：react-datepicker 的文本框（"Pick date..."，没有 id），聚焦时弹出日历。页面收 MM/DD/YYYY（存成 2027-01-01）；写 "2027-01-01" 会被当成 UTC 解析、变成前一天。所以按 MM/DD/YYYY 写，写完按 Esc 收起日历。profile 的开始日期是自由文字，只有写全了年月日才填（"January 1, 2027" 填 01/01/2027，"June 2026" 不填，不猜是哪天）
   - label 的 `for` 指向 path，但地点、日期、Yes/No、单选 / 多选组里没有这个 id 的元素，题目要从外层 `[data-field-path]` 找
 - 页面顶部有一个单独的 "Autofill from resume" 上传框（`.ashby-application-form-autofill-uploader` 里没有 id 的 file input）：它会解析简历、自动填几个字段，不要和真正的 Resume 字段混淆，只往 `#_systemfield_resume` 上传
 - 提交按钮 `.ashby-application-form-submit-button`（"Submit Application"），Notion 的页面带 reCAPTCHA enterprise，由我手动提交时处理
+- Ashby 每改一题就把这题的值存到服务器（`ApiSetFormValue`，值是 "Ada Lovelace"、`true`、"Back End"、`{"text": "San Francisco, …", "providerLocationId": …}` 这种），是它自己的草稿保存，人手填也一样，不是提交
+- 简历放进 `#_systemfield_resume` 后，同一个容器里马上显示文件名；2026-12-19 探查时（拦掉了上传到 S3 的请求）别的字段没有被改。放开上传后 Ashby 会不会解析简历、改写字段，冒烟测试时确认
+- 实现在 `lib/adapters/ashby.ts`：按 `[data-field-path]` 一题一题收（只收表单容器里的）；Yes/No 和多选组由 adapter 自己拼（多选组的 checkbox 名字各不相同，不能按 name 分组），其余交给 collectFields；按 path 直接认的字段：姓名、邮箱、地点、EEO 三题
 
 **Workday**（放到最后做）
 
@@ -769,8 +773,10 @@ priority 1–3，1 最高。
 - [x] Ashby 采集 3 个 fixture（openai、notion、skydio，只读抓取；附页面自己请求到的表单定义 `.questions.json`）
 - [x] `adapters/lever.ts`：测试对照每张卡片的 baseTemplate，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍；Select2 学校下拉、联想输入框（Current location）、race + Hispanic 合在一题的 EEO 问卷
 - [x] 真实 Lever 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Lever」）
-- [ ] `adapters/ashby.ts`、`adapters/generic.ts`
-- [ ] Yes/No 按钮组和 ARIA combobox 的支持
+- [x] `adapters/ashby.ts`：测试对照每页的 `.questions.json`，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍（2026-12-19）
+- [ ] `adapters/generic.ts`
+- [x] Yes/No 按钮组（`engine/toggle.ts`）和 ARIA combobox（`engine/combobox.ts`）的支持，e2e 在真实 React 上测过；日期选择器按 MM/DD/YYYY 写（2026-12-19）
+- [ ] 真实 Ashby 页面冒烟测试：只点 Fill，不提交
 - [x] 全名：Lever 只有一个 name 字段，填 `personal.fullName`（名 + 姓）；用不着拆分
 - [x] 2026-12-19 跟进：Lever 残障表代签（全名 + 今天）；“不是退伍军人”也认 "I am not a protected veteran"；race 按 Chinese → East Asian → Asian 往上找
 - [x] Lever：先填别的题，等 Lever 自己的简历解析结束（`.resume-upload-working` 藏起来，最多再等 10 秒），核对填好的题、被页面改了就写回，最后填 Current location；解析已经写了地点就保留（2026-12-19 决定并完成，真实页面复测通过）

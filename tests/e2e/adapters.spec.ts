@@ -10,7 +10,7 @@ import { expect, test } from './fixtures';
 
 const HARNESS_DIR = fileURLToPath(new URL('../../.output/e2e-harness', import.meta.url));
 
-type Ats = 'greenhouse' | 'lever';
+type Ats = 'greenhouse' | 'lever' | 'ashby';
 // [ATS, fixture, 页面上 display:none、选了别的题才出现的字段]
 const FIXTURES: [Ats, string, string[]][] = [
   ['greenhouse', 'anthropic', []],
@@ -23,6 +23,10 @@ const FIXTURES: [Ats, string, string[]][] = [
   // 残障表的签名栏：选了残障答案才出现
   ['lever', 'palantir', ['eeo[disabilitySignature] text', 'eeo[disabilitySignatureDate] text']],
   ['lever', 'wealthfront', []],
+  // Ashby 的样式表在 CDN 上、被拦掉了：Yes/No 旁边藏起来的 checkbox 这里看得见，adapter 本来就不收它
+  ['ashby', 'openai', []],
+  ['ashby', 'notion', []],
+  ['ashby', 'skydio', []],
 ];
 
 // Greenhouse 的样式表在 CDN 上、被拦掉了；补上它藏文件框用的 visually-hidden（标准写法），
@@ -71,11 +75,13 @@ for (const [ats, name, hiddenUntilShown] of FIXTURES) {
     await openFixture({ context, page }, ats, name);
 
     const { withVisibility, without } = await page.evaluate((ats) => {
-      // Greenhouse 的字段按 id 认，Lever 的按 name 认
+      // Greenhouse 的字段按 id 认，Lever 的按 name 认，Ashby 的按外层的 data-field-path 认
+      const key = (f: { el: Element; inputs?: HTMLInputElement[] }) =>
+        ats === 'ashby'
+          ? f.el.closest('[data-field-path]')?.getAttribute('data-field-path')
+          : (f.inputs?.[0]?.name ?? (f.el.id || f.el.getAttribute('name')));
       const names = () =>
-        window.adapters[ats]
-          .collectFields(document)
-          .map((f) => `${f.inputs?.[0]?.name ?? (f.el.id || f.el.getAttribute('name'))} ${f.kind}${f.required ? ' *' : ''}`);
+        window.adapters[ats].collectFields(document).map((f) => `${key(f)} ${f.kind}${f.required ? ' *' : ''}`);
       const withVisibility = names();
       const original = Object.getOwnPropertyDescriptor(Element.prototype, 'checkVisibility');
       Object.defineProperty(Element.prototype, 'checkVisibility', { value: undefined, configurable: true });
@@ -86,7 +92,7 @@ for (const [ats, name, hiddenUntilShown] of FIXTURES) {
     expect(withVisibility).toEqual(without.filter((f) => !hiddenUntilShown.includes(f)));
     expect(without).toEqual(expect.arrayContaining(hiddenUntilShown));
     expect(withVisibility.length).toBeGreaterThan(10);
-    // Greenhouse 的简历框 id 是 resume，Lever 的是 resume-upload-input
-    expect(withVisibility.some((f) => /^resume(-upload-input)? file/.test(f))).toBe(true);
+    // Greenhouse 的简历框 id 是 resume，Lever 的是 resume-upload-input，Ashby 的 path 是 _systemfield_resume
+    expect(withVisibility.some((f) => /^(resume(-upload-input)?|_systemfield_resume) file/.test(f))).toBe(true);
   });
 }

@@ -69,6 +69,11 @@ describe('RULES: positive examples', () => {
     ['Will you now or in the future require sponsorship?', 'workAuth.needsSponsorshipFuture'],
     ['Do you require visa sponsorship?', 'workAuth.needsSponsorshipFuture'],
     ['Will you require us to sponsor your visa?', 'workAuth.needsSponsorshipFuture'],
+    // Notion 在 Ashby 上的写法
+    [
+      'Will you now or in the future require Notion to sponsor an immigration case in order to employ you?',
+      'workAuth.needsSponsorshipFuture',
+    ],
     ['Are you willing to relocate?', 'preferences.relocate'],
     ['Are you open to relocation for this role?', 'preferences.relocate'],
     ['Earliest start date', 'preferences.startDate'],
@@ -82,6 +87,7 @@ describe('RULES: positive examples', () => {
     ['How did you hear about us? (e.g. LinkedIn, referral)', 'preferences.howDidYouHear'],
     ['Where did you hear about this job?', 'preferences.howDidYouHear'],
     ['Please tell us how you heard about this opportunity.', 'preferences.howDidYouHear'],
+    ['How did you find out about Skydio?', 'preferences.howDidYouHear'],
   ])('%s → %s', (label, key) => {
     expect(keyOf(label)).toBe(key);
   });
@@ -122,6 +128,7 @@ describe('RULES: negative examples (nothing gets filled)', () => {
     ['What is your top location preference?', 'combobox'],
     ['Location preference', 'text'],
     ['How did you learn Python?', 'textarea'],
+    ['How did you learn about distributed systems?', 'textarea'],
     ['Do you have a sponsor at the company?', 'combobox'],
     ['Are you authorized to work in Canada?', 'combobox'],
     ['Will you require sponsorship to work in the UK?', 'combobox'],

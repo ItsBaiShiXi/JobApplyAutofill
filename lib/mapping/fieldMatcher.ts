@@ -3,10 +3,11 @@
 //   2. 输入框的 autocomplete 属性（given-name、email……），和题目文字的规则冲突时放弃
 //   3. 题目文字的规则（rules.ts）
 //   4. 答案库（profile.answers）
-// 统一做类型兼容检查：布尔值只进选择题，文字不进 checkbox，年月只进日期 / 文本 / 下拉。
+// 统一做类型兼容检查：布尔值只进选择题，文字不进 checkbox，年月只进日期 / 文本 / 下拉；
+// 文字进日期框时要是一个完整的日期（"January 1, 2027"），见 dateFor。
 // 同意类题和薪资题一律不匹配（CLAUDE.md 硬规则），连答案库也不查；多选题也不匹配，交给 Review。
 
-import type { FieldDescriptor, FieldKind } from '@/lib/adapters/types';
+import type { DateFormat, FieldDescriptor, FieldKind } from '@/lib/adapters/types';
 import { pickOptionIndex, type PickMode } from '@/lib/engine/pickOption';
 import type { Profile } from '@/utils/profile';
 import { pickBoolean } from './pickBoolean';
@@ -25,7 +26,7 @@ export type FieldMatch = {
 };
 
 const COMPATIBLE: Record<ProfileValue['type'], readonly FieldKind[]> = {
-  text: ['text', 'textarea', 'select', 'combobox', 'radio'],
+  text: ['text', 'textarea', 'select', 'combobox', 'radio', 'date'],
   bool: ['select', 'combobox', 'radio', 'checkbox'],
   month: ['date', 'text', 'select', 'combobox'],
 };
@@ -150,4 +151,49 @@ export function textFor(match: FieldMatch, inputType = 'text'): string | undefin
       return `${mm}/${year}`;
     }
   }
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** "January"、"Jan"、"Sept" → 1–12；不是月份返回 undefined */
+function monthNumber(word: string): number | undefined {
+  const w = word.toLowerCase().replace(/\.$/, '');
+  if (w.length < 3) return undefined;
+  const index = MONTHS.findIndex((m) => m.toLowerCase().startsWith(w));
+  return index >= 0 ? index + 1 : undefined;
+}
+
+/**
+ * 文字里的日期：只认写全了年月日的几种写法（"January 1, 2027"、"1 January 2027"、"01/01/2027"、"2027-01-01"）。
+ * "June 2026"、"Immediately"、"2 weeks after offer" 这类不是一个具体的日子，返回 undefined，不猜
+ */
+export function parseDate(text: string): { year: number; month: number; day: number } | undefined {
+  const t = text.trim().replace(/\s+/g, ' ');
+  let year: number | undefined;
+  let month: number | undefined;
+  let day: number | undefined;
+  let m: RegExpExecArray | null;
+  if ((m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t))) [month, day, year] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else if ((m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t))) [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  else if ((m = /^([a-z]+\.?) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/i.exec(t)) && m[1])
+    [month, day, year] = [monthNumber(m[1]), Number(m[2]), Number(m[3])];
+  else if ((m = /^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+\.?),? (\d{4})$/i.exec(t)) && m[2])
+    [day, month, year] = [Number(m[1]), monthNumber(m[2]), Number(m[3])];
+  if (year === undefined || month === undefined || day === undefined) return undefined;
+  // 2 月 30 日之类的不存在的日子：Date 会进位到下个月
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return undefined;
+  return { year, month, day };
+}
+
+/**
+ * 日期框里要写的文字：format 是文本框形式的日期选择器要的格式，'YYYY-MM-DD' 给 <input type=date>。
+ * 只有文字值、而且是一个完整的日期才写；年月（毕业时间）缺了日，不猜是哪天
+ */
+export function dateFor(match: FieldMatch, format: DateFormat | 'YYYY-MM-DD'): string | undefined {
+  if (match.value.type !== 'text') return undefined;
+  const date = parseDate(match.value.text);
+  if (!date) return undefined;
+  const { year, month, day } = date;
+  return format === 'YYYY-MM-DD' ? `${year}-${pad2(month)}-${pad2(day)}` : `${pad2(month)}/${pad2(day)}/${year}`;
 }

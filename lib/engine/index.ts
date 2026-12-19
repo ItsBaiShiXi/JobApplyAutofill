@@ -1,5 +1,6 @@
 // 通用填表原语，和 ATS 无关。adapter 只负责找到元素，写值一律走这里。
 export { setChecked } from './choice';
+export { chooseAriaOption, isAriaCombobox, type AriaComboboxOptions } from './combobox';
 export { mouseDown, pressKey, realClick } from './events';
 export { FillError } from './fillError';
 export { cleanLabel, labelFor, visibleText } from './labelFor';
@@ -19,5 +20,6 @@ export {
 } from './select';
 export { setNativeValue, setText, type TextControl } from './setValue';
 export { chooseSuggestion, type SuggestOptions, type Suggestions } from './suggest';
+export { pressedIndex, pressToggle } from './toggle';
 export { docToFile, dropFiles, setFiles, uploadDoc } from './uploadFile';
 export { sleep, waitFor, waitForSelector, type WaitOptions } from './waitFor';

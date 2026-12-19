@@ -137,6 +137,45 @@ test('checkbox updates React state', async ({ page }) => {
   expect(await reactState(page)).toMatchObject({ agree: true });
 });
 
+test('Ashby Yes/No buttons: pressing updates React state; pressing again leaves it', async ({ page }) => {
+  await page.evaluate(async () => {
+    const no = document.querySelector<HTMLElement>('[data-field-path="authorized"] button[data-option="no"]')!;
+    await window.engine.pressToggle(no, 'authorized');
+    await window.engine.pressToggle(no, 'authorized'); // 已经按下：不再点（再点会取消选中）
+  });
+  expect(await reactState(page)).toMatchObject({ authorized: false });
+  await expect(page.locator('[data-field-path="authorized"] button[data-option="no"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-field-path="authorized"] button[data-option="yes"]')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('ARIA combobox (Ashby location): searches, picks from the portal list, React state follows', async ({ page }) => {
+  const picked = await page.evaluate(() =>
+    window.engine.chooseAriaOption(
+      document.querySelector<HTMLInputElement>('[data-field-path="_systemfield_location"] input')!,
+      ['San Francisco, CA', 'San Francisco, California, United States'],
+      { search: 'San Francisco, CA', mode: 'strict' },
+    ),
+  );
+  expect(picked).toBe('San Francisco, California, United States');
+  expect(await reactState(page)).toMatchObject({ ashby_location: 'San Francisco, California, United States' });
+  await expect(page.locator('[data-field-path="_systemfield_location"] input')).toHaveValue('San Francisco, California, United States');
+  await expect(page.locator('[role=listbox]')).toHaveCount(0);
+});
+
+test('ARIA combobox with no exact match: nothing chosen, box cleared', async ({ page }) => {
+  await expect(
+    page.evaluate(() =>
+      window.engine.chooseAriaOption(
+        document.querySelector<HTMLInputElement>('[data-field-path="_systemfield_location"] input')!,
+        ['San Francisco, CA'],
+        { search: 'San', mode: 'strict' },
+      ),
+    ),
+  ).rejects.toThrow(/no option matches/);
+  await expect(page.locator('[data-field-path="_systemfield_location"] input')).toHaveValue('');
+  expect(await reactState(page)).not.toHaveProperty('ashby_location');
+});
+
 test('labelFor reads the same labels in a real browser', async ({ page }) => {
   const labels = await page.evaluate(() =>
     ['#first_name', '#sponsor', '#location', '#agree', '#resume'].map((s) =>

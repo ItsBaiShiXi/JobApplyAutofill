@@ -1,6 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkedFor, chooseOptionIndex, matchField, textFor, type FieldMatch } from '@/lib/mapping/fieldMatcher';
+import {
+  checkedFor,
+  chooseOptionIndex,
+  dateFor,
+  matchField,
+  parseDate,
+  textFor,
+  type FieldMatch,
+} from '@/lib/mapping/fieldMatcher';
 import { degreeAlternatives, profileValue, raceAlternatives } from '@/lib/mapping/profileValue';
 import { normLabel } from '@/lib/mapping/rules';
 import { sensitiveCategory } from '@/lib/mapping/sensitive';
@@ -524,5 +532,57 @@ describe('textFor', () => {
   it('plain text', () => {
     expect(textFor(must(matchField({ label: 'Email', kind: 'text' }, testProfile())))).toBe('ada@example.com');
     expect(normLabel('Email*')).toBe('email');
+  });
+});
+
+describe('dates for date pickers', () => {
+  it.each([
+    ['January 1, 2027', { year: 2027, month: 1, day: 1 }],
+    ['Jan 1 2027', { year: 2027, month: 1, day: 1 }],
+    ['Sept. 15, 2026', { year: 2026, month: 9, day: 15 }],
+    ['March 3rd, 2027', { year: 2027, month: 3, day: 3 }],
+    ['1 January 2027', { year: 2027, month: 1, day: 1 }],
+    ['01/01/2027', { year: 2027, month: 1, day: 1 }],
+    ['6/30/2026', { year: 2026, month: 6, day: 30 }],
+    ['2027-01-01', { year: 2027, month: 1, day: 1 }],
+  ])('%s', (text, date) => {
+    expect(parseDate(text)).toEqual(date);
+  });
+
+  it.each([
+    'June 2026', // 没有日
+    'Immediately',
+    '2 weeks after offer',
+    '2027',
+    'February 30, 2027', // 不存在的日子
+    '13/01/2027', // 没有 13 月（日 / 月 / 年的写法不认）
+    'Ju 1, 2027', // 月份缩写太短，猜不出
+    'Summer 1, 2027',
+  ])('not a date: %s', (text) => {
+    expect(parseDate(text)).toBeUndefined();
+  });
+
+  const startDate = (value: string) =>
+    must(
+      matchField(
+        { label: 'When can you start a new role?', kind: 'date' },
+        testProfile((p) => (p.preferences = { ...p.preferences, startDate: value })),
+      ),
+    );
+
+  it('the start date question is recognized in a date box too', () => {
+    expect(startDate('January 1, 2027').key).toBe('preferences.startDate');
+  });
+
+  it('writes MM/DD/YYYY for a date picker and YYYY-MM-DD for <input type=date>', () => {
+    expect(dateFor(startDate('January 1, 2027'), 'MM/DD/YYYY')).toBe('01/01/2027');
+    expect(dateFor(startDate('January 1, 2027'), 'YYYY-MM-DD')).toBe('2027-01-01');
+    expect(dateFor(startDate('June 2026'), 'MM/DD/YYYY')).toBeUndefined();
+  });
+
+  it('a month (graduation) is not turned into a day', () => {
+    const grad = must(matchField({ label: 'Expected Graduation Date', kind: 'date' }, testProfile()));
+    expect(grad.value.type).toBe('month');
+    expect(dateFor(grad, 'MM/DD/YYYY')).toBeUndefined();
   });
 });

@@ -8,6 +8,8 @@
 
 import type { AtsAdapter, FieldDescriptor } from '@/lib/adapters/types';
 import { setChecked } from '@/lib/engine/choice';
+import { chooseAriaOption, isAriaCombobox } from '@/lib/engine/combobox';
+import { pressKey } from '@/lib/engine/events';
 import { FillError } from '@/lib/engine/fillError';
 import { isPlaceholderOption, normText } from '@/lib/engine/pickOption';
 import {
@@ -20,9 +22,18 @@ import {
 } from '@/lib/engine/select';
 import { setText } from '@/lib/engine/setValue';
 import { chooseSuggestion } from '@/lib/engine/suggest';
+import { pressedIndex, pressToggle } from '@/lib/engine/toggle';
 import { setFiles } from '@/lib/engine/uploadFile';
 import { waitFor, type WaitOptions } from '@/lib/engine/waitFor';
-import { checkedFor, chooseOptionIndex, matchField, recognizedKey, textFor, type FieldMatch } from '@/lib/mapping/fieldMatcher';
+import {
+  checkedFor,
+  chooseOptionIndex,
+  dateFor,
+  matchField,
+  recognizedKey,
+  textFor,
+  type FieldMatch,
+} from '@/lib/mapping/fieldMatcher';
 import { normLabel } from '@/lib/mapping/rules';
 import { sensitiveCategory, type SensitiveCategory } from '@/lib/mapping/sensitive';
 import type { Profile } from '@/utils/profile';
@@ -182,6 +193,10 @@ function resumeFieldResult(field: FieldDescriptor, resume: ResumeResult): FieldR
 /** 页面上这道题现在的值；空的返回 undefined */
 export function currentValue(field: FieldDescriptor): string | undefined {
   const { el } = field;
+  if (field.buttons) {
+    const index = pressedIndex(field.buttons);
+    return index === undefined ? undefined : (field.options?.[index] ?? field.buttons[index]?.textContent?.trim());
+  }
   if (field.inputs) {
     const checked = field.inputs.flatMap((input, i) => (input.checked ? [field.options?.[i] ?? input.value] : []));
     return checked.length > 0 ? checked.join(', ') : undefined;
@@ -247,8 +262,7 @@ async function write(field: FieldDescriptor, match: FieldMatch, wait: WaitOption
   const { el } = field;
   switch (field.kind) {
     case 'text':
-    case 'textarea':
-    case 'date': {
+    case 'textarea': {
       if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return undefined;
       // 要从联想列表里挑的文本框：拿要填的值去搜，按它和其他写法挑一项
       if (field.suggestions && el instanceof HTMLInputElement && match.value.type === 'text') {
@@ -259,6 +273,8 @@ async function write(field: FieldDescriptor, match: FieldMatch, wait: WaitOption
       if (text === undefined) return undefined;
       return setText(el, text); // 页面可能改了格式（电话号码），报告页面上的值
     }
+    case 'date':
+      return el instanceof HTMLInputElement ? writeDate(field, el, match) : undefined;
     case 'select': {
       if (!(el instanceof HTMLSelectElement)) return undefined;
       const options = nativeSelectOptions(el);
@@ -267,10 +283,18 @@ async function write(field: FieldDescriptor, match: FieldMatch, wait: WaitOption
       return wanted === undefined ? undefined : chooseNativeOption(el, [wanted], 'strict');
     }
     case 'combobox':
-      return el instanceof HTMLInputElement && isReactSelectInput(el) ? chooseCombobox(el, match, wait) : undefined;
+      if (el instanceof HTMLInputElement && isReactSelectInput(el)) return chooseCombobox(el, match, wait);
+      if (isAriaCombobox(el)) return chooseAriaCombobox(el, match, wait);
+      return undefined;
     case 'radio': {
       const index = chooseOptionIndex(match, field.options ?? []);
       if (index === undefined) return undefined;
+      // 按钮组（Ashby 的 Yes/No）：按下对应的按钮
+      const button = field.buttons?.[index];
+      if (button) {
+        await pressToggle(button, field.label, wait);
+        return field.options?.[index];
+      }
       const input = field.inputs?.[index];
       if (!input) return undefined;
       setChecked(input, true);
@@ -288,6 +312,52 @@ async function write(field: FieldDescriptor, match: FieldMatch, wait: WaitOption
 }
 
 /**
+ * 日期框。文本框形式的日期选择器（Ashby）和 <input type=date> 要一个完整的日期，
+ * 按格式写（"January 1, 2027" → 01/01/2027 或 2027-01-01）；type=month 之类的照旧写年月
+ */
+function writeDate(field: FieldDescriptor, el: HTMLInputElement, match: FieldMatch): string | undefined {
+  const format = field.dateFormat ?? (el.type === 'date' ? 'YYYY-MM-DD' : undefined);
+  if (!format) {
+    const text = textFor(match, el.type);
+    return text === undefined ? undefined : setText(el, text);
+  }
+  const text = dateFor(match, format);
+  if (text === undefined) {
+    if (match.value.type === 'text') {
+      throw new FillError(field.label, `"${match.value.text}" is not a full date (month, day and year)`);
+    }
+    return undefined;
+  }
+  const value = setText(el, text);
+  // 日期选择器聚焦时弹出日历，按 Esc 收起来，免得挡住下面的题
+  if (field.dateFormat) pressKey(el, 'Escape');
+  return value;
+}
+
+/**
+ * 拿要填的值去搜：先搜原文，搜不到再搜第一个其他写法（城市 "San Francisco, CA" 还有
+ * "San Francisco, California, United States"）；每次都按全部写法挑
+ */
+async function searchEachTerm(
+  match: FieldMatch,
+  choose: (wanted: string[], term: string) => Promise<string>,
+): Promise<string | undefined> {
+  if (match.value.type !== 'text') return undefined;
+  const wanted = [match.value.text, ...(match.value.alternatives ?? [])];
+  let lastError: FillError | undefined;
+  for (const term of wanted.slice(0, 2)) {
+    try {
+      return await choose(wanted, term);
+    } catch (err) {
+      if (!(err instanceof FillError)) throw err;
+      lastError = err;
+    }
+  }
+  if (lastError) throw lastError;
+  return undefined;
+}
+
+/**
  * react-select：先打开菜单读全部选项来挑；挑不出来、而且要填的是文字时，
  * 再用要填的值去搜（城市要联网搜才有结果，学校的选项太多）
  */
@@ -296,17 +366,10 @@ async function chooseCombobox(input: HTMLInputElement, match: FieldMatch, wait: 
   const index = chooseOptionIndex(match, options);
   const picked = index === undefined ? undefined : options[index];
   if (picked !== undefined) return chooseReactSelect(input, [picked], { ...wait, mode: 'strict' });
+  return searchEachTerm(match, (wanted, term) => chooseReactSelect(input, wanted, { ...wait, mode: match.mode, search: term }));
+}
 
-  if (match.value.type !== 'text') return undefined;
-  const wanted = [match.value.text, ...(match.value.alternatives ?? [])];
-  let lastError: FillError | undefined;
-  for (const term of wanted.slice(0, 2)) {
-    try {
-      return await chooseReactSelect(input, wanted, { ...wait, mode: match.mode, search: term });
-    } catch (err) {
-      if (!(err instanceof FillError)) throw err;
-      lastError = err;
-    }
-  }
-  throw lastError ?? new FillError(input.id, 'no option matches');
+/** ARIA combobox（Ashby 的地点）：选项要搜了才有，直接拿要填的值去搜 */
+function chooseAriaCombobox(input: HTMLInputElement, match: FieldMatch, wait: WaitOptions): Promise<string | undefined> {
+  return searchEachTerm(match, (wanted, term) => chooseAriaOption(input, wanted, { ...wait, mode: match.mode, search: term }));
 }

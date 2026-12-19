@@ -9,8 +9,11 @@ export type AtsId = KnownAts | 'generic';
 
 export type FieldKind = 'text' | 'textarea' | 'select' | 'combobox' | 'radio' | 'checkbox' | 'file' | 'date';
 
+/** 文本框形式的日期选择器要的格式（<input type=date> 自己就是 YYYY-MM-DD，不用写） */
+export type DateFormat = 'MM/DD/YYYY';
+
 export interface FieldDescriptor {
-  /** 要写的元素：输入框 / 原生 select / react-select 的输入框；单选组和多选组是外层的 fieldset */
+  /** 要写的元素：输入框 / 原生 select / react-select 的输入框；单选组和多选组是外层的 fieldset，按钮组是放按钮的容器 */
   el: Element;
   label: string; // labelFor(el) 的结果，已去掉末尾的必填星号
   description?: string; // 题目下方的说明文字，只给 LLM 和 Review 看，规则不用
@@ -22,6 +25,10 @@ export interface FieldDescriptor {
   options?: string[];
   /** 单选组 / 多选组里的各个 input，顺序和 options 一致 */
   inputs?: HTMLInputElement[];
+  /** 按钮组形式的单选（Ashby 的 Yes/No，kind 是 radio）：每个选项一个按钮，按下的 aria-pressed="true"；顺序和 options 一致 */
+  buttons?: HTMLElement[];
+  /** 文本框形式的日期选择器（Ashby 的 react-datepicker，kind 是 date）：写成这个格式 */
+  dateFormat?: DateFormat;
   /** 输入框 autocomplete 属性里的字段名（小写，如 "given-name"）；on / off 不算 */
   autocomplete?: string;
   /** adapter 按稳定的选择器直接认出来的字段（PLAN 里的 knownFields）；fieldMatcher 最优先用 */

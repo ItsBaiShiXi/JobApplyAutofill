@@ -24,7 +24,8 @@ export type Rule = {
 const NON_US =
   /\b(canada|canadian|uk|united kingdom|britain|england|europe|european|eu|germany|france|ireland|netherlands|india|china|japan|singapore|australia|israel|mexico|brazil|switzerland|poland|spain|italy|korea|taiwan|hong kong)\b/;
 
-const SPONSOR = String.raw`(sponsorship|sponsor (you|your|me|my))\b`;
+// "require Notion to sponsor an immigration case"（Ashby 上的 Notion）也算
+const SPONSOR = String.raw`(sponsorship|sponsor (you|your|me|my|an? (immigration|visa)))\b`;
 const AUTHORIZED = String.raw`\bauthori[sz]ed\b`;
 
 export const RULES: readonly Rule[] = [
@@ -39,7 +40,7 @@ export const RULES: readonly Rule[] = [
 
   // ---- how did you hear：放在 linkedin 前面，它的题目里常带 "e.g. LinkedIn" ----
   {
-    re: /\bhow did you hear\b|\bhow you heard about\b|\bhow did you (find out|learn) about (us|this|the (job|role|position|opening|opportunity))\b|\bwhere did you (hear|see|find) (about )?(us|this|the)\b|^(referral )?source$/,
+    re: /\bhow did you hear\b|\bhow you heard about\b|\bhow did you find out about\b|\bhow did you learn about (us|this|the (job|role|position|opening|opportunity))\b|\bwhere did you (hear|see|find) (about )?(us|this|the)\b|^(referral )?source$/,
     key: 'preferences.howDidYouHear',
   },
 
@@ -128,7 +129,7 @@ export const RULES: readonly Rule[] = [
   {
     re: /^(available |earliest )?start date$|\bavailable to start\b|\bearliest start\b|\bwhen can you start\b|\bearliest\b.*\bstart\b/,
     key: 'preferences.startDate',
-    kinds: TEXT,
+    kinds: [...TEXT, 'date'], // 日期框要一个完整的日期，见 fieldMatcher.dateFor
   },
 
   // ---- EEO（Greenhouse 的 hispanic_ethnicity 是单独一题，要放在 race 前面）----

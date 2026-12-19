@@ -1,6 +1,7 @@
 // 测试页共用的组件，结构照 Greenhouse 新版 job-boards：react-select 用 classNamePrefix="select"，
 // label 的 id 是 "<id>-label"，必填星号 aria-hidden。
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Select from 'react-select';
 
 export type Option = { value: string; label: string };
@@ -107,6 +108,95 @@ export function LocationField({
         filterOption={null}
         onChange={(o) => onChange(o?.label ?? null)}
       />
+    </div>
+  );
+}
+
+/**
+ * Ashby 的 Yes/No：两个 aria-pressed 的按钮，再点一次已经按下的会取消选中；
+ * 旁边还有一个藏起来的 checkbox（只有选了 Yes 才勾上）
+ */
+export function YesNoButtons({ id, text, onChange }: { id: string; text: string; onChange: (v: boolean | null) => void }) {
+  const [value, setValue] = useState<boolean | null>(null);
+  const press = (answer: boolean) => {
+    const next = value === answer ? null : answer;
+    setValue(next);
+    onChange(next);
+  };
+  return (
+    <div data-field-path={id}>
+      <label className="ashby-application-form-question-title" htmlFor={id}>
+        {text}
+      </label>
+      <div className="ashby-application-form-input-yesno">
+        <button type="button" aria-pressed={value === true} data-option="yes" onClick={() => press(true)}>
+          Yes
+        </button>
+        <button type="button" aria-pressed={value === false} data-option="no" onClick={() => press(false)}>
+          No
+        </button>
+        <input type="checkbox" tabIndex={-1} name={id} checked={value === true} readOnly style={{ display: 'none' }} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Ashby 的地点：ARIA combobox，输入后等 300 ms（“联网”）才出结果，列表用 portal 挂在 body 上，
+ * 输入框的 aria-controls 只在展开时指向它；点选项才算选中，选中后框里是选项的全文
+ */
+export function AriaLocation({ id, text, onChange }: { id: string; text: string; onChange: (v: string | null) => void }) {
+  const [input, setInput] = useState('');
+  const [results, setResults] = useState<string[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const listId = `${id}-listbox`;
+  const open = results.length > 0;
+  return (
+    <div data-field-path={id}>
+      <label className="ashby-application-form-question-title" htmlFor={id}>
+        {text}
+      </label>
+      <input
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={open}
+        {...(open ? { 'aria-controls': listId } : {})}
+        placeholder="Start typing..."
+        value={input}
+        onChange={(e) => {
+          const query = e.target.value;
+          setInput(query);
+          setResults([]);
+          clearTimeout(timer.current);
+          if (query) {
+            timer.current = setTimeout(
+              () => setResults(CITIES.map((c) => c.label).filter((c) => c.toLowerCase().startsWith(query.split(',')[0]?.toLowerCase() ?? ''))),
+              300,
+            );
+          }
+        }}
+      />
+      {open &&
+        createPortal(
+          <div id={listId} role="listbox">
+            {results.map((r) => (
+              <div
+                key={r}
+                role="option"
+                aria-selected="false"
+                onClick={() => {
+                  setInput(r);
+                  setResults([]);
+                  onChange(r);
+                }}
+              >
+                {r}
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

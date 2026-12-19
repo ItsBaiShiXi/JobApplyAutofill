@@ -4,8 +4,8 @@
 // react-select 和真正的文件上传（jsdom 没有 DataTransfer）在 e2e 的 overlay.spec.ts 里测。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { collectFields } from '@/lib/adapters/collect';
-import type { AtsAdapter } from '@/lib/adapters/types';
-import { fillForm, type FieldResult } from '@/lib/fill/fillForm';
+import type { AtsAdapter, FieldDescriptor } from '@/lib/adapters/types';
+import { fillField, fillForm, type FieldResult } from '@/lib/fill/fillForm';
 import { testProfile } from './testProfile';
 
 const FORM = `
@@ -365,5 +365,51 @@ describe('fillForm: a field the page rewrites after reading the resume', () => {
       status: 'unfilled',
       reason: 'the page is still reading the resume: press Fill again',
     });
+  });
+});
+
+// 日期框：Ashby 的 react-datepicker 是文本框，要 MM/DD/YYYY；<input type=date> 要 YYYY-MM-DD。
+// profile 的开始日期是自由文字，只有写全了年月日才填
+describe('fillField: date boxes', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  const dateBox = (type: 'text' | 'date', dateFormat?: 'MM/DD/YYYY') => {
+    document.body.innerHTML = `<label for="start">When can you start a new role?</label><input id="start" type="${type}">`;
+    const el = document.querySelector<HTMLInputElement>('#start');
+    if (!el) throw new Error('setup');
+    const keys: string[] = [];
+    el.addEventListener('keydown', (e) => keys.push(e.key));
+    const field: FieldDescriptor = {
+      el,
+      label: 'When can you start a new role?',
+      kind: 'date',
+      required: true,
+      ...(dateFormat ? { dateFormat } : {}),
+    };
+    return { el, field, keys };
+  };
+  const startingOn = (startDate: string) => testProfile((p) => (p.preferences = { ...p.preferences, startDate }));
+
+  it('a date picker gets MM/DD/YYYY, then Escape to close its calendar', async () => {
+    const box = dateBox('text', 'MM/DD/YYYY');
+    const result = await fillField(box.field, startingOn('January 1, 2027'));
+    expect(result).toMatchObject({ status: 'filled', value: '01/01/2027', match: { key: 'preferences.startDate' } });
+    expect(box.el.value).toBe('01/01/2027');
+    expect(box.keys).toEqual(['Escape']);
+  });
+
+  it('<input type=date> gets YYYY-MM-DD', async () => {
+    const box = dateBox('date');
+    expect(await fillField(box.field, startingOn('January 1, 2027'))).toMatchObject({ status: 'filled', value: '2027-01-01' });
+    expect(box.keys).toEqual([]);
+  });
+
+  it('a start date without a day is not guessed', async () => {
+    const box = dateBox('text', 'MM/DD/YYYY');
+    const result = await fillField(box.field, startingOn('June 2026'));
+    expect(result).toMatchObject({ status: 'unfilled', reason: '"June 2026" is not a full date (month, day and year)' });
+    expect(box.el.value).toBe('');
   });
 });
