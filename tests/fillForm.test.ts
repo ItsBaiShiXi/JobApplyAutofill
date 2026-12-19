@@ -2,7 +2,7 @@
 // 填表主流程在 jsdom 里的部分：普通输入框、原生 select、radio、单个 checkbox、已有值不动、
 // 没填的原因、第二遍才出现的题、填的过程中被拿掉的题、简历的几种情况。
 // react-select 和真正的文件上传（jsdom 没有 DataTransfer）在 e2e 的 overlay.spec.ts 里测。
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { collectFields } from '@/lib/adapters/collect';
 import type { AtsAdapter } from '@/lib/adapters/types';
 import { fillForm, type FieldResult } from '@/lib/fill/fillForm';
@@ -204,5 +204,166 @@ describe('fillForm', () => {
       'context invalidated',
     );
     expect($<HTMLInputElement>('#first_name').value).toBe('');
+  });
+});
+
+// 像 Lever：上传简历后页面解析简历，期间显示 #working；解析结束时会改写地点，所以地点等它读完再填
+describe('fillForm: a field the page rewrites after reading the resume', () => {
+  const PAGE = `
+    <span id="working" style="display: inline">Analyzing resume...</span>
+    <label for="location">Current location</label><input id="location">
+    <label for="first_name">First Name</label><input id="first_name">
+  `;
+
+  function parsingPage(): AtsAdapter {
+    const { adapter, form } = setup(PAGE);
+    return {
+      ...adapter,
+      resumeParsing: () => $<HTMLElement>('#working').style.display === 'inline',
+      collectFields: () =>
+        collectFields(form, {
+          profileKey: (el) => (el.id === 'location' ? 'personal.location.city' : el.id === 'first_name' ? 'personal.firstName' : undefined),
+        }).map((f) => (f.el.id === 'location' ? { ...f, afterResumeParse: true as const } : f)),
+    };
+  }
+
+  /** 页面读完简历：可选地先写进解析出来的地点，再藏起 #working */
+  const finishParse = (location?: string) => {
+    if (location !== undefined) $<HTMLInputElement>('#location').value = location;
+    $<HTMLElement>('#working').style.display = 'none';
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('fills the other fields first, then the location once the page has read the resume', async () => {
+    const adapter = parsingPage();
+    let firstNameWhenParseEnded = '';
+    setTimeout(() => {
+      firstNameWhenParseEnded = $<HTMLInputElement>('#first_name').value;
+      finishParse(); // 简历里没有地点
+    }, 50);
+    const report = await fillForm(adapter, document, { profile: testProfile() });
+
+    expect(firstNameWhenParseEnded).toBe('Ada');
+    expect($<HTMLInputElement>('#location').value).toBe('San Francisco');
+    expect(report.fields.some((r) => r.restored)).toBe(false); // 页面没改我们填的题
+    // 报告仍按页面顺序
+    expect(report.fields.map((r) => [r.field.label, r.status])).toEqual([
+      ['Current location', 'filled'],
+      ['First Name', 'filled'],
+    ]);
+  });
+
+  it('keeps the location the page read from the resume', async () => {
+    const adapter = parsingPage();
+    setTimeout(() => finishParse('Oakland, CA'), 50);
+    const report = await fillForm(adapter, document, { profile: testProfile() });
+    expect(byLabel(report.fields).get('Current location')).toMatchObject({ status: 'kept', value: 'Oakland, CA' });
+  });
+
+  it('does not wait when the page is not reading a resume', async () => {
+    const adapter = parsingPage();
+    finishParse();
+    const report = await fillForm(adapter, document, { profile: testProfile() });
+    expect(byLabel(report.fields).get('Current location')).toMatchObject({ status: 'filled', value: 'San Francisco' });
+  });
+
+  it('writes back a field the page changed while reading the resume, and says so', async () => {
+    const adapter = parsingPage();
+    setTimeout(() => {
+      $<HTMLInputElement>('#first_name').value = 'Augusta'; // 页面读简历时改了我们填好的题
+      finishParse();
+    }, 50);
+    const report = await fillForm(adapter, document, { profile: testProfile() });
+    expect($<HTMLInputElement>('#first_name').value).toBe('Ada');
+    expect(byLabel(report.fields).get('First Name')).toMatchObject({ status: 'filled', value: 'Ada', restored: true });
+    expect(byLabel(report.fields).get('Current location')).not.toHaveProperty('restored');
+  });
+
+  it('does not touch what the page changed in a field I had filled in myself', async () => {
+    const adapter = parsingPage();
+    $<HTMLInputElement>('#first_name').value = 'Addy'; // 点 Fill 之前我自己填的
+    setTimeout(() => {
+      $<HTMLInputElement>('#first_name').value = 'Augusta';
+      finishParse();
+    }, 50);
+    const report = await fillForm(adapter, document, { profile: testProfile() });
+    expect($<HTMLInputElement>('#first_name').value).toBe('Augusta');
+    expect(byLabel(report.fields).get('First Name')).toMatchObject({ status: 'kept', value: 'Addy' });
+  });
+
+  it('says so when writing a changed field back fails', async () => {
+    const { adapter: base, form } = setup(`
+      <span id="working" style="display: inline">Analyzing resume...</span>
+      <label for="country">Country</label>
+      <select id="country"><option value="">Select...</option><option>Canada</option><option>United States</option></select>
+    `);
+    const adapter: AtsAdapter = {
+      ...base,
+      resumeParsing: () => $<HTMLElement>('#working').style.display === 'inline',
+      collectFields: () => collectFields(form),
+    };
+    setTimeout(() => {
+      // 页面改选了 Canada，还拿掉了 United States
+      const select = $<HTMLSelectElement>('#country');
+      select.value = 'Canada';
+      select.querySelector('option:last-child')?.remove();
+      finishParse();
+    }, 50);
+    const report = await fillForm(adapter, document, { profile: testProfile() });
+    expect(byLabel(report.fields).get('Country')).toMatchObject({
+      status: 'unfilled',
+      reason: 'the page changed this after reading the resume; writing it again failed: no option matches the profile value',
+    });
+  });
+
+  it('an unchecked checkbox is not mistaken for a change', async () => {
+    const { adapter: base, form } = setup(`
+      <span id="working" style="display: inline">Analyzing resume...</span>
+      <label><input type="checkbox" id="relocate"> Willing to relocate</label>
+    `);
+    const adapter: AtsAdapter = {
+      ...base,
+      resumeParsing: () => $<HTMLElement>('#working').style.display === 'inline',
+      collectFields: () => collectFields(form, { profileKey: () => 'preferences.relocate' }),
+    };
+    const profile = testProfile((p) => {
+      p.preferences = { ...p.preferences, relocate: false };
+    });
+    setTimeout(() => finishParse(), 50);
+    const report = await fillForm(adapter, document, { profile });
+    // 我们写的是 "unchecked"，页面上读出来是空：比较的是页面上的值，前后一样
+    expect(report.fields).toEqual([expect.objectContaining({ status: 'filled', value: 'unchecked' })]);
+    expect(report.fields[0]).not.toHaveProperty('restored');
+  });
+
+  it('checks nothing on a page that does not read resumes', async () => {
+    const { adapter } = setup();
+    const report = await fillForm(adapter, document, { profile: testProfile() });
+    expect(report.fields.some((r) => r.restored)).toBe(false);
+  });
+
+  it('leaves the location alone if the page is still reading the resume after 10 s', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const adapter = parsingPage();
+    const pending = fillForm(adapter, document, { profile: testProfile() });
+    let done = false;
+    void pending.then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(done).toBe(false); // 还在等
+    expect($<HTMLInputElement>('#first_name').value).toBe('Ada');
+    expect($<HTMLInputElement>('#location').value).toBe('');
+    await vi.advanceTimersByTimeAsync(1_001);
+    const report = await pending;
+
+    expect($<HTMLInputElement>('#location').value).toBe('');
+    expect(byLabel(report.fields).get('Current location')).toMatchObject({
+      status: 'unfilled',
+      reason: 'the page is still reading the resume: press Fill again',
+    });
   });
 });

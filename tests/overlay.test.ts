@@ -7,7 +7,7 @@ import type { FieldDescriptor } from '@/lib/adapters/types';
 import type { FieldResult, FillReport } from '@/lib/fill/fillForm';
 import { toFillRecord } from '@/lib/fill/record';
 import { createHighlighter, highlightTarget } from '@/lib/overlay/highlight';
-import { fieldTip, fillSummary, resumeHint, resumeNote } from '@/lib/overlay/text';
+import { fieldTip, fillSummary, resultSections, resumeHint, resumeNote } from '@/lib/overlay/text';
 import { MessageSchema } from '@/utils/messages';
 
 function fields(html: string): Map<string, FieldDescriptor> {
@@ -133,6 +133,24 @@ describe('overlay text', () => {
       warn: false,
     });
     expect(resumeNote({ status: 'unconfirmed', fileName: 'ada.pdf', reason: 'not shown' }).warn).toBe(true);
+  });
+
+  it('lists what was not filled, what the page changed and we wrote back, and sensitive answers', () => {
+    const r = report([
+      { status: 'filled', value: 'Ada' },
+      { status: 'unfilled', reason: 'salary: fill in yourself' },
+      { status: 'filled', value: 'Ada Lovelace', restored: true },
+      { status: 'filled', value: 'Yes', sensitive: 'work_auth' },
+      { status: 'kept', value: 'Addy' },
+    ]);
+    const sections = resultSections(r).map((s) => [s.title, s.results.map((x) => `${x.field.label}: ${s.detail(x)}`)]);
+    expect(sections).toEqual([
+      ['Not filled', ['Q1: salary: fill in yourself']],
+      ['Changed by the page after reading your resume, written back', ['Q2: Ada Lovelace']],
+      ['Sensitive answers: check them', ['Q3: Yes']],
+    ]);
+    // 空的列表不显示
+    expect(resultSections(report([{ status: 'filled', value: 'Ada' }]))).toEqual([]);
   });
 
   it('tooltips say the state in words, not only by color', () => {

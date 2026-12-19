@@ -27,6 +27,28 @@ export function fillSummary(report: FillReport): string {
   return `Filled ${count('filled')} · already had a value ${count('kept')} · not filled ${count('unfilled')}`;
 }
 
+export type ResultSection = { title: string; results: FieldResult[]; detail: (r: FieldResult) => string };
+
+/** 浮层里的结果列表：没填的、填好后被页面改掉又写回的、填了的敏感题；空的列表不显示 */
+export function resultSections(report: FillReport): ResultSection[] {
+  const pick = (test: (r: FieldResult) => boolean) => report.fields.filter(test);
+  const value = (r: FieldResult) => r.value ?? '';
+  const sections: ResultSection[] = [
+    { title: 'Not filled', results: pick((r) => r.status === 'unfilled'), detail: (r) => r.reason ?? '' },
+    {
+      title: 'Changed by the page after reading your resume, written back',
+      results: pick((r) => r.status === 'filled' && r.restored === true),
+      detail: value,
+    },
+    {
+      title: 'Sensitive answers: check them',
+      results: pick((r) => r.status === 'filled' && r.sensitive !== undefined),
+      detail: value,
+    },
+  ];
+  return sections.filter((s) => s.results.length > 0);
+}
+
 export function resumeNote(resume: ResumeResult): Note {
   switch (resume.status) {
     case 'uploaded':

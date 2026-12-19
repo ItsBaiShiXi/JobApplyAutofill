@@ -15,7 +15,7 @@ import type { Message, Reply } from '@/utils/messages';
 import type { Profile } from '@/utils/profile';
 import type { DocMeta } from '@/utils/storage';
 import { createHighlighter, highlightTarget, type HighlightEntry } from './highlight';
-import { fieldTip, fillSummary, resumeHint, resumeNote, type Note } from './text';
+import { fieldTip, fillSummary, resultSections, resumeHint, resumeNote, type Note } from './text';
 
 /** content script 的 ctx：定时器和事件监听都走它，扩展重新加载后自动清掉 */
 export type OverlayEnv = Pick<ContentScriptContext, 'signal' | 'setTimeout' | 'addEventListener'>;
@@ -176,16 +176,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   }
 
   function resultLists(report: FillReport): HTMLElement[] {
-    const unfilled = report.fields.filter((r) => r.status === 'unfilled');
-    const sensitive = report.fields.filter((r) => r.status === 'filled' && r.sensitive);
-    const sections: HTMLElement[] = [];
-    if (unfilled.length > 0) {
-      sections.push(section('Not filled', unfilled, (r) => r.reason ?? ''));
-    }
-    if (sensitive.length > 0) {
-      sections.push(section('Sensitive answers: check them', sensitive, (r) => r.value ?? ''));
-    }
-    return sections;
+    return resultSections(report).map((s) => section(s.title, s.results, s.detail));
   }
 
   function section(title: string, results: FieldResult[], detail: (r: FieldResult) => string): HTMLElement {

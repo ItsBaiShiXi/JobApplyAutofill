@@ -1,7 +1,9 @@
 // 点 Fill 之后的整个流程（PLAN「ATS adapter 设计 → 填表主流程」）：
 //   1. 先上传简历，确认页面显示出文件名
 //   2. adapter.collectFields 找题 → fieldMatcher 定值 → 引擎写进去；已经有值的不动
-//   3. 再扫一遍，填后来才出现的题（Hispanic 选了 No 才出现的 race 题），最多扫 3 遍
+//   3. 页面会读上传的简历再回填的（Lever）：填完别的题后等它读完，核对填过的题，被页面改了就改回；
+//      读完简历会改写的题（afterResumeParse，Lever 的地点）最后填
+//   4. 再扫一遍，填后来才出现的题（Hispanic 选了 No 才出现的 race 题），最多扫 3 遍
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
 
 import type { AtsAdapter, FieldDescriptor } from '@/lib/adapters/types';
@@ -34,6 +36,8 @@ export type FieldResult = {
   match?: Pick<FieldMatch, 'key' | 'source'>;
   sensitive?: SensitiveCategory;
   reason?: string;
+  /** 填好后页面读简历时又改了这道题，已经写回我们的值 */
+  restored?: true;
 };
 
 export type ResumeResult =
@@ -54,21 +58,72 @@ export type FillOptions = {
 
 const MAX_PASSES = 3;
 const UPLOAD_TIMEOUT = 10_000;
+/** 填完别的题之后，最多再等页面读简历这么久（Lever 一般 5 秒左右读完） */
+const RESUME_PARSE_TIMEOUT = 10_000;
+const STILL_READING = 'the page is still reading the resume: press Fill again';
 
 export async function fillForm(adapter: AtsAdapter, doc: Document, options: FillOptions): Promise<FillReport> {
   const wait: WaitOptions = options.signal ? { signal: options.signal } : {};
   const resumeInput = adapter.resumeInput(doc);
   const resume = await attachResume(resumeInput, options.resume, wait);
 
+  // 页面还在读简历时等它读完；超时返回 false。一次 Fill 只等一回，超时以后只看当下
+  let waitedForResume = false;
+  const resumeParsed = async (): Promise<boolean> => {
+    const parsing = () => adapter.resumeParsing?.(doc) ?? false;
+    if (!parsing()) return true;
+    if (waitedForResume) return false;
+    waitedForResume = true;
+    try {
+      await waitFor(() => !parsing(), { ...wait, root: doc, timeout: RESUME_PARSE_TIMEOUT, what: 'the page to read the resume' });
+      return true;
+    } catch {
+      wait.signal?.throwIfAborted();
+      return false;
+    }
+  };
+
   const results = new Map<Element, FieldResult>();
+  // 每道填好的题刚填完时页面上的值，读完简历后拿来核对
+  const written = new Map<Element, string | undefined>();
+  const fill = async (field: FieldDescriptor, overwrite = false): Promise<FieldResult> => {
+    options.signal?.throwIfAborted();
+    const result = await fillField(field, options.profile, wait, { overwrite });
+    if (result.status === 'filled') written.set(field.el, currentValue(field));
+    return result;
+  };
+
+  /** 页面读简历时改了我们填好的题：再写一遍（按 Lever 现在的代码不会发生，以防它改了） */
+  const restoreChanged = async () => {
+    for (const [el, before] of [...written]) {
+      const result = results.get(el);
+      if (!result || result.status !== 'filled' || !el.isConnected || currentValue(result.field) === before) continue;
+      const again = await fill(result.field, true);
+      results.set(
+        el,
+        again.status === 'filled'
+          ? { ...again, restored: true }
+          : { ...again, reason: `the page changed this after reading the resume; writing it again failed: ${again.reason ?? ''}` },
+      );
+    }
+  };
+
+  let checkedResume = false;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     const fresh = adapter.collectFields(doc).filter((field) => !results.has(field.el));
     if (fresh.length === 0) break;
-    for (const field of fresh) {
-      options.signal?.throwIfAborted();
-      const result =
-        field.el === resumeInput ? resumeFieldResult(field, resume) : await fillField(field, options.profile, wait);
-      results.set(field.el, result);
+    // 报告最后按页面顺序排；这里先填别的题，读完简历会改写的题放到最后
+    for (const field of fresh.filter((f) => !f.afterResumeParse)) {
+      results.set(field.el, field.el === resumeInput ? resumeFieldResult(field, resume) : await fill(field));
+    }
+    // 页面会读简历回填（adapter 有 resumeParsing）：第一遍填完后等它读完，核对填好的题
+    if (adapter.resumeParsing && !checkedResume) {
+      checkedResume = true;
+      if (await resumeParsed()) await restoreChanged();
+    }
+    for (const field of fresh.filter((f) => f.afterResumeParse)) {
+      const parsed = await resumeParsed();
+      results.set(field.el, parsed ? await fill(field) : { field, status: 'unfilled', reason: STILL_READING });
     }
   }
 
@@ -163,8 +218,14 @@ function whyUnmatched(field: FieldDescriptor): string {
   return 'sensitive: no rule for this wording';
 }
 
-export async function fillField(field: FieldDescriptor, profile: Profile, wait: WaitOptions = {}): Promise<FieldResult> {
-  const kept = currentValue(field);
+/** overwrite：页面上已有值也照写（只用来写回被页面改掉的、我们刚填过的题） */
+export async function fillField(
+  field: FieldDescriptor,
+  profile: Profile,
+  wait: WaitOptions = {},
+  { overwrite = false }: { overwrite?: boolean } = {},
+): Promise<FieldResult> {
+  const kept = overwrite ? undefined : currentValue(field);
   if (kept !== undefined) return { field, status: 'kept', value: kept };
 
   const match = matchField(field, profile);

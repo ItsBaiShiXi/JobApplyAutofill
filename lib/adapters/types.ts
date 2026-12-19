@@ -28,6 +28,11 @@ export interface FieldDescriptor {
   profileKey?: ProfileKey;
   /** 文本框输入后要从页面的联想列表里挑一项才算数（Lever 的 Current location）：列表在哪、每一项怎么找 */
   suggestions?: Suggestions;
+  /**
+   * 页面读完上传的简历后会改写这道题（Lever 的简历解析无条件覆盖地点）：等页面读完简历再填，
+   * 读完时这道题已经有值（解析出来的）就保留
+   */
+  afterResumeParse?: true;
 }
 
 export interface JobMeta {
@@ -47,6 +52,8 @@ export interface AtsAdapter {
   coverLetterInput?(doc: Document): HTMLInputElement | null;
   /** 申请表里所有可见的题（包括文件框），给 fieldMatcher、LLM 和 FillReport 用 */
   collectFields(doc: Document): FieldDescriptor[];
+  /** 页面还在读刚上传的简历（Lever 的简历解析）：afterResumeParse 的题要等它变成 false */
+  resumeParsing?(doc: Document): boolean;
   /** 多步表单（Workday）：切到下一步时回调，返回取消监听的函数 */
   onStepChange?(cb: () => void): () => void;
 }

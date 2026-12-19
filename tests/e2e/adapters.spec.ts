@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 const HARNESS_DIR = fileURLToPath(new URL('../../.output/e2e-harness', import.meta.url));
@@ -29,24 +30,45 @@ const FIXTURES: [Ats, string, string[]][] = [
 const VISUALLY_HIDDEN = `<style>.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;
   overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}</style>`;
 
+/** 把 fixture 挂到假域名上打开，等 harness 把 adapter 挂到 window.adapters */
+async function openFixture({ context, page }: { context: BrowserContext; page: Page }, ats: Ats, name: string) {
+  if (!existsSync(join(HARNESS_DIR, 'assets/fixture.js'))) {
+    throw new Error('Harness is not built: run "npm run e2e" (it builds tests/e2e/harness first)');
+  }
+  const html = readFileSync(`fixtures/${ats}/${name}.html`, 'utf8')
+    .replace('</head>', `${VISUALLY_HIDDEN}</head>`)
+    .replace('</body>', '<script type="module" src="/assets/fixture.js"></script></body>');
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== 'harness.test') return route.abort();
+    if (url.pathname === '/fixture') return route.fulfill({ contentType: 'text/html', body: html });
+    // 页面自己的相对路径资源（Lever 的 /styles/select2.min.css）也落在假域名上：只给 harness 的打包产物
+    if (!url.pathname.startsWith('/assets/')) return route.abort();
+    return route.fulfill({ path: join(HARNESS_DIR, url.pathname) });
+  });
+  await page.goto('https://harness.test/fixture');
+  await page.waitForFunction(() => 'adapters' in window);
+}
+
+// Lever 的简历解析提示平时由页面样式表藏着，解析时 jQuery 的 show() 给它行内 display: inline。
+// 页面自己的脚本在这里不运行，手动切换行内样式；判断走浏览器的 checkVisibility
+test('lever.resumeParsing in Chromium follows the "working" note', async ({ context, page }) => {
+  await openFixture({ context, page }, 'lever', 'zoox');
+  const states = await page.evaluate(() => {
+    const note = document.querySelector<HTMLElement>('.resume-upload-working');
+    const parsing = () => window.adapters.lever.resumeParsing?.(document);
+    const before = parsing();
+    if (note) note.style.display = 'inline';
+    const during = parsing();
+    if (note) note.style.display = 'none';
+    return [before, during, parsing()];
+  });
+  expect(states).toEqual([false, true, false]);
+});
+
 for (const [ats, name, hiddenUntilShown] of FIXTURES) {
   test(`${ats}.collectFields in Chromium: ${name}`, async ({ context, page }) => {
-    if (!existsSync(join(HARNESS_DIR, 'assets/fixture.js'))) {
-      throw new Error('Harness is not built: run "npm run e2e" (it builds tests/e2e/harness first)');
-    }
-    const html = readFileSync(`fixtures/${ats}/${name}.html`, 'utf8')
-      .replace('</head>', `${VISUALLY_HIDDEN}</head>`)
-      .replace('</body>', '<script type="module" src="/assets/fixture.js"></script></body>');
-    await context.route('**/*', (route) => {
-      const url = new URL(route.request().url());
-      if (url.host !== 'harness.test') return route.abort();
-      if (url.pathname === '/fixture') return route.fulfill({ contentType: 'text/html', body: html });
-      // 页面自己的相对路径资源（Lever 的 /styles/select2.min.css）也落在假域名上：只给 harness 的打包产物
-      if (!url.pathname.startsWith('/assets/')) return route.abort();
-      return route.fulfill({ path: join(HARNESS_DIR, url.pathname) });
-    });
-    await page.goto('https://harness.test/fixture');
-    await page.waitForFunction(() => 'adapters' in window);
+    await openFixture({ context, page }, ats, name);
 
     const { withVisibility, without } = await page.evaluate((ats) => {
       // Greenhouse 的字段按 id 认，Lever 的按 name 认

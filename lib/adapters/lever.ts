@@ -60,11 +60,24 @@ function questionLabel(el: Element): string | undefined {
 }
 
 // Current location 是联想输入框：输入后 Lever 搜索地点，列表项是 .dropdown-results 里的 .dropdown-location，
-// 按 mousedown 选中（同时写进隐藏的 selectedLocation）。不从列表里挑，失焦时 Lever 会清空输入框
+// 按 mousedown 选中（同时写进隐藏的 selectedLocation）。不从列表里挑，失焦时 Lever 会清空输入框。
+// 上传简历后 Lever 的简历解析会无条件覆盖 selectedLocation，所以等解析完再填（见 PARSING）
 function withSuggestions(field: FieldDescriptor): FieldDescriptor {
   if (!(field.el instanceof HTMLInputElement) || !field.el.classList.contains('location-input')) return field;
   const list = field.el.closest(QUESTION)?.querySelector('.dropdown-results');
-  return list ? { ...field, suggestions: { list, item: '.dropdown-location' } } : field;
+  return list ? { ...field, suggestions: { list, item: '.dropdown-location' }, afterResumeParse: true } : field;
+}
+
+// 上传简历后 Lever 把它发到 /parseResume 解析（parseResume.js），解析期间显示这个提示，结束时隐藏它，
+// 再回填没被碰过的框。提示平时由 CSS 藏着，Lever 用 jQuery 的 show() / hide() 切换，
+// 也就是行内样式 display: inline / none
+const PARSING = '.resume-upload-working';
+
+function resumeParsing(doc: Document): boolean {
+  const note = formOf(doc)?.querySelector<HTMLElement>(PARSING);
+  if (!note) return false;
+  if (typeof note.checkVisibility === 'function') return note.checkVisibility();
+  return note.style.display !== '' && note.style.display !== 'none'; // jsdom 没有 checkVisibility，也不算样式表
 }
 
 function collect(doc: Document): FieldDescriptor[] {
@@ -113,5 +126,6 @@ export const lever: AtsAdapter = {
   isApplicationForm: (doc) => formOf(doc) !== null,
   getJobMeta: jobMeta,
   resumeInput: (doc) => formOf(doc)?.querySelector<HTMLInputElement>('input[type=file][name=resume]') ?? null,
+  resumeParsing,
   collectFields: collect,
 };

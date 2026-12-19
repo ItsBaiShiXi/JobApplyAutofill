@@ -302,6 +302,26 @@ describe('Lever questions pick the right option', () => {
 
 });
 
+describe('Lever resume parse', () => {
+  it('only Current location waits for the resume parse (it rewrites the hidden selectedLocation)', () => {
+    for (const name of FIXTURES) {
+      const waiting = lever.collectFields(load(name)).filter((f) => f.afterResumeParse);
+      expect(waiting.map(fieldName), name).toEqual(['location']);
+    }
+  });
+
+  it('follows the "working" note Lever shows while it reads the resume', () => {
+    const doc = load('zoox');
+    const note = doc.querySelector<HTMLElement>('.resume-upload-working');
+    expect(note).not.toBeNull();
+    expect(lever.resumeParsing?.(doc)).toBe(false);
+    if (note) note.style.display = 'inline'; // jQuery 的 show()
+    expect(lever.resumeParsing?.(doc)).toBe(true);
+    if (note) note.style.display = 'none'; // hide()
+    expect(lever.resumeParsing?.(doc)).toBe(false);
+  });
+});
+
 describe('Lever disability-form signature', () => {
   afterEach(() => {
     vi.useRealTimers();
