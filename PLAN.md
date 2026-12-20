@@ -716,8 +716,8 @@ export const sensitiveCategory = (label: string): SensitiveCategory | undefined 
 **缓存与复用**：
 
 - 请求缓存（`lib/background/llmCache.ts`）：key = SHA-256(模型 + 给模型看的资料 + 公司 + 岗位 + JD 前 1000 字 + 归一化 label + 说明 + 题型 + 选项)；profile、简历或模型一变，key 跟着变，不会拿到旧答案。敏感题的 key 只看模型 + `<facts>`，换简历不影响。放 `storage.local`，只有 background 读写，最多 300 条、30 天过期。一次调用失败时另一次的结果照样缓存，重试只为失败的那一半花钱
-- 答案库（`lib/background/answerLibrary.ts`，2026-12-19 完成）：Review 里 Apply 写进页面的答案（我确认或修改过的），由 content script 发 `saveAnswers` 给 background，写回 `profile.answers[归一化 label]`。和投递记录一样，只收发送页面自己这个岗位的（`speaksForJob`）；同意类、薪资题在 background 再挡一次，不存。下次 Fill 遇到同样文字的题，`fieldMatcher` 在规则之后查答案库直接填，浮层里单独列在 “From your saved answers”
-- 不进答案库的（`whyNotSaved`，Review 里每题写完会说存没存、为什么）：题型是 why_company / why_role，或题目里有这家公司名、岗位名（整词）；勾选框；同意类、薪资。这些下次照样问 Claude（同一岗位同一题有请求缓存，不重复花钱）
+- 答案库（`lib/background/answerLibrary.ts`，2026-12-19 完成）：Review 里 Apply 写进页面的答案（我确认或修改过的），由 content script 发 `saveAnswers` 给 background，写回 `profile.answers[answerKey]`：归一化的题目，有说明文字时连说明一起（只有标题、真正的问题写在说明里的题，说明不一样就不算同一道题）。和投递记录一样，只收发送页面自己这个岗位的（`speaksForJob`）；同意类、薪资题在 background 再挡一次，不存。下次 Fill 遇到同样文字的题，`fieldMatcher` 在规则之后查答案库直接填，浮层里单独列在 “From your saved answers”
+- 不进答案库的（`whyNotSaved`，Review 里每题写完会说存没存、为什么）：题型是 why_company / why_role，或题目、说明里有这家公司名、岗位名（整词）；勾选框；同意类、薪资。这些下次照样问 Claude（同一岗位同一题有请求缓存，不重复花钱）
 - 敏感题确认过的答案也进答案库；复用时选项用 strict 模式匹配，填上了列在 “Sensitive answers: check them”，匹配不上就没填，照样交给下一层
 - 设置页 “Saved answers”：按题目列出每条答案，可以改、可以删，点 Save changes 才存（存的时候重新读一遍 profile，只换 answers）；Discard changes 换回存着的。profile 在别处变了（申请页上存了新答案、上面的 JSON 编辑器存了）：没有未保存的修改就跟着刷新，有就提示，不偷偷覆盖。Profile 的 JSON 编辑器同样跟着 storage 刷新，免得拿旧内容盖掉新存的答案
 
@@ -853,7 +853,13 @@ priority 1–3，1 最高。
 - [x] `background/llm.ts`：调用 Claude API（官方 SDK、流式、structured outputs，不需要“解析失败重试”）、请求缓存、答题端口保活；设置页选模型，默认 Opus 5.5（2026-12-19 完成，只用假的 SDK 客户端测过，还没真的调过 API）
 - [x] 收集待答题 → 发给 background → Review 面板 → Apply answers（2026-12-19 完成；e2e 里用假的 Claude API 走完整条路：真的 SDK、流式解析、Apply 写进 React 表单）
 - [x] 答案库读写，options 页可编辑（2026-12-19 完成；e2e：Apply 后答案库里有 office 和 felony、没有 Why Acme，重新打开页面 Fill 时这两题直接填上，只剩 Why Acme 要看）
-- [ ] 真实 API 冒烟测试：要我的 API key、会花钱，先问我；用假数据，不提交
+- [x] 真实 API 冒烟测试（2026-12-19 完成；假人 Ada Lovelace 的 profile 和简历，Anthropic “Software Engineer, Education” 和 Anduril “2027 Early Career Flight Software Engineer” 两个真实 Greenhouse 页面，没有提交）
+  - 整条路走通：真的 SDK 流式调用、structured outputs、Review、Apply 写进真实的 react-select 和文本框、存进答案库；再点 Fill 全部走缓存（0 次调用），新开页面时答案库里的题直接填上
+  - 3 次调用（Anthropic 只有普通题；Anduril 普通题 + 敏感题），Opus 5.5 共约 $0.09；第二页的普通题读到了第一页写下的 profile + 简历缓存。点 Fill 到 Review 出结果 39 s / 46 s，其中 Fill 本身（等页面读简历）19 s / 35 s
+  - 答案：两道长篇设计题按简历写，没有编造；敏感题（出口管制）答 “U.S. citizen or national” 并且默认不勾；安全许可两题 profile 里没有信息，标 needs your input；“面试过 / 申请过本公司吗” 标 needs your input
+  - 发现的问题和修法：
+    - “Why Anthropic?” 没有起草（提示词要求“资料里没有就别猜”，模型把动机题也当成了资料里没有）→ 提示词单独说明 why_company / why_role 要按 JD 和简历起草、confidence 标 medium，不编造感受、个人故事、和公司的接触；系统提示词也算进请求缓存的 key，提示词一改旧答案就不再用。修完后真调验证（Sonnet 5.5，一次调用约 $0.02）：“Why Anthropic?” 起草出来了，标 medium confidence、默认勾上、不进答案库，内容都能在 JD 和简历里找到出处；“面试过吗” 仍然是 needs your input。另外看到 Sonnet 的长篇答案有 200–280 词，超过提示词里的 50–150 词 → 提示词加上不超过 200 词的上限，题目自己规定了长度就按题目（这一条没有再真调验证）
+    - 答案库只按题目存，Anduril 的 “CONFLICT OF INTEREST” 真正的问题在说明文字里，换一家公司同样的标题可能问的是别的事 → 有说明文字时 key = 题目 + 说明（`answerKey`，存和查用同一个函数）；说明里提到这家公司、这个岗位也不存
 - [ ] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”（只附 `<facts>`、同意类和薪资不交给 LLM、敏感答案只能经 Review 由我勾选后写入：已完成并有测试。还没做：同意类题现在只列在 “Not filled” 里（标 needs your confirmation，点一下跳过去在页面上勾），Review 里没有“一键确认”按钮）
 
 **Phase 4 · 队列 + Side panel**

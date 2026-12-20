@@ -18,7 +18,7 @@ import { pressToggle } from '@/lib/engine/toggle';
 import type { WaitOptions } from '@/lib/engine/waitFor';
 import { sortQuestions } from '@/lib/llm/prompt';
 import { formatDate } from '@/lib/mapping/fieldMatcher';
-import { normLabel } from '@/lib/mapping/rules';
+import { answerKey, normLabel } from '@/lib/mapping/rules';
 import { sensitiveCategory } from '@/lib/mapping/sensitive';
 import type { AnswerCandidate, LlmQuestion } from '@/utils/messages';
 import type { FieldResult } from './fillForm';
@@ -117,7 +117,7 @@ export function whyNotSaved(
   const category = label ? sensitiveCategory(label) : undefined;
   if (!label || category === 'consent' || category === 'salary') return 'not a question to reuse';
   if (field.kind === 'checkbox') return 'checkboxes are not saved';
-  const padded = ` ${label} `;
+  const padded = ` ${answerKey(field.label, field.description)} `; // 说明文字里提到也算
   const mentions = [job.company, job.title].some((name) => {
     const n = normText(name);
     return n.length > 1 && padded.includes(` ${n} `);

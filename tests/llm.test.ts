@@ -1,6 +1,6 @@
 // background 调 Claude 答题（lib/background/llm.ts），SDK 换成假的，不真的调 API：
 // 普通题、敏感题分两次调用、各带什么；Opus / Sonnet 才开服务器端换模型；结果按原来的题序拼回；
-// 缓存（一次失败另一次照样缓存，敏感题的缓存不受简历影响）；拒答、截断、格式不对和 SDK 错误给我看的说明。
+// 缓存（一次失败另一次照样缓存，敏感题的缓存不受简历影响，提示词改了就不再用旧答案）；拒答、截断、格式不对和 SDK 错误给我看的说明。
 import Anthropic from '@anthropic-ai/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -11,6 +11,21 @@ import { GENERAL_SYSTEM, SENSITIVE_SYSTEM, type ModelAnswers } from '@/lib/llm/p
 import type { AnswerRequest, LlmQuestion } from '@/utils/messages';
 import type { Profile } from '@/utils/profile';
 import { testProfile } from './testProfile';
+
+// 系统提示词可以在测试里换掉（看缓存认不认提示词）；默认就是真的提示词
+const prompts = vi.hoisted(() => ({ general: '', sensitive: '' }));
+vi.mock('@/lib/llm/prompt', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/llm/prompt')>();
+  return {
+    ...actual,
+    get GENERAL_SYSTEM() {
+      return prompts.general || actual.GENERAL_SYSTEM;
+    },
+    get SENSITIVE_SYSTEM() {
+      return prompts.sensitive || actual.SENSITIVE_SYSTEM;
+    },
+  };
+});
 
 type StreamParams = Parameters<LlmClient['beta']['messages']['stream']>[0];
 type FakeMessage = {
@@ -95,6 +110,8 @@ function inputs(client: LlmClient, extra: Partial<AnswerInputs> = {}): AnswerInp
 
 beforeEach(() => {
   fakeBrowser.reset();
+  prompts.general = '';
+  prompts.sensitive = '';
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -230,6 +247,19 @@ describe('answerQuestions: cache', () => {
     const later = fakeClient();
     await answerQuestions(request(), inputs(later.client, { now: T0 + CACHE_TTL_MS }));
     expect(later.calls).toHaveLength(2);
+  });
+
+  it('a changed system prompt asks again: old answers were written under the old instructions', async () => {
+    await answerQuestions(request(), inputs(fakeClient().client));
+    prompts.general = 'Draft answers to why questions.';
+    const newGeneral = fakeClient();
+    await answerQuestions(request(), inputs(newGeneral.client));
+    expect(newGeneral.calls.map((c) => c.sensitive)).toEqual([false]);
+
+    prompts.sensitive = 'Match facts more carefully.';
+    const newSensitive = fakeClient();
+    await answerQuestions(request(), inputs(newSensitive.client));
+    expect(newSensitive.calls.map((c) => c.sensitive)).toEqual([true]);
   });
 
   it('when one call fails the other one is still cached, so retrying only pays for the failed half', async () => {

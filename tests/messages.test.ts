@@ -196,7 +196,7 @@ describe('handleMessage: fillPage (the popup\'s "Fill this page")', () => {
 });
 
 describe('handleMessage: saveAnswers (the answer library)', () => {
-  const save = (answers: { label: string; answer: string }[], url = JOB, sender = from(JOB)) =>
+  const save = (answers: { label: string; description?: string; answer: string }[], url = JOB, sender = from(JOB)) =>
     handleMessage({ type: 'saveAnswers', url, answers }, sender);
 
   it('merges the answers into the profile under the normalized question; consent and salary are never saved', async () => {
@@ -208,7 +208,9 @@ describe('handleMessage: saveAnswers (the answer library)', () => {
     const reply = await save([
       { label: 'Which office would you prefer? *', answer: ' Remote ' },
       { label: 'Have you ever been convicted of a felony?', answer: 'No' },
+      { label: 'CONFLICT OF INTEREST', description: 'Have you worked for the U.S. government?', answer: 'No' },
       { label: 'I have read and agree to the arbitration agreement', answer: 'Yes' },
+      { label: 'Agreement to Arbitrate', description: 'Please read the agreement below.', answer: 'I agree' },
       { label: 'What are your salary expectations?', answer: '$150,000' },
       { label: 'Why robots?', answer: '   ' },
       { label: '?', answer: 'x' },
@@ -219,6 +221,7 @@ describe('handleMessage: saveAnswers (the answer library)', () => {
       'which office would you prefer': 'Remote',
       'are you over 18': 'Yes',
       'have you ever been convicted of a felony': 'No',
+      'conflict of interest have you worked for the u s government': 'No',
     });
     expect(profile?.personal.firstName).toBe('Ada'); // 别的部分不动
   });
@@ -253,6 +256,7 @@ describe('handleMessage: saveAnswers (the answer library)', () => {
     [[]],
     [[{ label: '', answer: 'x' }]],
     [[{ label: 'Q', answer: '' }]],
+    [[{ label: 'Q', description: 'd'.repeat(4001), answer: 'x' }]],
     [Array.from({ length: 61 }, (_, i) => ({ label: `Q${i}`, answer: 'x' }))],
   ])('rejects a malformed list', async (answers) => {
     await profileItem.setValue(testProfile());

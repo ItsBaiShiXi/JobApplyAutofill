@@ -149,6 +149,17 @@ export function normLabel(label: string): string {
     .trim();
 }
 
+/**
+ * 答案库的 key：规范化的题目，有说明文字时连说明一起。像 Anduril 的 “CONFLICT OF INTEREST” 只是个标题，
+ * 真正的问题写在说明里；只按标题存的话，换一家公司同样的标题问的可能是别的事。
+ * 存（background）和查（fieldMatcher）都用这一个函数；长度按消息里的上限先截，两边才对得上。题目是空的返回 ''
+ */
+export function answerKey(label: string, description?: string): string {
+  const question = normLabel(label.slice(0, 2000));
+  const more = description ? normText(description.slice(0, 4000)) : '';
+  return question && more ? `${question} ${more}` : question;
+}
+
 /** 第一条正则命中的规则；没有命中返回 undefined */
 export function findRule(normalizedLabel: string): Rule | undefined {
   return RULES.find((r) => r.re.test(normalizedLabel));

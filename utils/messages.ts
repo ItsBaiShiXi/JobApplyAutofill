@@ -39,7 +39,13 @@ export const MessageSchema = z.discriminatedUnion('type', [
     type: z.literal('saveAnswers'),
     url: z.url(),
     answers: z
-      .array(z.object({ label: z.string().min(1).max(2000), answer: z.string().min(1).max(20_000) }))
+      .array(
+        z.object({
+          label: z.string().min(1).max(2000),
+          description: z.string().max(4000).optional(), // 有说明文字时答案库的 key 连说明一起（answerKey）
+          answer: z.string().min(1).max(20_000),
+        }),
+      )
       .min(1)
       .max(60),
   }),

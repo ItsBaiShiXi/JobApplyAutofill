@@ -348,7 +348,11 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       const reply = await deps.send({
         type: 'saveAnswers',
         url: doc.location.href,
-        answers: answers.slice(0, 60).map((a) => ({ label: a.field.label.slice(0, 2000), answer: a.value.slice(0, 20_000) })),
+        answers: answers.slice(0, 60).map((a) => ({
+          label: a.field.label.slice(0, 2000),
+          ...(a.field.description ? { description: a.field.description.slice(0, 4000) } : {}),
+          answer: a.value.slice(0, 20_000),
+        })),
       });
       if (reply.ok) return undefined;
       console.warn('[autofill] answers not saved', reply.error);

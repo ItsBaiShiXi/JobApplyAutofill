@@ -325,6 +325,27 @@ describe('matchField', () => {
     expect(chooseOptionIndex(m, ['Yes', 'No'])).toBe(1);
   });
 
+  it('a question whose real text is in its description is reused only with the same description', () => {
+    const oversight = 'Have you worked for the US government with oversight of our business?';
+    const p = testProfile((x) => {
+      x.answers = {
+        'conflict of interest have you worked for the us government with oversight of our business': 'No',
+        'have you ever interviewed here before': 'No',
+      };
+    });
+    const header = { label: 'CONFLICT OF INTEREST', kind: 'combobox' } as const;
+    expect(must(matchField({ ...header, description: oversight }, p))).toMatchObject({
+      key: 'answers:conflict of interest have you worked for the us government with oversight of our business',
+      source: 'answers',
+    });
+    // 同样的标题问的是别的事、只有标题：都不用
+    expect(matchField({ ...header, description: 'Do any of your relatives work here?' }, p)).toBeUndefined();
+    expect(matchField(header, p)).toBeUndefined();
+    // 存的时候没有说明，现在有：不算同一道题
+    expect(matchField({ label: 'Have you ever interviewed here before?', kind: 'combobox', description: 'Count internships.' }, p)).toBeUndefined();
+    expect(matchField({ label: 'Have you ever interviewed here before?', kind: 'combobox' }, p)?.source).toBe('answers');
+  });
+
   it('a sensitive answer from the library only matches options exactly', () => {
     const p = testProfile((x) => {
       x.answers = { 'what are your pronouns': 'she her' };

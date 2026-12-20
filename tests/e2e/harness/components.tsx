@@ -34,6 +34,8 @@ export function ReactSelectField(props: {
   onChange: (v: string | null) => void;
   /** 选中后框里显示的文字（Greenhouse 的电话国家只显示 "+1"） */
   shownValue?: (label: string) => string;
+  /** 题目下面的说明文字（Greenhouse 放在 #<id>-description 里） */
+  description?: string;
 }) {
   const { shownValue } = props;
   return (
@@ -50,6 +52,7 @@ export function ReactSelectField(props: {
           ? { formatOptionLabel: (o: Option, meta: { context: string }) => (meta.context === 'value' ? shownValue(o.label) : o.label) }
           : {})}
       />
+      {props.description && <p id={`${props.id}-description`}>{props.description}</p>}
     </div>
   );
 }

@@ -12,8 +12,10 @@ import {
   AnswersSchema,
   checkAnswers,
   factsForLlm,
+  GENERAL_SYSTEM,
   generalPrompt,
   profileForLlm,
+  SENSITIVE_SYSTEM,
   sensitivePrompt,
   sortQuestions,
   type ModelAnswers,
@@ -121,10 +123,20 @@ export async function answerQuestions(request: AnswerRequest, inputs: AnswerInpu
   const { general, sensitive, skipped } = sortQuestions(request.questions);
 
   const { job } = request;
+  // 系统提示词也算进 key：提示词改了（比如 Why 题改成起草），旧的答案不再用
   const generalContext = await sha256(
-    JSON.stringify(['general', model, profileForLlm(profile), resumeText, job.company, job.title, (job.jdText ?? '').slice(0, 1000)]),
+    JSON.stringify([
+      'general',
+      model,
+      GENERAL_SYSTEM,
+      profileForLlm(profile),
+      resumeText,
+      job.company,
+      job.title,
+      (job.jdText ?? '').slice(0, 1000),
+    ]),
   );
-  const sensitiveContext = await sha256(JSON.stringify(['sensitive', model, factsForLlm(profile)]));
+  const sensitiveContext = await sha256(JSON.stringify(['sensitive', model, SENSITIVE_SYSTEM, factsForLlm(profile)]));
   const keyOf = (context: string, q: LlmQuestion) =>
     sha256(JSON.stringify([context, normLabel(q.label), q.description ?? '', q.kind, q.options ?? []]));
   const generalKeys = await Promise.all(general.map((q) => keyOf(generalContext, q)));

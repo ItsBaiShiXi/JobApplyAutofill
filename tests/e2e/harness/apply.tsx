@@ -89,7 +89,13 @@ function App() {
           <Label id="question_6" text="Why do you want to work at Acme?" required />
           <textarea id="question_6" required value={text('question_6')} onChange={(e) => set('question_6')(e.target.value)} />
         </div>
-        <ReactSelectField id="question_7" text="Which office would you prefer?" options={OFFICES} onChange={set('question_7')} />
+        <ReactSelectField
+          id="question_7"
+          text="Which office would you prefer?"
+          description="Most teams sit in New York or Oakland."
+          options={OFFICES}
+          onChange={set('question_7')}
+        />
         <ReactSelectField id="question_8" text="Have you ever been convicted of a felony?" options={YES_NO} onChange={set('question_8')} />
 
         <ReactSelectField id="gender" text="Gender" options={GENDER} onChange={set('gender')} />

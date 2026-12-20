@@ -155,11 +155,18 @@ describe('writeAnswer', () => {
 
 describe('whyNotSaved: what goes into the saved answers', () => {
   const JOB = { company: 'Acme', title: 'Robotics Engineer' };
-  const q = (label: string, kind: FieldDescriptor['kind'] = 'text'): FieldDescriptor => ({
+  const q = (label: string, kind: FieldDescriptor['kind'] = 'text', description?: string): FieldDescriptor => ({
     el: document.createElement('input'),
     label,
     kind,
     required: true,
+    ...(description ? { description } : {}),
+  });
+
+  it('a question that names this company only in its description is not saved', () => {
+    const header = (description: string) => q('CONFLICT OF INTEREST', 'radio', description);
+    expect(whyNotSaved(header('Have you had oversight of Acme’s business?'), 'other', JOB)).toBe('it is about this company or role');
+    expect(whyNotSaved(header('Have you worked for the U.S. government?'), 'other', JOB)).toBeUndefined();
   });
 
   it.each([

@@ -1,5 +1,5 @@
 // LLM 答案的缓存：同一页再点一次、或换一页遇到同一岗位的同一道题，不重复花钱。
-// key = SHA-256(模型 + 给模型看的资料 + 岗位 + 题目)：profile、简历或模型一变，key 就跟着变，不会拿到旧答案。
+// key = SHA-256(模型 + 系统提示词 + 给模型看的资料 + 岗位 + 题目)：profile、简历、模型或提示词一变，key 就跟着变，不会拿到旧答案。
 // 存在 storage.local，只有 background 读写；最多 300 条，30 天过期。
 
 import { storage } from 'wxt/utils/storage';

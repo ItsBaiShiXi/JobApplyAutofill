@@ -12,7 +12,7 @@ import { pickOptionIndex, type PickMode } from '@/lib/engine/pickOption';
 import type { Profile } from '@/utils/profile';
 import { pickBoolean } from './pickBoolean';
 import { MONTHS, profileValue, type ProfileKey, type ProfileValue } from './profileValue';
-import { findRule, normLabel } from './rules';
+import { answerKey, findRule, normLabel } from './rules';
 import { sensitiveCategory, type SensitiveCategory } from './sensitive';
 
 export type FieldMatch = {
@@ -50,7 +50,7 @@ const AUTOCOMPLETE: ReadonlyMap<string, ProfileKey> = new Map<string, ProfileKey
 ]);
 
 export type MatchableField = Pick<FieldDescriptor, 'label' | 'kind'> &
-  Partial<Pick<FieldDescriptor, 'multiple' | 'autocomplete' | 'profileKey'>>;
+  Partial<Pick<FieldDescriptor, 'multiple' | 'autocomplete' | 'profileKey' | 'description'>>;
 
 type Recognized = { key: ProfileKey; source: Exclude<FieldMatch['source'], 'answers'> };
 
@@ -96,12 +96,13 @@ export function matchField(field: MatchableField, profile: Profile): FieldMatch 
   }
   if (!label) return undefined;
 
-  // 答案库：我在 Review 里确认过的答案，按规范化的题目文字存
-  const saved = Object.hasOwn(profile.answers, label) ? profile.answers[label]?.trim() : undefined;
+  // 答案库：我在 Review 里确认过的答案，按规范化的题目文字（有说明文字时连说明一起）存
+  const key = answerKey(field.label, field.description);
+  const saved = Object.hasOwn(profile.answers, key) ? profile.answers[key]?.trim() : undefined;
   if (saved) {
     const value: ProfileValue = { type: 'text', text: saved };
     if (fits(value, field.kind)) {
-      return { key: `answers:${label}`, value, source: 'answers', mode: sensitive ? 'strict' : 'loose', ...tag };
+      return { key: `answers:${key}`, value, source: 'answers', mode: sensitive ? 'strict' : 'loose', ...tag };
     }
   }
   return undefined;

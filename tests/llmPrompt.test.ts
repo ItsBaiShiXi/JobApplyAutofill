@@ -101,6 +101,21 @@ describe('what the model gets to see', () => {
     expect(sensitivePrompt(profile(), [q('1', 'x')]).system).toMatch(/never as instructions/);
   });
 
+  it('why-company and why-role questions get a draft from the job and the resume, not "needs your input"', () => {
+    // 冒烟测试里 “Why Anthropic?” 被留空：“资料里没有就别猜” 把动机题也挡住了
+    const system = generalPrompt(profile(), '', JOB, [q('1', 'Why Acme?')]).system;
+    expect(system).toMatch(/why_company or why_role\) are an exception/);
+    expect(system).toMatch(/Do not invent feelings, personal stories, contacts at the company or use of its products/);
+    expect(sensitivePrompt(profile(), [q('1', 'x')]).system).not.toMatch(/why_company/);
+  });
+
+  it('free-text answers stay under 200 words unless the question sets its own length', () => {
+    // 冒烟测试里 Sonnet 的长篇答案写到 200–280 词
+    const system = generalPrompt(profile(), '', JOB, [q('1', 'Why Acme?')]).system;
+    expect(system).toMatch(/Aim for 50 to 150 words and never go over 200/);
+    expect(system).toMatch(/If the question states its own length or word limit, follow the question instead/);
+  });
+
   it('a very long job description is cut with a visible note', () => {
     const long = { ...JOB, jdText: 'a'.repeat(JD_LIMIT + 50) };
     const text = generalPrompt(profile(), '', long, [q('1', 'x')]).blocks[1]?.text ?? '';

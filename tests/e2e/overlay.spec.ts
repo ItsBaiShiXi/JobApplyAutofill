@@ -419,13 +419,13 @@ test('Review: Claude drafts the rest, sensitive answers wait for my tick, Apply 
     { question: 'Which office would you prefer?', answer: 'Remote', type: 'other', confidence: 0.9, edited: false },
   ]);
 
-  // 答案库：写进页面的答案存下来，和这家公司有关的（Why Acme）不存
+  // 答案库：写进页面的答案存下来（有说明文字的题连说明一起存），和这家公司有关的（Why Acme）不存
   await expect(review.getByRole('group', { name: /Which office/ })).toContainText('Written to the page and saved for next time.');
   await expect(review.getByRole('group', { name: /Why do you want/ })).toContainText(
     'Written to the page. Not saved for next time: it is about this company or role.',
   );
   await expect.poll(async () => (await savedProfile(context))?.answers).toEqual({
-    'which office would you prefer': 'Remote',
+    'which office would you prefer most teams sit in new york or oakland': 'Remote',
     'have you ever been convicted of a felony': 'No',
   });
   await expect(panel.getByText(/Answers not saved for next time/)).toHaveCount(0);

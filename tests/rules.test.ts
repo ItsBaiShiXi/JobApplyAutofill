@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FieldKind } from '@/lib/adapters/types';
 import { matchField } from '@/lib/mapping/fieldMatcher';
-import { findRule, normLabel } from '@/lib/mapping/rules';
+import { answerKey, findRule, normLabel } from '@/lib/mapping/rules';
 import { testProfile } from './testProfile';
 
 const keyOf = (label: string) => findRule(normLabel(label))?.key;
@@ -12,6 +12,22 @@ describe('normLabel', () => {
     expect(normLabel('LinkedIn (optional)')).toBe('linkedin');
     expect(normLabel('3. Email Address')).toBe('email address');
     expect(normLabel('U.S. WORK AUTHORIZATION')).toBe('u s work authorization');
+  });
+});
+
+describe('answerKey (the saved-answer key)', () => {
+  it('is the normalized question, plus the description when there is one', () => {
+    expect(answerKey('Q1. Why robots? (optional)')).toBe('why robots');
+    expect(answerKey('CONFLICT OF INTEREST', ' Have you worked for the  U.S. government? ')).toBe(
+      'conflict of interest have you worked for the u s government',
+    );
+    expect(answerKey('Why robots?', '')).toBe('why robots');
+    expect(answerKey('?', 'A description alone is not a question')).toBe('');
+  });
+
+  it('cuts the label and the description at the message limits first, so saving and matching agree', () => {
+    expect(answerKey('a'.repeat(2500))).toBe('a'.repeat(2000));
+    expect(answerKey('Q', 'b'.repeat(5000))).toBe(`q ${'b'.repeat(4000)}`);
   });
 });
 
