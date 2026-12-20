@@ -522,6 +522,12 @@ export interface AtsAdapter {
 
 **Generic 兜底**：其他 ATS（iCIMS、SmartRecruiters、Jobvite 等）只跑 `collectFields` + `fieldMatcher`，能填多少算多少，未填字段在浮层里高亮出来。
 
+- fixture（`fixtures/generic/`，2026-12-19 只读抓取）：Workable（`workable-crazymaple`）、JazzHR（`jazzhr-h2oai`）、Breezy（`breezy-lava`）。
+  - SmartRecruiters 的 oneclick-ui 和 Rippling 对无头浏览器显示反爬虫页，不绕过。
+  - Jobvite 先要同意数据使用条款才出表单；iCIMS 要先登录。这几家都没收。
+- 抓取时保留 `application/ld+json`（schema.org 的 JobPosting：岗位、公司、地点），浏览器不执行它。
+- Workable 会按访问者 IP 预填地址，抓下来的页面要把这个值换掉再提交（仓库是公开的）。
+
 ## 字段映射与 LLM 答题
 
 能用规则确定的字段一律走规则，LLM 只负责自由文本题和规则匹配不上的题。
@@ -776,6 +782,7 @@ priority 1–3，1 最高。
 
 - [x] Lever 采集 3 个 fixture（zoox、palantir、wealthfront，只读抓取）
 - [x] Ashby 采集 3 个 fixture（openai、notion、skydio，只读抓取；附页面自己请求到的表单定义 `.questions.json`）
+- [x] Generic 采集 3 个 fixture（Workable、JazzHR、Breezy，只读抓取）
 - [x] `adapters/lever.ts`：测试对照每张卡片的 baseTemplate，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍；Select2 学校下拉、联想输入框（Current location）、race + Hispanic 合在一题的 EEO 问卷
 - [x] 真实 Lever 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Lever」）
 - [x] `adapters/ashby.ts`：测试对照每页的 `.questions.json`，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍（2026-12-19）

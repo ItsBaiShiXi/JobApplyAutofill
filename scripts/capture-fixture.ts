@@ -1,5 +1,6 @@
 // 把真实的 ATS 申请页保存成测试用的 fixture（fixtures/<ats>/<company>.html）。
-// 只读取页面：不点击、不填写、不提交。保存前去掉 <script>，测试里不会执行别人的代码。
+// 只读取页面：不点击、不填写、不提交。保存前去掉 <script>，测试里不会执行别人的代码；
+// 只留 application/ld+json（schema.org 的 JobPosting，Generic 兜底从里面读岗位和公司，浏览器不会执行它）。
 // Greenhouse 页面另外从公开的 Job Board API 存一份 <company>.questions.json：
 // react-select 的选项只在菜单打开时才在 DOM 里，静态 HTML 里没有，测选项要用这份。
 // Ashby 页面加载时自己会请求表单定义（non-user-graphql?op=ApiJobPosting）：记下这个响应，
@@ -11,6 +12,7 @@
 //   npm run fixture -- https://job-boards.greenhouse.io/acme/jobs/123 fixtures/greenhouse/acme.html
 //   npm run fixture -- https://acme.com/careers?gh_jid=123 fixtures/greenhouse/acme-embed.html --frame greenhouse.io/embed
 //   npm run fixture -- https://jobs.ashbyhq.com/acme/<uuid>/application fixtures/ashby/acme.html
+//   npm run fixture -- https://apply.workable.com/acme/j/<id>/apply/ fixtures/generic/workable-acme.html
 import { chromium, type Frame } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -132,7 +134,8 @@ try {
 
   // 等表单渲染出来（新版 Greenhouse、Ashby 等是客户端渲染的）
   try {
-    await target.waitForSelector('input[type="file"], form input:not([type="hidden"])', { timeout: 30_000 });
+    // attached 而不是默认的 visible：Breezy 的文件框藏着、文本框不在 <form> 里
+    await target.waitForSelector('input[type="file"], form input:not([type="hidden"])', { state: 'attached', timeout: 30_000 });
   } catch {
     throw new Error(`no form found in ${target.url()}. Frames:\n${frameList()}`);
   }
@@ -152,7 +155,7 @@ try {
   });
   const html = await target.evaluate(() => {
     const root = document.documentElement.cloneNode(true) as HTMLElement;
-    root.querySelectorAll('script, noscript').forEach((el) => el.remove());
+    root.querySelectorAll('script:not([type="application/ld+json"]), noscript').forEach((el) => el.remove());
     return root.outerHTML;
   });
 
