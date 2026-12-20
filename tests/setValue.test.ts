@@ -97,6 +97,29 @@ describe('setText', () => {
     });
     expect(() => setText(name, 'Ada')).toThrow(/value was not accepted/);
   });
+
+  // Workable 的 intl-tel-input（separateDialCode）：输入 "+1 415 555 0100" 后，区号挪到旁边的国家按钮上
+  const separateDialCode = (dial: string) => {
+    const input = mount<HTMLInputElement>(
+      `<label for="p">Phone</label>
+       <div class="iti"><button class="iti__selected-country"><span class="iti__selected-dial-code">${dial}</span></button>
+       <input id="p" type="tel"></div>`,
+      '#p',
+    );
+    input.addEventListener('input', () => {
+      input.value = input.value.replace(/^\+1 (\d{3}) (\d{3}) (\d{4})$/, '$1-$2-$3');
+    });
+    return input;
+  };
+
+  it('accepts a phone number whose country code moved to the intl-tel-input country button', () => {
+    expect(setText(separateDialCode('+1'), '+1 415 555 0100')).toBe('415-555-0100');
+  });
+
+  it('rejects it when the country button shows another country code, or none', () => {
+    expect(() => setText(separateDialCode('+44'), '+1 415 555 0100')).toThrow(/value was not accepted/);
+    expect(() => setText(separateDialCode(''), '+1 415 555 0100')).toThrow(/value was not accepted/);
+  });
 });
 
 describe('native select', () => {

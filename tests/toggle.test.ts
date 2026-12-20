@@ -166,4 +166,34 @@ describe('ARIA radios (role=radio, aria-checked)', () => {
     const result = await fillField(page.field, testProfile(), { timeout: 50 });
     expect(result).toMatchObject({ status: 'unfilled', reason: 'the page did not take the click on "Yes"' });
   });
+
+  it('a label inside the radio is what gets clicked: the page listens to the hidden radio', async () => {
+    // Workable 的 YES/NO（真实页面上点外层 div 没反应）：role=radio > label > 藏着的 radio + 文字；
+    // 页面只听 radio 的 change，点 label 才会传到 radio
+    document.body.innerHTML = `
+      <span id="q">Are you legally authorized to work in the United States?</span>
+      <fieldset role="radiogroup" aria-labelledby="q">
+        <div role="radio" aria-checked="false"><label><input type="radio" name="a" value="true" aria-hidden="true"><span>YES</span></label></div>
+        <div role="radio" aria-checked="false"><label><input type="radio" name="a" value="false" aria-hidden="true"><span>NO</span></label></div>
+      </fieldset>`;
+    const radios = Array.from(document.querySelectorAll<HTMLElement>('[role=radio]'));
+    const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input'));
+    for (const input of inputs) {
+      input.addEventListener('change', () => {
+        radios.forEach((r, i) => r.setAttribute('aria-checked', String(inputs[i]?.checked)));
+      });
+    }
+    const field: FieldDescriptor = {
+      el: document.querySelector('fieldset') as HTMLElement,
+      label: 'Are you legally authorized to work in the United States?',
+      kind: 'radio',
+      required: true,
+      options: ['YES', 'NO'],
+      buttons: radios,
+    };
+    const result = await fillField(field, testProfile(), { timeout: 200 });
+    expect(result).toMatchObject({ status: 'filled', value: 'YES' });
+    expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    expect(inputs.map((i) => i.checked)).toEqual([true, false]);
+  });
 });

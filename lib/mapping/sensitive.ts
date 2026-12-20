@@ -8,12 +8,14 @@ export type SensitiveCategory = 'work_auth' | 'eeo' | 'background' | 'salary' | 
 
 const SENSITIVE: [RegExp, SensitiveCategory][] = [
   [
-    /\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand)|terms (and )?conditions|privacy (policy|notice)|ai (policy|guidelines?))\b/,
+    // 短信 / 营销订阅也是要我点头的（Breezy："By providing your phone number you agree to receive … text messages … opt out"）
+    /\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand)|you agree|terms (and )?conditions|privacy (policy|notice)|ai (policy|guidelines?)|opt (in|out)|text messages?|sms)\b/,
     'consent',
   ],
   [/\b(salary|compensation|pay range|expected pay|desired pay)\b/, 'salary'],
   [
-    /\b(visa|sponsor\w*|authori[sz]\w*|citizen\w*|h ?1 ?b|green card|permanent resident|immigration|itar|export controls?|u ?s persons?|clearance)\b/,
+    // eligible：Workable 的 "would you be legally eligible to begin employment immediately?"
+    /\b(visa|sponsor\w*|authori[sz]\w*|eligib\w*|right to work|work permit|citizen\w*|h ?1 ?b|green card|permanent resident|immigration|itar|export controls?|u ?s persons?|clearance)\b/,
     'work_auth',
   ],
   [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender|lgbt\w*)\b/, 'eeo'],

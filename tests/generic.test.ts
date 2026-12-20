@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { generic } from '@/lib/adapters/generic';
 import type { FieldDescriptor } from '@/lib/adapters/types';
+import { currentValue } from '@/lib/fill/fillForm';
 import { chooseOptionIndex, matchField } from '@/lib/mapping/fieldMatcher';
 import { testProfile } from './testProfile';
 
@@ -218,6 +219,14 @@ describe('real answers on the fixtures', () => {
     if (!match) throw new Error('no match');
     expect(chooseOptionIndex(match, field.options ?? [])).toBe(0);
     expect(field.inputs?.map((input) => input.type)).toEqual(['checkbox', 'checkbox']);
+  });
+
+  it('JazzHR: the "-- No answer --" default is no answer, so the questions are not skipped as already answered', () => {
+    // 真实页面上曾把这 9 道下拉题（包括工作授权身份）当成“已有答案”跳过，Review 里看不到
+    const selects = generic.collectFields(load('jazzhr-h2oai')).filter((f) => f.kind === 'select');
+    expect(selects).toHaveLength(9);
+    expect(selects.map((f) => f.options?.[0])).toEqual(Array(9).fill('-- No answer --'));
+    expect(selects.map(currentValue)).toEqual(Array(9).fill(undefined));
   });
 });
 

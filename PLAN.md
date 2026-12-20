@@ -552,6 +552,7 @@ export interface AtsAdapter {
 - 只用星号表示的必填也算（JazzHR 的 `<label>First Name<i>*</i></label>`，框上没有 `required`）。
 - ARIA 单选组（Workable）：`role=radiogroup` 里的 `role=radio` 是能点的选项，选中的 `aria-checked="true"`；藏起来的原生 radio 不收。
   - 写值走 `engine/toggle.ts`，和 Ashby 的 Yes/No 按钮共用。
+  - 选项里面套着 `<label>` 时点 label（Workable 的 YES/NO：role=radio > label > 藏着的 radio）。只点外层 div，点击传不到 radio，页面不认。
 - 只能选的 combobox（readonly，Workable 的 "Select an option…"）点开读全部选项来挑（`engine/combobox.ts` 的 `chooseListedOption`），不往里打字。
 - 简历框：题目、name、id、`data-ui` 里写着 resume / CV、又不是 cover letter 的文件框，藏着的也算。认不出就不传，不猜。
   - 上传后文件框里有这个文件就算传上了（`trustFileInput`）：页面不一定显示文件名。
@@ -562,6 +563,32 @@ export interface AtsAdapter {
 - 多步表单：换一步要再点 Fill；整页刷新的要再点 Fill this page。
 - Shadow DOM 里的表单。
 - 要登录的（iCIMS）。
+
+真实页面冒烟测试（2026-12-19，Workable / JazzHR / Breezy 各一页，假资料，只点 Fill 和 Fill again，没有提交）：
+
+- 做法：
+  - Playwright 点不到工具栏图标，拿不到 activeTab。所以在测试浏览器里复制一份扩展，给这三个网站加上读取权限。
+  - `fillPage` 从扩展自己的 popup.html 发出，和点 Fill this page 走同一条消息。
+  - 像提交的请求一律拦掉。拦下的只有 JazzHR 自带的统计请求（网址里带 apply）。
+- 结果：
+  - 三页都是 `mounted`，不会自动挂。
+  - 填上 8 / 8 / 4 题：名字、邮箱、电话、城市州邮编、LinkedIn、简历。
+  - 答案库里的假答案也填上了：Workable 只能选的下拉框、两种 ARIA 单选（选项套在 label 里的，和套在 label 外的）。
+  - 再点一次什么都不改；填完 10 秒内页面没改我们填的值。
+    - Workable 把简历传到它的 S3，Breezy 传到 `/api/portal/<公司>/upload`。两家都没有读简历回填。
+  - 投递记录三条（`ats: 'generic'`）。
+- 当场修的：
+  - JazzHR 下拉的默认项 "-- No answer --"（value `resumator_no_selection`）被当成已有答案，9 道题（包括工作授权身份）被跳过、Review 里看不到。现在算占位项（`engine/pickOption.ts`）。
+  - Workable 的电话用 intl-tel-input，区号单独显示：框里是 "415-555-0100"，"+1" 在国家按钮上。现在按 区号 + 框里的数字 核对（`engine/setValue.ts`）；国家按钮上是别的区号就不算写进去。
+  - Workable 的 YES/NO 点了没反应：见上面读题那条。
+  - 敏感题识别漏了两种写法：
+    - "would you be legally **eligible** to begin employment" 现在算工作授权；
+    - Breezy 的短信同意（"you agree to receive … text messages … opt out"）现在算同意类，不自动勾、以后也不交给 LLM。
+- 留给以后（现在都进 Review、标敏感，不会被乱填）：
+  - JazzHR "What is your current U.S. work authorization status?"：选项里有 "U.S. Citizen"，规则还不认这种问法。
+  - Workable 文本框形式的 sponsorship 题（now + future 合在一句）。
+  - Breezy 页面上没有公司名，记录里的公司是域名 `lava.breezy.hr`。
+- 真点工具栏图标、靠 activeTab 注入这一步没法自动测：我在 `npm run dev` 打开的浏览器里手动点过（Breezy 那一页），面板出来了。
 
 ## 字段映射与 LLM 答题
 
@@ -822,7 +849,8 @@ priority 1–3，1 最高。
 - [x] 真实 Lever 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Lever」）
 - [x] `adapters/ashby.ts`：测试对照每页的 `.questions.json`，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍（2026-12-19）
 - [x] `adapters/generic.ts`：popup 的 “Fill this page” 按需注入（activeTab，不加网站权限）；测试对照 `fixtures/generic/` 每道题，e2e 在真实 Chromium 里注入、填 Breezy 的页面、记投递记录（2026-12-19）
-- [ ] 真实 Generic 页面冒烟测试：只点 Fill，不提交
+- [x] 真实 Generic 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Generic」）
+- [x] 手动试一次：真点工具栏图标 → Fill this page（activeTab 自动测不了；Breezy 页面上面板出来了，2026-12-19）
 - [x] Yes/No 按钮组（`engine/toggle.ts`）和 ARIA combobox（`engine/combobox.ts`）的支持，e2e 在真实 React 上测过；日期选择器按 MM/DD/YYYY 写（2026-12-19）
 - [x] 真实 Ashby 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Ashby」）
 - [x] 全名：Lever 只有一个 name 字段，填 `personal.fullName`（名 + 姓）；用不着拆分

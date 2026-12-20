@@ -2,6 +2,8 @@
 //   - 按钮（Ashby 的 Yes/No）：aria-pressed="true"
 //   - ARIA 单选（role=radio，Workable 的单选题；原生 radio 藏在里面、aria-hidden）：aria-checked="true"
 // 已经选中的不再点：Ashby 的按钮再点一次会取消选中。
+// 选项里面套着 <label> 时点 label（Workable 的 YES/NO：role=radio > label > 藏着的 radio）：
+// 真人点的是选项上的文字，落在 label 上，label 再去点那个 radio，页面才收到 change；只点外层不会传进去。
 
 import { realClick } from './events';
 import { FillError } from './fillError';
@@ -26,7 +28,7 @@ export function pressedIndex(buttons: readonly Element[]): number | undefined {
 export async function pressToggle(button: HTMLElement, label: string, wait: WaitOptions = {}): Promise<void> {
   if (isPressed(button)) return;
   const text = button.textContent?.trim() ?? '';
-  realClick(button);
+  realClick(button.querySelector('label') ?? button);
   try {
     await waitFor(() => isPressed(button), {
       timeout: 2000,

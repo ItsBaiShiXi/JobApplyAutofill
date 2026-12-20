@@ -10,7 +10,8 @@ export function normText(text: string): string {
     .trim();
 }
 
-const PLACEHOLDER = /^(select|choose|please select|please choose)\b/;
+// 后半是整段相等才算：JazzHR 的默认项 "-- No answer --"（value="resumator_no_selection"）
+const PLACEHOLDER = /^(select|choose|please select|please choose)\b|^(no answer|no selection|none selected)$/;
 
 /** 规范化后的选项文字是不是空选项或 "Select..." 这类占位项 */
 export function isPlaceholderOption(normalized: string): boolean {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { normText, pickOption, pickOptionIndex } from '@/lib/engine/pickOption';
+import { isPlaceholderOption, normText, pickOption, pickOptionIndex } from '@/lib/engine/pickOption';
 
 type ApiField = { name: string; values: { label: string }[] };
 type ApiQuestion = { label: string; fields: ApiField[] };
@@ -43,6 +43,16 @@ describe('pickOptionIndex', () => {
     expect(pick(['Select...', 'Yes', 'No'], ['select'])).toBeUndefined();
     expect(pick(['', 'Yes'], [''])).toBeUndefined();
     expect(pick(['Please select', 'A'], ['please select'])).toBeUndefined();
+    // JazzHR 的默认项
+    expect(pick(['-- No answer --', 'Yes', 'No'], ['no answer'])).toBeUndefined();
+  });
+
+  it('"No answer" is a placeholder only as the whole option text', () => {
+    expect(isPlaceholderOption(normText('-- No answer --'))).toBe(true);
+    expect(isPlaceholderOption(normText('No selection'))).toBe(true);
+    expect(isPlaceholderOption(normText('No'))).toBe(false);
+    expect(isPlaceholderOption(normText('No answer provided by the candidate'))).toBe(false);
+    expect(pick(['-- No answer --', 'Yes', 'No'], ['No'])).toBe('No');
   });
 
   it('"no" does not match "not", "none" or "unknown"', () => {

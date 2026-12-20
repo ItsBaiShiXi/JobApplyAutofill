@@ -54,6 +54,14 @@ describe('sensitiveCategory', () => {
     ['ai policy for application', 'consent'],
     // 同意类优先：“我保证我有工作授权”也是要本人确认的声明
     ['i certify that i am authorized to work in the u s', 'consent'],
+    // 真实页面上漏过的写法（Generic 冒烟测试）
+    ['if offered a position with crazy maple studio would you be legally eligible to begin employment immediately', 'work_auth'],
+    ['do you have the right to work in the uk', 'work_auth'],
+    [
+      'by providing your phone number you agree to receive informational text messages from lava lava will send updates about your application via sms message data rates may apply reply stop to opt out at any time',
+      'consent',
+    ],
+    ['opt in to sms updates', 'consent'],
   ])('%s → %s', (label, category) => {
     expect(sensitiveCategory(label)).toBe(category);
   });
