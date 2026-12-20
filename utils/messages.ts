@@ -34,6 +34,8 @@ export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('openOptions') }),
   /** popup：在这个标签页上挂 Generic 兜底的浮层（只收扩展自己页面发来的） */
   z.object({ type: z.literal('fillPage'), tabId: z.number().int().nonnegative() }),
+  /** 浮层：这个岗位在队列里指定了哪份简历（队列在扩展的 IndexedDB 里，content script 读不到） */
+  z.object({ type: z.literal('queuedResume'), url: z.url() }),
   /** Review 里我确认过、写进页面的答案存进答案库（profile.answers）；url 是岗位页面，按它核对发送方 */
   z.object({
     type: z.literal('saveAnswers'),
@@ -59,7 +61,8 @@ export type Message = z.infer<typeof MessageSchema>;
  */
 export type PageOutcome = 'mounted' | 'supported' | 'no-form';
 
-export type Reply = { ok: true; page?: PageOutcome } | { ok: false; error: string };
+/** resumeId：queuedResume 的答案，队列里没指定就没有 */
+export type Reply = { ok: true; page?: PageOutcome; resumeId?: string } | { ok: false; error: string };
 
 /** generic.content 的 main 在每个 frame 里的返回值（executeScript 带回 background，照样要校验） */
 export const InjectResultSchema = z.discriminatedUnion('status', [

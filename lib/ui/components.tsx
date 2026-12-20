@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
-// options 页共用的几个小组件
+// 扩展页面（options、side panel）共用的几个小组件
 
 export function Section({
   title,

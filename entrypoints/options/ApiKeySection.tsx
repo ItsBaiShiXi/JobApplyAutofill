@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { getLlmModel, LLM_MODELS, setLlmModel, type LlmModel } from '@/lib/llm/models';
 import { clearApiKey, getApiKey, setApiKey } from '@/utils/db';
-import { Button, INPUT, Section, Status, errorMessage, type StatusMessage } from './ui';
+import { Button, INPUT, Section, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
 
 function mask(key: string): string {
   return key.length > 12 ? `${key.slice(0, 7)}…${key.slice(-4)}` : '••••';

@@ -13,7 +13,13 @@ export const test = base.extend<{ context: BrowserContext; extensionId: string }
     }
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium', // 新版 headless，支持加载扩展
-      args: [`--disable-extensions-except=${EXTENSION_PATH}`, `--load-extension=${EXTENSION_PATH}`],
+      args: [
+        `--disable-extensions-except=${EXTENSION_PATH}`,
+        `--load-extension=${EXTENSION_PATH}`,
+        // 保险：所有域名都解析不到，测试碰不到外网。context.route 应答的请求在 DNS 之前就处理了，不受影响；
+        // 扩展自己 tabs.create 开的标签页，第一个请求 Playwright 拦不到（sidepanel.spec.ts），有这条也出不去
+        '--host-resolver-rules=MAP * ~NOTFOUND',
+      ],
     });
     await use(context);
     await context.close();

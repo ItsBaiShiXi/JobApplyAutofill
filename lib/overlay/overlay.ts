@@ -303,14 +303,24 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
 
   async function refresh(): Promise<void> {
     if (state.busy) return;
-    const [profile, docs] = await Promise.all([deps.loadProfile(), deps.listResumes()]);
+    const [profile, docs, queuedResume] = await Promise.all([deps.loadProfile(), deps.listResumes(), queuedResumeId()]);
     if (env.signal.aborted || state.busy) return;
     state.job = adapter.getJobMeta(doc);
     state.profile = profile;
     state.resumes = docs.filter((d) => d.kind === 'resume');
-    state.choice = pickResume(state.resumes, { title: state.job.title });
+    state.choice = pickResume(state.resumes, { title: state.job.title, ...(queuedResume ? { resumeId: queuedResume } : {}) });
     renderResumes();
     render();
+  }
+
+  /** 队列里给这个岗位指定的简历（经 background 查）；问不到就当没指定，照常按标题挑 */
+  async function queuedResumeId(): Promise<string | undefined> {
+    try {
+      const reply = await deps.send({ type: 'queuedResume', url: doc.location.href });
+      return reply.ok ? reply.resumeId : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /** 这次 Fill 用的简历（之后下拉框可能被我改了） */

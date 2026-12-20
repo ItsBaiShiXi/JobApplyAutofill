@@ -122,7 +122,7 @@ export async function clearApiKey(): Promise<void> {
   await (await getDb()).delete('secrets', API_KEY);
 }
 
-// ---- 队列（Phase 4 再加导入、Open next 等） ----
+// ---- 队列 ----
 
 export async function putQueueItem(item: QueueItem): Promise<void> {
   await (await getDb()).put('queue', item);
@@ -133,29 +133,102 @@ export async function listQueue(status?: QueueStatus): Promise<QueueItem[]> {
   return status ? db.getAllFromIndex('queue', 'status', status) : db.getAll('queue');
 }
 
+/** 队列的顺序：priority 小的在前（1 最高），同优先级先导入的在前 */
+export function compareQueue(a: QueueItem, b: QueueItem): number {
+  return a.priority - b.priority || a.addedAt - b.addedAt;
+}
+
+/** 这个岗位在队列里的那一条（按 jobKey 对，JD 页、申请页、带跟踪参数的链接都算同一个） */
+export async function getQueueItem(url: string): Promise<QueueItem | undefined> {
+  return (await getDb()).get('queue', jobKey(url));
+}
+
+/** Open next 要打开的：还没打开过的里面排第一的 */
+export async function nextQueued(): Promise<QueueItem | undefined> {
+  return (await listQueue('queued')).sort(compareQueue)[0];
+}
+
+/** 改一条的状态；这条已经不在了返回 undefined */
+export async function setQueueStatus(id: string, status: QueueStatus): Promise<QueueItem | undefined> {
+  const db = await getDb();
+  const tx = db.transaction('queue', 'readwrite');
+  const item = await tx.store.get(id);
+  const updated = item && { ...item, status };
+  if (updated) await tx.store.put(updated);
+  await tx.done;
+  return updated;
+}
+
+export async function deleteQueueItem(id: string): Promise<void> {
+  await (await getDb()).delete('queue', id);
+}
+
+export type QueueImportResult = {
+  /** 新加进队列、等着打开的 */
+  added: number;
+  /** 新加进队列、但已经有投递记录的：状态照记录标成 filled / submitted，Open next 不会打开 */
+  alreadyApplied: number;
+  /** 队列里已经有了（或同一个文件里重复）：原来那条不动 */
+  duplicates: number;
+};
+
+/** 导入的岗位放进队列（一个事务）。已经有投递记录的岗位，记录里也记上 queueId */
+export async function importQueue(items: readonly QueueItem[]): Promise<QueueImportResult> {
+  const db = await getDb();
+  const tx = db.transaction(['queue', 'applications'], 'readwrite');
+  const queue = tx.objectStore('queue');
+  const applications = tx.objectStore('applications');
+  const result: QueueImportResult = { added: 0, alreadyApplied: 0, duplicates: 0 };
+  for (const item of items) {
+    // 同一个事务里刚写进去的也读得到：文件里重复的第二条在这里就算重复
+    if ((await queue.getKey(item.id)) !== undefined) {
+      result.duplicates++;
+      continue;
+    }
+    const applied = await applications.get(item.id);
+    if (applied) {
+      await queue.put({ ...item, status: applied.status });
+      await applications.put({ ...applied, queueId: item.id });
+      result.alreadyApplied++;
+    } else {
+      await queue.put(item);
+      result.added++;
+    }
+  }
+  await tx.done;
+  return result;
+}
+
 // ---- 投递记录 ----
 
 /**
  * 按 URL upsert：同一个岗位重复点 Fill 只更新这一条。
  * createdAt 保留第一次的；已经 submitted 的记录不会被降回 filled。
+ * 这个岗位在队列里：记录记上 queueId，队列那一条的状态跟着变成 filled / submitted（submitted 不降回去）
  */
 export async function upsertApplication(input: ApplicationInput, now: number = Date.now()): Promise<ApplicationRecord> {
   const id = jobKey(input.url); // URL 不合法会在开事务之前就抛错
   const db = await getDb();
-  const tx = db.transaction('applications', 'readwrite');
-  const existing = await tx.store.get(id);
+  const tx = db.transaction(['applications', 'queue'], 'readwrite');
+  const applications = tx.objectStore('applications');
+  const queue = tx.objectStore('queue');
+  const existing = await applications.get(id);
+  const queued = await queue.get(id);
   const submitted = existing?.status === 'submitted' || input.status === 'submitted';
   const record: ApplicationRecord = {
     ...input,
     id,
     companyKey: companyKey(input.company),
-    queueId: input.queueId ?? existing?.queueId,
+    queueId: queued?.id ?? input.queueId ?? existing?.queueId,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
     status: submitted ? 'submitted' : 'filled',
     submittedAt: submitted ? (existing?.submittedAt ?? input.submittedAt ?? now) : undefined,
   };
-  await tx.store.put(record);
+  await applications.put(record);
+  if (queued && queued.status !== 'submitted' && queued.status !== record.status) {
+    await queue.put({ ...queued, status: record.status });
+  }
   await tx.done;
   return record;
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { downloadText } from '@/lib/ui/download';
 import { exportProfileJson, parseProfileJson, profileTemplate } from '@/utils/profile';
 import { profileItem } from '@/utils/storage';
-import { Button, Section, Status, errorMessage, type StatusMessage } from './ui';
+import { Button, Section, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
 
 // v1 只有原始 JSON 编辑模式；表单模式以后需要再加。
 export function ProfileSection() {

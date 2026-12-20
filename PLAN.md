@@ -788,7 +788,7 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 ]
 ```
 
-导入时：按 URL hash 去重；按 URL 推断 `ats`；已经在 applications 里的 URL 直接标为 `skipped`。没写 `/apply` 后缀的 Lever 链接自动补上；Ashby 的 Overview 链接同样补上 `/application`。
+导入时：按 `jobKey(url)` 去重（队列里已有的那条不动）；按 URL 推断 `ats`；已经在 applications 里的 URL 按投递记录标成 `filled` / `submitted`（原计划标 `skipped`，2026-12-20 改了：照实显示投到哪一步，Open next 照样不会再打开）。没写 `/apply` 后缀的 Lever 链接自动补上；Ashby 的 Overview 链接同样补上 `/application`。只收 http(s) 链接；坏的那条单独报出来（“Job 4: url: must be an http(s) link”），不影响别的。
 
 **给 Duet 的搜索 prompt 模板**：
 
@@ -869,7 +869,13 @@ priority 1–3，1 最高。
 
 **Phase 4 · 队列 + Side panel**
 
-- [ ] side panel：队列列表、导入 JSON、Open next、按状态筛选
+- [x] side panel：队列列表、导入 JSON、Open next、按状态筛选（2026-12-20 完成）
+  - 导入在 `lib/queue/importJobs.ts`，打开在 `lib/queue/open.ts`（新标签页，状态记成 opened；Alt+Shift+N 以后也走这里），队列读写在 `utils/db.ts`
+  - Open next 按 priority（1 最高）、再按导入顺序挑还没打开过的；每条可以单独 Open / Skip（Back to queue）/ Remove
+  - Fill 记下投递时，队列里那一条跟着变成 filled（submitted 不降回去），投递记录记上 queueId；background 经 BroadcastChannel 通知，开着的 side panel 自己刷新
+  - 浮层经 background 问队列给这个岗位指定的简历（`queuedResume`，只回答岗位所在页面自己的），用它代替按标题挑
+  - popup 加了 “Open job queue”（`sidePanel.open` 只能在点击的那一下里调，窗口 id 先读好；e2e 点不了工具栏弹窗，2026-12-20 在真实 Chrome 里手动点过，能打开）
+  - e2e 发现：扩展自己 `tabs.create` 开的标签页，第一个请求 Playwright 的 `context.route` 拦不到，会真的连到外网（这次连到了 Greenhouse，一个 GET，没填没交）。修法：e2e 的 Chromium 加 `--host-resolver-rules=MAP * ~NOTFOUND`，所有域名都解析不到；测试里让 side panel 先开空白页再导航过去
 - [ ] 检测确认页，自动标记 submitted
 - [ ] 导出 `applications.csv`；快捷键 `Alt+Shift+F` / `Alt+Shift+N`
 - [ ] 同公司 30 天内投递数超过 3 个时警告

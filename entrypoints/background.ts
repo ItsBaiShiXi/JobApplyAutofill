@@ -2,7 +2,7 @@ import { handleAnswerPort } from '@/lib/background/answerPort';
 import { forgetTab } from '@/lib/background/fillPage';
 import { handleMessage } from '@/lib/background/handleMessage';
 
-// 消息路由；LLM 答题走长连接端口（Phase 3）；后续阶段加队列调度（Phase 4）。
+// 消息路由；LLM 答题走长连接端口（Phase 3）。队列的打开、导入在 side panel 里（lib/queue/），快捷键 Phase 4 再加。
 // MV3 service worker 空闲约 30 秒会被回收：不要用全局变量存状态，状态全部放 storage 或 IndexedDB。
 export default defineBackground(() => {
   console.log('[autofill] background started', { id: browser.runtime.id });

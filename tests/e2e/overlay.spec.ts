@@ -3,29 +3,11 @@
 // 断言：React state 真的更新、第二遍才出现的题也填了、薪资题没动、必填的确认题自动同意了、仲裁题等我在浮层里点、
 // 短信订阅留给我、从来没提交、投递记录写进了扩展的 IndexedDB。
 import type { BrowserContext, Page } from '@playwright/test';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { expect, openOptions, section, test } from './fixtures';
-import { applicationRecord, backgroundWorker, JOB_URL, savedProfile, seedStorage } from './seed';
-
-const HARNESS_DIR = fileURLToPath(new URL('../../.output/e2e-harness', import.meta.url));
-
-async function reactState(page: Page): Promise<Record<string, unknown>> {
-  return JSON.parse((await page.locator('#state').textContent()) ?? '{}') as Record<string, unknown>;
-}
+import { applicationRecord, backgroundWorker, JOB_URL, reactState, routeHarness, savedProfile, seedStorage } from './seed';
 
 test.beforeEach(async ({ context }) => {
-  if (!existsSync(join(HARNESS_DIR, 'apply.html'))) {
-    throw new Error('Harness is not built: run "npm run e2e" (it builds tests/e2e/harness first)');
-  }
-  // 只拦网页请求：chrome-extension:// 的请求（浮层的 CSS）要放行
-  await context.route(/^https?:\/\//, (route) => {
-    const url = new URL(route.request().url());
-    if (url.host !== 'job-boards.greenhouse.io') return route.abort();
-    if (url.pathname === '/acme/jobs/1') return route.fulfill({ path: join(HARNESS_DIR, 'apply.html') });
-    return route.fulfill({ path: join(HARNESS_DIR, url.pathname) });
-  });
+  await routeHarness(context);
 });
 
 test('Fill fills the form, agrees to the required acknowledgment, leaves salary, arbitration and opt-ins alone, never submits, and records the application', async ({

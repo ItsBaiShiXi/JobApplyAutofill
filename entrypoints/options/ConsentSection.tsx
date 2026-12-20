@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { autoAgreeItem } from '@/utils/storage';
-import { Button, Section, Status, errorMessage, type StatusMessage } from './ui';
+import { Button, Section, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
 
 // 同意类题：必答的确认类要不要由 Fill 自动选“同意”（lib/mapping/consent.ts）。
 // 改了要点 Save 才存，和选模型一样（不在勾的时候自动存）。仲裁协议不受这里影响：永远要我在浮层里点一下。

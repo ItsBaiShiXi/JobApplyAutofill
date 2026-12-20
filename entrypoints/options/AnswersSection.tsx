@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { profileItem } from '@/utils/storage';
-import { Button, INPUT, Section, Status, errorMessage, type StatusMessage } from './ui';
+import { Button, INPUT, Section, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
 
 // 答案库（profile.answers）：我在 Review 里确认过的答案，按规范化的题目存；Fill 遇到同样的题直接用。
 // 这里改答案、删答案，点 Save changes 才存（不在改的时候自动存）。清空一条答案等于删掉它。

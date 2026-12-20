@@ -1,9 +1,34 @@
 // e2e 共用：往扩展的 storage 里放假 profile 和两份简历，读扩展 IndexedDB 里的投递记录。
 // 都经 background service worker 做（扩展自己的 storage 和 IndexedDB，页面碰不到）。
-import type { BrowserContext, Worker } from '@playwright/test';
+// 还有：把 job-boards.greenhouse.io 换成本地的 harness 申请页（不访问外网）、读 harness 的 React state。
+import type { BrowserContext, Page, Worker } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { samplePdf } from './samplePdf';
 
 export const JOB_URL = 'https://job-boards.greenhouse.io/acme/jobs/1';
+
+const HARNESS_DIR = fileURLToPath(new URL('../../.output/e2e-harness', import.meta.url));
+
+/** job-boards.greenhouse.io 上的页面都换成 harness 里的文件（/acme/jobs/1 是申请页）；别的网站一律拦掉 */
+export async function routeHarness(context: BrowserContext): Promise<void> {
+  if (!existsSync(join(HARNESS_DIR, 'apply.html'))) {
+    throw new Error('Harness is not built: run "npm run e2e" (it builds tests/e2e/harness first)');
+  }
+  // 只拦网页请求：chrome-extension:// 的请求（浮层的 CSS）要放行
+  await context.route(/^https?:\/\//, (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== 'job-boards.greenhouse.io') return route.abort();
+    if (url.pathname === '/acme/jobs/1') return route.fulfill({ path: join(HARNESS_DIR, 'apply.html') });
+    return route.fulfill({ path: join(HARNESS_DIR, url.pathname) });
+  });
+}
+
+/** harness 申请页的 React state（页面把它印在 #state 里） */
+export async function reactState(page: Page): Promise<Record<string, unknown>> {
+  return JSON.parse((await page.locator('#state').textContent()) ?? '{}') as Record<string, unknown>;
+}
 
 // 假 profile（不是真人数据），和 tests/testProfile.ts 一样
 export const PROFILE = {

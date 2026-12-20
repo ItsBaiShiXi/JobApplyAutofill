@@ -3,7 +3,7 @@ import { editDoc } from '@/lib/docs/editDoc';
 import { downloadBlob } from '@/lib/ui/download';
 import { base64ToBytes, bytesToBase64 } from '@/utils/base64';
 import { deleteDoc, getDoc, listDocs, saveDoc, type DocKind, type DocMeta } from '@/utils/storage';
-import { Button, INPUT, Section, Status, errorMessage, type StatusMessage } from './ui';
+import { Button, INPUT, Section, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
 
 const KIND_LABEL: Record<DocKind, string> = {
   resume: 'Resume',
