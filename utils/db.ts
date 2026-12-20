@@ -19,6 +19,8 @@ export type QueueItem = {
   priority: number;
   source: 'duet' | 'manual';
   status: QueueStatus;
+  /** 标成 submitted 之前的状态：撤回（undoSubmitted）时恢复 */
+  beforeSubmitted?: QueueStatus;
   notes?: string;
   addedAt: number;
 };
@@ -231,6 +233,65 @@ export async function upsertApplication(input: ApplicationInput, now: number = D
   }
   await tx.done;
   return record;
+}
+
+/** markSubmitted 这次改了哪边（本来就是 submitted 的不算） */
+export type SubmittedChange = { application: boolean; queue: boolean };
+
+/**
+ * 标成 submitted：投递记录和队列里那一条，有哪个改哪个；submittedAt 记这一次，已经 submitted 的不动。
+ * onlyFilled：经 Fill 填过（有投递记录）才标。确认页自动标用它：没在这里填过的岗位不猜
+ */
+export async function markSubmitted(
+  url: string,
+  { onlyFilled }: { onlyFilled: boolean },
+  now: number = Date.now(),
+): Promise<SubmittedChange> {
+  const id = jobKey(url);
+  const tx = (await getDb()).transaction(['applications', 'queue'], 'readwrite');
+  const applications = tx.objectStore('applications');
+  const queue = tx.objectStore('queue');
+  const change: SubmittedChange = { application: false, queue: false };
+  const existing = await applications.get(id);
+  if (existing || !onlyFilled) {
+    if (existing && existing.status !== 'submitted') {
+      await applications.put({ ...existing, status: 'submitted', submittedAt: now, updatedAt: now });
+      change.application = true;
+    }
+    const queued = await queue.get(id);
+    if (queued && queued.status !== 'submitted') {
+      await queue.put({ ...queued, status: 'submitted', beforeSubmitted: queued.status });
+      change.queue = true;
+    }
+  }
+  await tx.done;
+  return change;
+}
+
+/**
+ * 撤回 submitted（手点错了，或确认页认错了），只在扩展页面里用：投递记录回到 filled、去掉 submittedAt；
+ * 队列那一条回到标之前的状态（不知道的：有投递记录是 filled，没有是 queued）。
+ * 返回队列那一条现在的状态；它不在队列里、或者本来就不是 submitted，返回 undefined
+ */
+export async function undoSubmitted(url: string, now: number = Date.now()): Promise<QueueStatus | undefined> {
+  const id = jobKey(url);
+  const tx = (await getDb()).transaction(['applications', 'queue'], 'readwrite');
+  const applications = tx.objectStore('applications');
+  const queue = tx.objectStore('queue');
+  const existing = await applications.get(id);
+  if (existing?.status === 'submitted') {
+    const { submittedAt: _submittedAt, ...rest } = existing;
+    await applications.put({ ...rest, status: 'filled', updatedAt: now });
+  }
+  const queued = await queue.get(id);
+  let restored: QueueStatus | undefined;
+  if (queued?.status === 'submitted') {
+    const { beforeSubmitted, ...rest } = queued;
+    restored = beforeSubmitted ?? (existing ? 'filled' : 'queued');
+    await queue.put({ ...rest, status: restored });
+  }
+  await tx.done;
+  return restored;
 }
 
 export async function getApplication(url: string): Promise<ApplicationRecord | undefined> {

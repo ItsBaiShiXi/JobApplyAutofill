@@ -2,9 +2,11 @@ import '@/lib/overlay/overlay.css';
 import { atsFromUrl, ATS_MATCHES } from '@/lib/adapters/ats';
 import { detectAdapter } from '@/lib/adapters';
 import { waitFor } from '@/lib/engine/waitFor';
+import { reportConfirmation } from '@/lib/fill/submitted';
 import { createOverlayUi, keepAttached } from '@/lib/overlay/attach';
 
 // 检测 ATS → 等申请表出来 → 挂 Shadow DOM 浮层 → 等我点 Fill（PLAN「填表主流程」）。
+// 提交后跳到确认页（Greenhouse 的 /confirmation、Lever 的 /thanks）：报告给 background，岗位标成 submitted。
 // allFrames：公司官网内嵌的 Greenhouse iframe 里也跑；浮层只挂在有申请表的那个 frame 里。
 // 别的网站不自动挂，由我点工具栏里的 “Fill this page” 按需注入 generic.content。
 export default defineContentScript({
@@ -29,13 +31,15 @@ export default defineContentScript({
     const ui = await createOverlayUi(ctx, adapter);
 
     // 表单是 React 渲染的，document_idle 时可能还没出来；从岗位列表点进岗位是站内跳转、页面不重新加载，
-    // 所以网址一变就拿掉旧浮层，等新页面的申请表出来再挂（上一个岗位的结果不能留在新岗位上）
+    // 所以网址一变就拿掉旧浮层，等新页面的申请表出来再挂（上一个岗位的结果不能留在新岗位上）。
+    // 站内跳转时 WXT 在 Navigation API 的 navigate 事件里通知，那时 location.href 还是旧网址：用事件给的新网址
     let round = 0;
     let mounted = false;
-    const mountWhenFormAppears = async () => {
+    const mountWhenFormAppears = async (href: string) => {
       const mine = ++round;
       mounted = false;
       ui.remove();
+      if (reportConfirmation(href)) return; // 确认页上没有申请表，不用等
       try {
         await waitFor(() => adapter.isApplicationForm(document), {
           signal: ctx.signal,
@@ -51,7 +55,7 @@ export default defineContentScript({
     };
 
     keepAttached(ctx, ui, () => mounted);
-    ctx.addEventListener(window, 'wxt:locationchange', () => void mountWhenFormAppears());
-    await mountWhenFormAppears();
+    ctx.addEventListener(window, 'wxt:locationchange', (event) => void mountWhenFormAppears(event.newUrl.href));
+    await mountWhenFormAppears(location.href);
   },
 });

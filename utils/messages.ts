@@ -14,7 +14,10 @@ const LlmAnswerSchema = z.object({
   edited: z.boolean(),
 });
 
-/** 一次 Fill 的结果。content script 只能记成 filled；submitted 由我在扩展页面里标 */
+/**
+ * 一次 Fill 的结果。content script 只能记成 filled；submitted 由我在 side panel 里标，
+ * 或者由 background 按确认页的网址自己判断（confirmationPage）
+ */
 const FillRecordSchema = z.object({
   url: z.url(),
   company: z.string().max(300),
@@ -36,6 +39,11 @@ export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('fillPage'), tabId: z.number().int().nonnegative() }),
   /** 浮层：这个岗位在队列里指定了哪份简历（队列在扩展的 IndexedDB 里，content script 读不到） */
   z.object({ type: z.literal('queuedResume'), url: z.url() }),
+  /**
+   * 页面跳到了提交后的确认页（lib/adapters/confirmation.ts）：url 是这一页的网址。
+   * background 自己再认一遍网址，这个岗位经 Fill 填过才标成 submitted
+   */
+  z.object({ type: z.literal('confirmationPage'), url: z.url() }),
   /** Review 里我确认过、写进页面的答案存进答案库（profile.answers）；url 是岗位页面，按它核对发送方 */
   z.object({
     type: z.literal('saveAnswers'),
@@ -61,8 +69,10 @@ export type Message = z.infer<typeof MessageSchema>;
  */
 export type PageOutcome = 'mounted' | 'supported' | 'no-form';
 
-/** resumeId：queuedResume 的答案，队列里没指定就没有 */
-export type Reply = { ok: true; page?: PageOutcome; resumeId?: string } | { ok: false; error: string };
+/** resumeId：queuedResume 的答案，队列里没指定就没有。submitted：confirmationPage 这次把投递记录标成了 submitted */
+export type Reply =
+  | { ok: true; page?: PageOutcome; resumeId?: string; submitted?: boolean }
+  | { ok: false; error: string };
 
 /** generic.content 的 main 在每个 frame 里的返回值（executeScript 带回 background，照样要校验） */
 export const InjectResultSchema = z.discriminatedUnion('status', [

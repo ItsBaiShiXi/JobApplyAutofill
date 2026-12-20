@@ -254,6 +254,7 @@ type QueueItem = {
   priority: number;
   source: "duet" | "manual";
   status: "queued" | "opened" | "filled" | "submitted" | "skipped" | "error";
+  beforeSubmitted?: QueueItem["status"];  // 标成 submitted 之前的状态，撤回时恢复
   notes?: string;
   addedAt: number;
 };
@@ -751,7 +752,7 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 
 | 界面 | 位置 | 功能 |
 | --- | --- | --- |
-| 页内浮层 | content script 挂一个 Shadow DOM 容器到页面右下角，样式不会和页面互相污染 | 显示检测到的 ATS 和岗位；简历下拉选择（默认是自动挑的那份，显示理由）；按钮 Fill / Review answers / Mark submitted / Skip；填完后显示“已填 N 个，未填 M 个”，点未填项会滚动到对应字段并高亮 |
+| 页内浮层 | content script 挂一个 Shadow DOM 容器到页面右下角，样式不会和页面互相污染 | 显示检测到的 ATS 和岗位；简历下拉选择（默认是自动挑的那份，显示理由）；按钮 Fill / Review answers（Mark submitted 和 Skip 在 side panel 里）；填完后显示“已填 N 个，未填 M 个”，点未填项会滚动到对应字段并高亮 |
 
 浮层的实现（Phase 1，`lib/overlay/`）：
 
@@ -761,12 +762,12 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 - 面板内容：岗位和公司、简历下拉 + 理由、Fill（没有 profile 时禁用，显示 “Open Settings”）、Highlight fields 开关、`role="status"` 的统计（“Filled N · already had a value K · not filled M”）、简历上传结果、没填的题和填了的敏感题两个列表；点列表里的题会滚过去、聚焦、闪几下（尊重 prefers-reduced-motion）
 - Shadow DOM 是 open 的，页面脚本摸得到按钮：按钮只响应 `isTrusted` 的真实点击，页面不能替我点 Fill 把 profile 填进去读走
 - debug 高亮（`highlight.ts`）：页面里加一个 `<style>`，字段上加 `data-autofill-state` 和 `title`（题目 + 状态 + profile key / 原因），关掉时原样还原。Fill 之前标“认出来了”（紫），之后按结果：绿实线 = 填了，灰点线 = 本来有值，红虚线 = 没填；蓝色留给 Phase 3 的 LLM 答案。状态不只靠颜色，线型和 title 都不同
-- content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点（或 Fill this page 放行过的网站）发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled；`openOptions` 打开设置页；`fillPage` 只收扩展自己页面（popup）发来的
+- content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点（或 Fill this page 放行过的网站）发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled（submitted 由 `confirmationPage` 经 background 按网址判断，或我在 side panel 里标）；`openOptions` 打开设置页；`fillPage` 只收扩展自己页面（popup）发来的
 | Side panel | `chrome.sidePanel`，在多个标签页之间保持打开 | 队列列表（按状态筛选）；导入 JSON / CSV；"Open next" 按钮；投递记录；导出 CSV |
 | Options 页 | 独立页面 | 编辑 profile（表单 + 原始 JSON 两种模式）；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
 | Popup | 工具栏图标 | Fill this page（没有专门 adapter 的网站）；今天已投数量、打开 side panel、全局启用/暂停 |
 
-快捷键（`commands`）：`Alt+Shift+F` 填当前页，`Alt+Shift+N` 打开队列中的下一个岗位。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），可以检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted。
+快捷键（`commands`）：`Alt+Shift+F` 填当前页，`Alt+Shift+N` 打开队列中的下一个岗位。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted（Phase 4 已做）。
 
 ## 与 Duet 搜索 / tracker 集成
 
@@ -876,7 +877,14 @@ priority 1–3，1 最高。
   - 浮层经 background 问队列给这个岗位指定的简历（`queuedResume`，只回答岗位所在页面自己的），用它代替按标题挑
   - popup 加了 “Open job queue”（`sidePanel.open` 只能在点击的那一下里调，窗口 id 先读好；e2e 点不了工具栏弹窗，2026-12-20 在真实 Chrome 里手动点过，能打开）
   - e2e 发现：扩展自己 `tabs.create` 开的标签页，第一个请求 Playwright 的 `context.route` 拦不到，会真的连到外网（这次连到了 Greenhouse，一个 GET，没填没交）。修法：e2e 的 Chromium 加 `--host-resolver-rules=MAP * ~NOTFOUND`，所有域名都解析不到；测试里让 side panel 先开空白页再导航过去
-- [ ] 检测确认页，自动标记 submitted
+- [x] 检测确认页，自动标记 submitted（2026-12-20 完成）
+  - 只看网址（`lib/adapters/confirmation.ts`）：Greenhouse `/<公司>/jobs/<id>/confirmation`、内嵌 `/embed/job_app/confirmation?for=&token=`，Lever `/<公司>/<id>/thanks`。没有真的投递，格式是从搜索引擎收录的真实确认页上看的（各十几个公司，都是这个格式）；确认页上的文字公司可以自己改，不看
+  - Ashby 提交后网址不变、成功提示是公司自己写的文字，不自动认
+  - content script 在确认页上（整页跳转或站内 pushState）只报告网址；background 自己再认一遍网址、核对发送方，这个岗位经 Fill 填过（有投递记录）才把记录和队列都标成 submitted，side panel 跟着变。没在这里填过的不猜
+  - side panel 的卡片加了 “Mark submitted”，手动标（Ashby、别的网站、认不出来的）；只改队列，不凭空造投递记录。原计划放在浮层里，改到 side panel：页面发来的消息不能自己说“已提交”
+  - Submitted 的卡片有 “Undo submitted”（自动标的、手动标的都能撤回）：队列回到标之前的状态（`beforeSubmitted`；不知道的话，有投递记录是 filled，没有是 queued），投递记录回到 filled、去掉 submittedAt。只有扩展页面能撤回，页面发不来这种消息
+  - 坑：WXT 的 `wxt:locationchange` 在 Navigation API 的 navigate 事件里发，那时 `location.href` 还是旧网址，要用事件给的 `newUrl`
+  - 第一次真的在 Greenhouse / Lever 上提交时，看一眼 side panel 里那一条有没有自己变成 Submitted
 - [ ] 导出 `applications.csv`；快捷键 `Alt+Shift+F` / `Alt+Shift+N`
 - [ ] 同公司 30 天内投递数超过 3 个时警告
 
@@ -910,7 +918,7 @@ priority 1–3，1 最高。
 - MV3 service worker 大约 30 秒空闲就会被回收 → 不要在 background 里用全局变量存状态，状态全部放 storage 或 IndexedDB
 - `all_frames` 会在页面的每个 iframe 里都注入一次 → 入口处先用 `detect` 判断，不匹配就直接 return，浮层只在表单所在的 frame 里挂
 - 必填标记有时写在 label 外面（用 `aria-required` 或一个单独的 `*` span）→ `required` 要合并多个来源判断
-- 各家提交后的确认页 URL 不统一 → 自动标记 submitted 的规则要先在真实投递里确认，再写进 adapter
+- 各家提交后的确认页 URL 不统一 → 自动标记 submitted 只收在真实确认页上见过的格式（Phase 4 用搜索引擎收录的确认页核对过），认不出来的在 side panel 里手动标；第一次真实投递时再确认一遍
 
 ## 风险、合规与安全
 

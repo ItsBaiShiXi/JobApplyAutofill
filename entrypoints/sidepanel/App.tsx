@@ -9,17 +9,22 @@ import {
   deleteQueueItem,
   importQueue,
   listQueue,
+  markSubmitted,
   setQueueStatus,
+  undoSubmitted,
   type QueueItem,
   type QueueStatus,
 } from '@/utils/db';
 
-// side panel：岗位队列。导入 Duet 的 JSON、按状态筛选、Open next（按优先级打开下一个）、单条打开 / 跳过 / 移除。
-// 在各个标签页之间一直开着；Fill 记下投递、别处打开岗位时，经 BroadcastChannel 收到通知重新读（lib/queue/changes.ts）。
+// side panel：岗位队列。导入 Duet 的 JSON、按状态筛选、Open next（按优先级打开下一个）、单条打开 / 跳过 / 移除 / 标成已提交（可撤回）。
+// 在各个标签页之间一直开着；Fill 记下投递、别处打开岗位、确认页自动标 submitted 时，
+// 经 BroadcastChannel 收到通知重新读（lib/queue/changes.ts）。
 
 type Filter = 'all' | QueueStatus;
 
 const SKIPPABLE: ReadonlySet<QueueStatus> = new Set(['queued', 'opened', 'error']);
+/** 手动标已提交：确认页认不出来的（Ashby、别的网站）靠它；跳过的先放回队列 */
+const SUBMITTABLE: ReadonlySet<QueueStatus> = new Set(['queued', 'opened', 'filled', 'error']);
 
 export default function App() {
   const [items, setItems] = useState<QueueItem[] | null>(null); // null = 还在读
@@ -257,6 +262,36 @@ function JobCard({
               Skip{which}
             </Button>
           )
+        )}
+        {SUBMITTABLE.has(item.status) && (
+          <Button
+            small
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await markSubmitted(item.url, { onlyFilled: false });
+                return { tone: 'ok', text: `Marked submitted: ${name}.` };
+              })
+            }
+          >
+            Mark submitted{which}
+          </Button>
+        )}
+        {item.status === 'submitted' && (
+          <Button
+            small
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const restored = await undoSubmitted(item.url);
+                return restored
+                  ? { tone: 'ok', text: `${name}: back to ${STATUS_LABEL[restored]}.` }
+                  : { tone: 'info', text: `${name} was not marked submitted.` };
+              })
+            }
+          >
+            Undo submitted{which}
+          </Button>
         )}
         <Button
           small

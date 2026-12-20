@@ -99,6 +99,8 @@ describe('handleMessage: recordFill', () => {
       { type: 'recordFill', record: { ...record(), status: 'submitted' } },
       { type: 'recordFill', record: { ...record(), filledFields: -1 } },
       { type: 'recordFill', record: { ...record(), url: 'not a url' } },
+      { type: 'confirmationPage' },
+      { type: 'confirmationPage', url: 'not a url' },
     ];
     for (const message of bad) {
       expect(await handleMessage(message, from(JOB))).toEqual({ ok: false, error: 'malformed message' });

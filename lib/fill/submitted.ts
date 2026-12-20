@@ -1,0 +1,19 @@
+// 提交之后：页面跳到 ATS 的确认页时告诉 background，由它把这个岗位标成 submitted。
+// 只报告看到了哪个网址，不点任何按钮；认不认、标不标由 background 按网址和投递记录自己判断。
+
+import { confirmedJobUrl } from '@/lib/adapters/confirmation';
+import { sendMessage, type Message, type Reply } from '@/utils/messages';
+
+/** 这一页是确认页就报告给 background（不等结果）；返回是不是确认页 */
+export function reportConfirmation(href: string, send: (message: Message) => Promise<Reply> = sendMessage): boolean {
+  if (!confirmedJobUrl(new URL(href))) return false;
+  void send({ type: 'confirmationPage', url: href }).then(
+    (reply) => {
+      if (!reply.ok) console.warn('[autofill] confirmation page not recorded:', reply.error);
+      else if (reply.submitted) console.log('[autofill] confirmation page: marked the job submitted');
+      else console.log('[autofill] confirmation page: nothing to mark (not filled here, or already submitted)');
+    },
+    (error: unknown) => console.warn('[autofill] confirmation page not recorded:', error),
+  );
+  return true;
+}

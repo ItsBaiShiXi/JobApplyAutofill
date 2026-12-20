@@ -1,11 +1,12 @@
 // background 的消息处理：校验发送方和内容，再写 IndexedDB。
 // 投递记录只接受 ATS 页面（或我点过 “Fill this page” 的网站）发来的、记的是同一个站点上的岗位，别的页面不能借道写入
-// （lib/background/sender.ts）。答案库、队列里指定的简历同一条规则。LLM 答题走长连接端口，见 answerPort.ts。
+// （lib/background/sender.ts）。答案库、队列里指定的简历、确认页同一条规则。LLM 答题走长连接端口，见 answerPort.ts。
 
 import type { Browser } from 'wxt/browser';
 import { browser } from 'wxt/browser';
+import { confirmedJobUrl } from '@/lib/adapters/confirmation';
 import { announceQueueChange } from '@/lib/queue/changes';
-import { getQueueItem, upsertApplication } from '@/utils/db';
+import { getQueueItem, markSubmitted, upsertApplication } from '@/utils/db';
 import { MessageSchema, type Reply } from '@/utils/messages';
 import { saveAnswers } from './answerLibrary';
 import { fillPage } from './fillPage';
@@ -36,6 +37,16 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
       if (!(await speaksForJob(sender, message.url))) return { ok: false, error: 'the job does not belong to the page that asked' };
       const resumeId = (await getQueueItem(message.url))?.resumeId;
       return resumeId ? { ok: true, resumeId } : { ok: true };
+    }
+    case 'confirmationPage': {
+      if (!(await speaksForJob(sender, message.url))) return { ok: false, error: 'the page is not the one that sent it' };
+      // 网址是不是确认页、是哪个岗位，这里自己认，不信页面说的
+      const job = confirmedJobUrl(new URL(message.url));
+      if (!job) return { ok: false, error: 'not a confirmation page' };
+      const change = await markSubmitted(job, { onlyFilled: true });
+      if (change.queue) announceQueueChange(); // 开着的 side panel 跟着变成 Submitted
+      if (change.application) console.log('[autofill] marked submitted', job);
+      return { ok: true, submitted: change.application };
     }
     case 'saveAnswers':
       if (!(await speaksForJob(sender, message.url))) {

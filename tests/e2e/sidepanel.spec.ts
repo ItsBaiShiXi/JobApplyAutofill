@@ -3,7 +3,7 @@
 // 在申请页上 Fill 之后队列自己变成 Filled（background 经 BroadcastChannel 通知）、筛选、跳过 / 放回 / 移除、重复导入。
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { JOB_URL, reactState, routeHarness, seedStorage } from './seed';
+import { JOB_URL, importJobs, openQueue, reactState, routeHarness, seedStorage } from './seed';
 
 const LEVER_JD = 'https://jobs.lever.co/acme/1b2c3d4e-0000-4000-8000-000000000001';
 
@@ -21,11 +21,6 @@ const JOBS = [
   { url: 'javascript:alert(1)', company: 'Evil', title: 'Nope' },
   { url: `${JOB_URL}?utm_source=duet`, company: 'Acme', title: 'Robotics Software Engineer' }, // 同一个岗位
 ];
-
-async function openQueue(page: Page, extensionId: string): Promise<void> {
-  await page.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-  await expect(page.getByRole('heading', { name: 'Job queue' })).toBeVisible();
-}
 
 type TabsApi = { create(props: { url?: string; active?: boolean }): Promise<{ id?: number }>; update(id: number, props: { url: string }): Promise<unknown> };
 
@@ -50,14 +45,6 @@ async function openTabsThroughRoutes(page: Page): Promise<void> {
 
 async function tabsCreated(page: Page): Promise<unknown[]> {
   return page.evaluate(() => (globalThis as unknown as { __tabsCreated: unknown[] }).__tabsCreated);
-}
-
-async function importJobs(page: Page, jobs: unknown): Promise<void> {
-  await page.getByLabel('Import jobs (JSON)…').setInputFiles({
-    name: 'jobs-2026-12-20.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(jobs)),
-  });
 }
 
 test.beforeEach(async ({ context }) => {
