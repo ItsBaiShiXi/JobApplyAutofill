@@ -767,7 +767,7 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 | Options 页 | 独立页面 | 编辑 profile（表单 + 原始 JSON 两种模式）；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
 | Popup | 工具栏图标 | Fill this page（没有专门 adapter 的网站）；今天已投数量、打开 side panel、全局启用/暂停 |
 
-快捷键（`commands`）：`Alt+Shift+F` 填当前页，`Alt+Shift+N` 打开队列中的下一个岗位。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted（Phase 4 已做）。
+快捷键（`commands`）：`Alt+Shift+F` 填当前页，`Alt+Shift+J` 打开队列中的下一个岗位（原计划 `Alt+Shift+N`，Chrome 不分配给扩展，见 Phase 4）。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted（Phase 4 已做）。
 
 ## 与 Duet 搜索 / tracker 集成
 
@@ -803,7 +803,7 @@ resume 从 [resume-swe, resume-robotics] 里选：机器人、自动驾驶、感
 priority 1–3，1 最高。
 ```
 
-**状态回写**：side panel 的 "Export" 导出 `applications.csv`（company, title, url, ats, resume, status, submittedAt, unfilled\_count）。这份 CSV 同时也是 tracker；如果以后想在 Google Sheet 里维护，v2 再加一个往 Sheet 追加行的同步。
+**状态回写**：side panel 的 "Export" 导出 `applications.csv`（company, title, url, ats, resume, status, filledAt, submittedAt, unfilled\_count；url 是 jobKey）。这份 CSV 同时也是 tracker；如果以后想在 Google Sheet 里维护，v2 再加一个往 Sheet 追加行的同步。
 
 ## 分阶段里程碑与任务清单
 
@@ -871,7 +871,7 @@ priority 1–3，1 最高。
 **Phase 4 · 队列 + Side panel**
 
 - [x] side panel：队列列表、导入 JSON、Open next、按状态筛选（2026-12-20 完成）
-  - 导入在 `lib/queue/importJobs.ts`，打开在 `lib/queue/open.ts`（新标签页，状态记成 opened；Alt+Shift+N 以后也走这里），队列读写在 `utils/db.ts`
+  - 导入在 `lib/queue/importJobs.ts`，打开在 `lib/queue/open.ts`（新标签页，状态记成 opened；快捷键 Alt+Shift+J 也走这里），队列读写在 `utils/db.ts`
   - Open next 按 priority（1 最高）、再按导入顺序挑还没打开过的；每条可以单独 Open / Skip（Back to queue）/ Remove
   - Fill 记下投递时，队列里那一条跟着变成 filled（submitted 不降回去），投递记录记上 queueId；background 经 BroadcastChannel 通知，开着的 side panel 自己刷新
   - 浮层经 background 问队列给这个岗位指定的简历（`queuedResume`，只回答岗位所在页面自己的），用它代替按标题挑
@@ -885,7 +885,12 @@ priority 1–3，1 最高。
   - Submitted 的卡片有 “Undo submitted”（自动标的、手动标的都能撤回）：队列回到标之前的状态（`beforeSubmitted`；不知道的话，有投递记录是 filled，没有是 queued），投递记录回到 filled、去掉 submittedAt。只有扩展页面能撤回，页面发不来这种消息
   - 坑：WXT 的 `wxt:locationchange` 在 Navigation API 的 navigate 事件里发，那时 `location.href` 还是旧网址，要用事件给的 `newUrl`
   - 第一次真的在 Greenhouse / Lever 上提交时，看一眼 side panel 里那一条有没有自己变成 Submitted
-- [ ] 导出 `applications.csv`；快捷键 `Alt+Shift+F` / `Alt+Shift+N`
+- [x] 导出 `applications.csv`；快捷键 `Alt+Shift+F` / `Alt+Shift+J`（2026-12-20 完成）
+  - side panel 的 “Export applications.csv”（`lib/queue/exportCsv.ts`）：列是 company, title, url, ats, resume, status, filledAt, submittedAt, unfilled_count（比原计划多了 filledAt：只填了没交的也知道是哪天）。url 用 jobKey（去掉跟踪参数和内嵌 iframe 的 token），和队列去重同一个 key；时间是本地 “YYYY-MM-DD HH:MM”；RFC 4180 转义、CRLF、开头 BOM（Excel 按 UTF-8 读）；以 = + - @ 开头的格前面加 '（防 CSV 公式注入，公司名和职位来自招聘页面）
+  - 快捷键在 `lib/background/commands.ts`。Alt+Shift+F：background 给标签页发 `pressFill`，挂着浮层的 frame（也可能是公司官网里的 iframe）打开面板、读好资料、按 Fill（和点 Fill 同一段代码，剩下的题照样问 Claude）；没有 frame 回答时，认得的 ATS 就不动（JD 页、还没加载出来），别的网站像 “Fill this page” 一样先挂 Generic 兜底再按（按快捷键 Chrome 也给 activeTab）。页面发不了扩展消息，浮层把 `pressFill` 当成我点的
+  - Alt+Shift+J 打开队列里的下一个（和 Open next 一样）。原计划 Alt+Shift+N，但 Chrome 不分配给扩展（不报错，按键是空的）；试过 Alt+Shift+ 各字母，N / R / X / B / C / D / P / W / Z 都不行，J（next Job）可以
+  - side panel 和 popup 显示现在的按键（`commands.getAll`；我在 chrome://extensions/shortcuts 改了就跟着变，没分配就不显示）
+  - e2e 按不到浏览器快捷键：command → 动作在单元测试里；e2e 从 background 给标签页发 pressFill，测内嵌 iframe 的面板打开并填好、没有浮层的页面谁都不回答（Chrome 给 undefined）
 - [ ] 同公司 30 天内投递数超过 3 个时警告
 
 **Phase 5 · Workday（可选）**

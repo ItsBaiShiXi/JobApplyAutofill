@@ -1,12 +1,14 @@
 // 把浮层挂到页面上：两个 content script 共用（ats.content 在认得的 ATS 上自动挂；
 // generic.content 在我点了 “Fill this page” 的页面上挂）。浮层本身在 overlay.ts。
 
+import type { Browser } from 'wxt/browser';
+import { browser } from 'wxt/browser';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { createShadowRootUi, type ShadowRootContentScriptUi } from 'wxt/utils/content-script-ui/shadow-root';
 import type { AtsAdapter } from '@/lib/adapters/types';
 import { docToFile } from '@/lib/engine/uploadFile';
 import { askForAnswers } from '@/lib/llm/ask';
-import { sendMessage } from '@/utils/messages';
+import { sendMessage, TabMessageSchema, type TabReply } from '@/utils/messages';
 import { parseProfile } from '@/utils/profile';
 import { autoAgreeItem, getDoc, listDocs, profileItem } from '@/utils/storage';
 import { mountOverlay, type Overlay, type ProfileLoad } from './overlay';
@@ -62,6 +64,28 @@ export function keepAttached(ctx: ContentScriptContext, ui: OverlayUi, isMounted
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   ctx.onInvalidated(() => observer.disconnect());
+}
+
+/**
+ * 快捷键 Alt+Shift+F：background 把 pressFill 发给这个标签页的每个 frame，挂着浮层的 frame 按 Fill 并回答；
+ * 别的 frame 不出声，Chrome 就等挂着浮层的那个回答（都不回答，background 就知道这一页没有浮层）。
+ * 只听本扩展发来的：页面发不了扩展消息
+ */
+export function listenForShortcut(ctx: ContentScriptContext, ui: OverlayUi, isMounted: () => boolean): void {
+  const listener = (
+    message: unknown,
+    sender: Browser.runtime.MessageSender,
+    sendResponse: (reply: TabReply) => void,
+  ): false => {
+    if (sender.id !== browser.runtime.id || !TabMessageSchema.safeParse(message).success) return false;
+    const overlay = ui.mounted;
+    if (!isMounted() || !overlay) return false;
+    sendResponse({ pressed: true }); // 先回答：Fill 要好几秒，background 不用等
+    void overlay.pressFill();
+    return false;
+  };
+  browser.runtime.onMessage.addListener(listener);
+  ctx.onInvalidated(() => browser.runtime.onMessage.removeListener(listener));
 }
 
 /** storage 里的 profile 是 options 页校验过才存的；这里再校验一遍，坏数据不拿来填表 */

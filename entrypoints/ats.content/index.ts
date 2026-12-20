@@ -3,7 +3,7 @@ import { atsFromUrl, ATS_MATCHES } from '@/lib/adapters/ats';
 import { detectAdapter } from '@/lib/adapters';
 import { waitFor } from '@/lib/engine/waitFor';
 import { reportConfirmation } from '@/lib/fill/submitted';
-import { createOverlayUi, keepAttached } from '@/lib/overlay/attach';
+import { createOverlayUi, keepAttached, listenForShortcut } from '@/lib/overlay/attach';
 
 // 检测 ATS → 等申请表出来 → 挂 Shadow DOM 浮层 → 等我点 Fill（PLAN「填表主流程」）。
 // 提交后跳到确认页（Greenhouse 的 /confirmation、Lever 的 /thanks）：报告给 background，岗位标成 submitted。
@@ -55,6 +55,7 @@ export default defineContentScript({
     };
 
     keepAttached(ctx, ui, () => mounted);
+    listenForShortcut(ctx, ui, () => mounted); // Alt+Shift+F
     ctx.addEventListener(window, 'wxt:locationchange', (event) => void mountWhenFormAppears(event.newUrl.href));
     await mountWhenFormAppears(location.href);
   },

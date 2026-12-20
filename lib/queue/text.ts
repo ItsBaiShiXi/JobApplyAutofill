@@ -1,4 +1,4 @@
-// side panel 上的文字：状态名、导入结果。
+// side panel 上的文字：状态名、导入结果、导出结果。
 
 import type { QueueImportResult, QueueItem, QueueStatus } from '@/utils/db';
 import type { ImportError } from './importJobs';
@@ -30,6 +30,12 @@ export function importSummary(result: QueueImportResult | undefined, errors: rea
 export function importErrorLines(errors: readonly ImportError[], max = 10): string[] {
   const lines = errors.filter((e) => e.index >= 0).map((e) => `Job ${e.index + 1}: ${e.message}`);
   return lines.length > max ? [...lines.slice(0, max), `…and ${lines.length - max} more`] : lines;
+}
+
+/** 导出了几条：“Exported 3 applications (1 submitted) to applications.csv.” */
+export function exportSummary(total: number, submitted: number, fileName: string): string {
+  if (total === 0) return 'No applications yet: a job is recorded when you press Fill on it.';
+  return `Exported ${total} application${total === 1 ? '' : 's'} (${submitted} submitted) to ${fileName}.`;
 }
 
 /** “Robotics Software Engineer at Acme” */

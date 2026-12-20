@@ -294,6 +294,11 @@ export async function undoSubmitted(url: string, now: number = Date.now()): Prom
   return restored;
 }
 
+/** 所有投递记录（导出 applications.csv） */
+export async function listApplications(): Promise<ApplicationRecord[]> {
+  return (await getDb()).getAll('applications');
+}
+
 export async function getApplication(url: string): Promise<ApplicationRecord | undefined> {
   return (await getDb()).get('applications', jobKey(url));
 }

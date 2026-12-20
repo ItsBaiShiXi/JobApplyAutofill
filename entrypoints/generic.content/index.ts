@@ -1,7 +1,7 @@
 import overlayCss from '@/lib/overlay/overlay.css?inline';
 import { detectAdapter } from '@/lib/adapters';
 import { generic } from '@/lib/adapters/generic';
-import { createOverlayUi, keepAttached } from '@/lib/overlay/attach';
+import { createOverlayUi, keepAttached, listenForShortcut } from '@/lib/overlay/attach';
 import type { InjectResult } from '@/utils/messages';
 
 // Generic 兜底：不写进 manifest（registration: 'runtime'），我点工具栏里的 “Fill this page” 时
@@ -22,6 +22,7 @@ export default defineContentScript({
     const ui = await createOverlayUi(ctx, generic, overlayCss);
     ui.mount();
     keepAttached(ctx, ui, () => true);
+    listenForShortcut(ctx, ui, () => true); // Alt+Shift+F
     return { status: 'mounted', origin: location.origin };
   },
 });

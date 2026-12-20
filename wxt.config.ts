@@ -14,5 +14,12 @@ export default defineConfig({
     permissions: ['storage', 'unlimitedStorage', 'tabs', 'sidePanel', 'scripting', 'activeTab'],
     // 公司官网内嵌的 Greenhouse / Ashby iframe 按 iframe 自己的 URL 匹配，ATS 域名已经覆盖，不需要额外的 host 权限
     host_permissions: [...ATS_MATCHES, 'https://api.anthropic.com/*'],
+    // 快捷键（lib/background/commands.ts）；chrome://extensions/shortcuts 里可以改。
+    // Chrome 自己占着的组合不分配给扩展（不报错，按键是空的）：Alt+Shift+ N / R / X / B / C / D / P / W / Z 都是，
+    // 所以 PLAN 里的 Alt+Shift+N 换成了 J（next Job）
+    commands: {
+      'fill-page': { suggested_key: { default: 'Alt+Shift+F' }, description: 'Fill the application form on this page' },
+      'open-next': { suggested_key: { default: 'Alt+Shift+J' }, description: 'Open the next job in the queue' },
+    },
   },
 });

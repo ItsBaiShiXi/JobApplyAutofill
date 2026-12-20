@@ -1,4 +1,4 @@
-// 打开队列里的岗位：side panel 的 Open / Open next（以后 Alt+Shift+N 也走这里）。
+// 打开队列里的岗位：side panel 的 Open / Open next，快捷键 Alt+Shift+J（lib/background/commands.ts）也走这里。
 // 在新标签页里打开，不动当前标签页（上面可能有填了一半的申请表）。
 
 import { browser } from 'wxt/browser';

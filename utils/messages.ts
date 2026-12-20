@@ -74,6 +74,18 @@ export type Reply =
   | { ok: true; page?: PageOutcome; resumeId?: string; submitted?: boolean }
   | { ok: false; error: string };
 
+// ---------- background → content script（快捷键 Alt+Shift+F，lib/background/commands.ts）----------
+
+/**
+ * 在这一页的浮层上按 Fill。只有扩展自己发得出（页面发不了扩展消息），浮层把它当成我点的。
+ * background 发给标签页的每个 frame，挂着浮层的那个回答 TabReply，别的不出声
+ */
+export const TabMessageSchema = z.object({ type: z.literal('pressFill') });
+
+export type TabMessage = z.infer<typeof TabMessageSchema>;
+
+export type TabReply = { pressed: true };
+
 /** generic.content 的 main 在每个 frame 里的返回值（executeScript 带回 background，照样要校验） */
 export const InjectResultSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('mounted'), origin: z.string().max(300) }),

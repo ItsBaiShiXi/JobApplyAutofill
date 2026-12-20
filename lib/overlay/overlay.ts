@@ -44,6 +44,11 @@ export type OverlayDeps = {
 
 export type Overlay = {
   remove(): void;
+  /**
+   * 快捷键 Alt+Shift+F（background 转来的，页面发不出）：打开面板（不抢焦点）、读好资料、按 Fill，
+   * 和我点 Fill 一样（剩下的题照样问 Claude）
+   */
+  pressFill(): Promise<void>;
   /** 宿主被页面拿掉又挂回去之后调用：popover 被移出文档时浏览器会关掉它，我没关过就重新打开 */
   reattached(): void;
 };
@@ -510,6 +515,12 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     },
     reattached() {
       if (!keepClosed && panel.isConnected && !panel.matches(':popover-open')) openWithoutFocus();
+    },
+    async pressFill() {
+      keepClosed = false;
+      if (!panel.matches(':popover-open')) openWithoutFocus();
+      await refresh(); // 打开面板触发的那次 refresh 是异步的：等资料（简历下拉）读好再填
+      await fill();
     },
   };
 }

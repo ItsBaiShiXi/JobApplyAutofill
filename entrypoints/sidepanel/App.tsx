@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { onQueueChange } from '@/lib/queue/changes';
+import { CSV_FILE_NAME, applicationsCsv } from '@/lib/queue/exportCsv';
 import { parseJobsFile, type ImportError } from '@/lib/queue/importJobs';
 import { openNext, openQueueItem } from '@/lib/queue/open';
-import { STATUSES, STATUS_LABEL, importErrorLines, importSummary, jobName } from '@/lib/queue/text';
+import { STATUSES, STATUS_LABEL, exportSummary, importErrorLines, importSummary, jobName } from '@/lib/queue/text';
 import { Button, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
+import { downloadText } from '@/lib/ui/download';
+import { Keys, useShortcut } from '@/lib/ui/shortcuts';
 import {
   compareQueue,
   deleteQueueItem,
   importQueue,
+  listApplications,
   listQueue,
   markSubmitted,
   setQueueStatus,
@@ -16,7 +20,8 @@ import {
   type QueueStatus,
 } from '@/utils/db';
 
-// side panel：岗位队列。导入 Duet 的 JSON、按状态筛选、Open next（按优先级打开下一个）、单条打开 / 跳过 / 移除 / 标成已提交（可撤回）。
+// side panel：岗位队列。导入 Duet 的 JSON、按状态筛选、Open next（按优先级打开下一个，快捷键 Alt+Shift+J）、
+// 单条打开 / 跳过 / 移除 / 标成已提交（可撤回）、导出投递记录 applications.csv。
 // 在各个标签页之间一直开着；Fill 记下投递、别处打开岗位、确认页自动标 submitted 时，
 // 经 BroadcastChannel 收到通知重新读（lib/queue/changes.ts）。
 
@@ -33,6 +38,7 @@ export default function App() {
   const [errorLines, setErrorLines] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const jobsHeading = useRef<HTMLHeadingElement>(null);
+  const openNextKeys = useShortcut('open-next');
 
   const reload = useCallback(async () => {
     try {
@@ -82,6 +88,13 @@ export default function App() {
     });
   }
 
+  async function exportApplications(): Promise<StatusMessage> {
+    const records = await listApplications();
+    if (records.length > 0) downloadText(CSV_FILE_NAME, applicationsCsv(records), 'text/csv;charset=utf-8');
+    const submitted = records.filter((r) => r.status === 'submitted').length;
+    return { tone: records.length > 0 ? 'ok' : 'info', text: exportSummary(records.length, submitted, CSV_FILE_NAME) };
+  }
+
   const next = items?.filter((i) => i.status === 'queued')[0]; // 已经按 compareQueue 排好
   const shown = items?.filter((i) => filter === 'all' || i.status === filter) ?? [];
   const count = (status: Filter) => (status === 'all' ? (items?.length ?? 0) : (items?.filter((i) => i.status === status).length ?? 0));
@@ -116,6 +129,11 @@ export default function App() {
         <p id="next-job" className="text-slate-600">
           {items === null ? 'Reading the queue…' : next ? `Next: ${jobName(next)}` : 'Nothing left to open.'}
         </p>
+        {openNextKeys && (
+          <p className="text-xs text-slate-500">
+            Shortcut: <Keys keys={openNextKeys} />, from any tab
+          </p>
+        )}
       </section>
 
       <section className="space-y-2" aria-labelledby="import-heading">
@@ -140,6 +158,19 @@ export default function App() {
         </label>
         <p id="import-hint" className="text-xs text-slate-500">
           A jobs-YYYY-MM-DD.json file from your job search. Jobs already in the queue are left as they are.
+        </p>
+      </section>
+
+      <section className="space-y-2" aria-labelledby="export-heading">
+        <h2 id="export-heading" className="font-medium">
+          Export
+        </h2>
+        <Button disabled={busy} aria-describedby="export-hint" onClick={() => void run(exportApplications)}>
+          Export {CSV_FILE_NAME}
+        </Button>
+        <p id="export-hint" className="text-xs text-slate-500">
+          Every job you filled here and whether you submitted it: for your tracker, and to leave them out of the next job
+          search.
         </p>
       </section>
 
