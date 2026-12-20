@@ -15,6 +15,8 @@ export type CollectHooks = {
   skip?(el: FormControl): boolean;
   /** 题目文字；返回 undefined 时用 labelFor */
   label?(el: Element): string | undefined;
+  /** 单选 / 多选组里每个选项的文字；返回 undefined 时用 labelFor */
+  optionLabel?(input: HTMLInputElement): string | undefined;
   /** aria-describedby 读不到说明时的后备 */
   description?(el: Element): string | undefined;
   /** 按稳定选择器直接认出来的字段 */
@@ -111,6 +113,7 @@ export function collectFields(root: Element, hooks: CollectHooks = {}): FieldDes
   const grouped = new Set<Element>();
 
   const labelOf = (el: Element) => cleanLabel(hooks.label?.(el) ?? labelFor(el));
+  const optionOf = (input: HTMLInputElement) => cleanLabel(hooks.optionLabel?.(input) ?? labelFor(input));
   const requiredByHook = (el: Element | null) => el !== null && (hooks.required?.(el) ?? false);
   const describe = (el: Element, label: string) => {
     const text = descriptionFor(el) ?? hooks.description?.(el);
@@ -137,7 +140,7 @@ export function collectFields(root: Element, hooks: CollectHooks = {}): FieldDes
           kind,
           required: isRequired(container) || inputs.some((input) => isRequired(input)) || requiredByHook(target),
           ...(kind === 'checkbox' ? { multiple: true } : {}),
-          options: inputs.map((input) => labelFor(input)),
+          options: inputs.map(optionOf),
           inputs,
         });
         continue;

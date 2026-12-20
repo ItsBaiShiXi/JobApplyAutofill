@@ -8,7 +8,7 @@
 
 import type { AtsAdapter, FieldDescriptor } from '@/lib/adapters/types';
 import { setChecked } from '@/lib/engine/choice';
-import { chooseAriaOption, isAriaCombobox } from '@/lib/engine/combobox';
+import { chooseAriaOption, chooseListedOption, isAriaCombobox, isSelectOnly } from '@/lib/engine/combobox';
 import { pressKey } from '@/lib/engine/events';
 import { FillError } from '@/lib/engine/fillError';
 import { isPlaceholderOption, normText } from '@/lib/engine/pickOption';
@@ -76,7 +76,7 @@ const STILL_READING = 'the page is still reading the resume: press Fill again';
 export async function fillForm(adapter: AtsAdapter, doc: Document, options: FillOptions): Promise<FillReport> {
   const wait: WaitOptions = options.signal ? { signal: options.signal } : {};
   const resumeInput = adapter.resumeInput(doc);
-  const resume = await attachResume(resumeInput, options.resume, wait);
+  const resume = await attachResume(resumeInput, options.resume, wait, adapter.trustFileInput === true);
 
   // 页面还在读简历时等它读完；超时返回 false。一次 Fill 只等一回，超时以后只看当下
   let waitedForResume = false;
@@ -150,12 +150,21 @@ function byPagePosition(a: FieldResult, b: FieldResult): number {
 
 // ---------- 简历 ----------
 
-async function attachResume(input: HTMLInputElement | null, file: File | undefined, wait: WaitOptions): Promise<ResumeResult> {
+/**
+ * 上传简历，等页面在上传框所在的组里显示出文件名；已经有了就不重复上传。
+ * trustFileInput（Generic 兜底）：页面不一定显示文件名（原生文件框自己显示），文件框里有这个文件就算传上了
+ */
+async function attachResume(
+  input: HTMLInputElement | null,
+  file: File | undefined,
+  wait: WaitOptions,
+  trustFileInput: boolean,
+): Promise<ResumeResult> {
   if (!file) return { status: 'none' };
   if (!input) return { status: 'no-input' };
-  // 上传后页面在上传框所在的组里显示文件名；已经有了就不重复上传
   const area = input.closest('[role=group], fieldset') ?? input.parentElement ?? input;
-  const shown = () => (area.textContent ?? '').includes(file.name);
+  const shown = () =>
+    (area.textContent ?? '').includes(file.name) || (trustFileInput && input.files?.[0]?.name === file.name);
   if (shown() || (input.files?.length ?? 0) > 0) return { status: 'kept', fileName: input.files?.[0]?.name ?? file.name };
   try {
     setFiles(input, [file]);
@@ -369,7 +378,11 @@ async function chooseCombobox(input: HTMLInputElement, match: FieldMatch, wait: 
   return searchEachTerm(match, (wanted, term) => chooseReactSelect(input, wanted, { ...wait, mode: match.mode, search: term }));
 }
 
-/** ARIA combobox（Ashby 的地点）：选项要搜了才有，直接拿要填的值去搜 */
+/**
+ * ARIA combobox。Ashby 的地点：选项要搜了才有，直接拿要填的值去搜；
+ * 只能选的（Workable 的 “Select an option…”）：点开读全部选项来挑
+ */
 function chooseAriaCombobox(input: HTMLInputElement, match: FieldMatch, wait: WaitOptions): Promise<string | undefined> {
+  if (isSelectOnly(input)) return chooseListedOption(input, (texts) => chooseOptionIndex(match, texts), wait);
   return searchEachTerm(match, (wanted, term) => chooseAriaOption(input, wanted, { ...wait, mode: match.mode, search: term }));
 }

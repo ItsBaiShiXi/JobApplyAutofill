@@ -1,9 +1,11 @@
-// background 的消息处理：只接受本扩展发来的、格式对的、记录的是发送页面自己这个岗位的消息。
+// background 的消息处理：只接受本扩展发来的、格式对的、记录的是发送页面自己这个岗位的消息；
+// popup 的 “Fill this page” 注入 Generic 兜底，之后只收那个标签页、那个网站的投递记录。
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { forgetTab } from '@/lib/background/fillPage';
 import { handleMessage } from '@/lib/background/handleMessage';
 import { getApplication, resetDbConnectionForTests } from '@/utils/db';
 import { MessageSchema, type FillRecord } from '@/utils/messages';
@@ -114,5 +116,78 @@ describe('MessageSchema', () => {
   it('drops unknown keys instead of passing them to the database', () => {
     const parsed = MessageSchema.parse({ type: 'recordFill', record: { ...record(), submittedAt: 1, id: 'x' } });
     expect(parsed.type === 'recordFill' && Object.keys(parsed.record)).not.toContain('submittedAt');
+  });
+});
+
+describe('handleMessage: fillPage (the popup\'s "Fill this page")', () => {
+  const TAB = 7;
+  const SITE = 'https://apply.workable.com';
+  const GENERIC_JOB = `${SITE}/acme/j/ABC123/apply/`;
+  const popup = (): Browser.runtime.MessageSender => ({ id: fakeBrowser.runtime.id, url: fakeBrowser.runtime.getURL('/popup.html') });
+  /** 招聘网站上的 content script（带标签页） */
+  const page = (url: string, tabId = TAB): Browser.runtime.MessageSender => ({
+    id: fakeBrowser.runtime.id,
+    url,
+    tab: { id: tabId } as Browser.tabs.Tab,
+  });
+  const inject = (results: unknown[]) =>
+    vi
+      .spyOn(fakeBrowser.scripting, 'executeScript')
+      // executeScript 有回调和 Promise 两种重载，类型推断落在回调那种（返回 void）上
+      .mockResolvedValue(results.map((result, frameId) => ({ frameId, result, documentId: `doc-${frameId}` })) as never);
+
+  it('injects the generic content script into every frame of the tab', async () => {
+    const execute = inject([{ status: 'mounted', origin: SITE }, { status: 'no-form' }]);
+    expect(await handleMessage({ type: 'fillPage', tabId: TAB }, popup())).toEqual({ ok: true, page: 'mounted' });
+    expect(execute).toHaveBeenCalledWith({ target: { tabId: TAB, allFrames: true }, files: ['/content-scripts/generic.js'] });
+  });
+
+  it('reports a supported ATS, or a page without a form', async () => {
+    inject([{ status: 'supported' }, { status: 'no-form' }]);
+    expect(await handleMessage({ type: 'fillPage', tabId: TAB }, popup())).toEqual({ ok: true, page: 'supported' });
+    inject([{ status: 'no-form' }]);
+    expect(await handleMessage({ type: 'fillPage', tabId: TAB }, popup())).toEqual({ ok: true, page: 'no-form' });
+  });
+
+  it('ignores frame results that are not what the script returns', async () => {
+    inject(['mounted', { status: 'mounted' }, null, { status: 'mounted', origin: 1 }]);
+    expect(await handleMessage({ type: 'fillPage', tabId: TAB }, popup())).toEqual({ ok: true, page: 'no-form' });
+  });
+
+  it('says why when Chrome refuses (chrome:// pages, the Web Store)', async () => {
+    vi.spyOn(fakeBrowser.scripting, 'executeScript').mockRejectedValue(new Error('Cannot access a chrome:// URL'));
+    expect(await handleMessage({ type: 'fillPage', tabId: TAB }, popup())).toEqual({
+      ok: false,
+      error: 'Chrome does not let the extension run on this page (Cannot access a chrome:// URL)',
+    });
+  });
+
+  it('only the extension\'s own pages can ask; a content script cannot', async () => {
+    const execute = inject([{ status: 'mounted', origin: SITE }]);
+    expect(await handleMessage({ type: 'fillPage', tabId: TAB }, page(GENERIC_JOB))).toEqual({
+      ok: false,
+      error: 'only the extension popup can ask for this',
+    });
+    expect(await handleMessage({ type: 'fillPage', tabId: -1 }, popup())).toEqual({ ok: false, error: 'malformed message' });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('records fills only from the site where the panel was put, in that tab, until the tab closes', async () => {
+    const generic = record({ url: GENERIC_JOB, ats: 'generic', company: 'Acme' });
+    // 还没点过 “Fill this page”：不是 ATS 的网站不收
+    expect(await handleMessage({ type: 'recordFill', record: generic }, page(GENERIC_JOB))).toMatchObject({ ok: false });
+
+    inject([{ status: 'mounted', origin: SITE }]);
+    await handleMessage({ type: 'fillPage', tabId: TAB }, popup());
+    expect(await handleMessage({ type: 'recordFill', record: generic }, page(GENERIC_JOB))).toEqual({ ok: true });
+    expect(await getApplication('https://apply.workable.com/acme/j/ABC123')).toMatchObject({ ats: 'generic', company: 'Acme' });
+
+    // 别的标签页、同一个标签页里的别的网站：不收
+    expect(await handleMessage({ type: 'recordFill', record: generic }, page(GENERIC_JOB, 8))).toMatchObject({ ok: false });
+    const other = record({ url: 'https://acme.breezy.hr/p/1/apply', ats: 'generic' });
+    expect(await handleMessage({ type: 'recordFill', record: other }, page(other.url))).toMatchObject({ ok: false });
+
+    await forgetTab(TAB);
+    expect(await handleMessage({ type: 'recordFill', record: generic }, page(GENERIC_JOB))).toMatchObject({ ok: false });
   });
 });

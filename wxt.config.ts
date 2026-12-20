@@ -10,7 +10,8 @@ export default defineConfig({
   }),
   manifest: {
     name: 'Apply Autofill',
-    permissions: ['storage', 'unlimitedStorage', 'tabs', 'sidePanel', 'scripting'],
+    // activeTab：我点工具栏图标时临时放行当前标签页，“Fill this page” 靠它把 Generic 兜底注进没有专门 adapter 的网站
+    permissions: ['storage', 'unlimitedStorage', 'tabs', 'sidePanel', 'scripting', 'activeTab'],
     // 公司官网内嵌的 Greenhouse / Ashby iframe 按 iframe 自己的 URL 匹配，ATS 域名已经覆盖，不需要额外的 host 权限
     host_permissions: [...ATS_MATCHES, 'https://api.anthropic.com/*'],
   },

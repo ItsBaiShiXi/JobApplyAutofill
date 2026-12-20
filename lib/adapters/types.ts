@@ -25,7 +25,10 @@ export interface FieldDescriptor {
   options?: string[];
   /** 单选组 / 多选组里的各个 input，顺序和 options 一致 */
   inputs?: HTMLInputElement[];
-  /** 按钮组形式的单选（Ashby 的 Yes/No，kind 是 radio）：每个选项一个按钮，按下的 aria-pressed="true"；顺序和 options 一致 */
+  /**
+   * 按钮组形式的单选（kind 是 radio），顺序和 options 一致：Ashby 的 Yes/No 是按钮，按下的 aria-pressed="true"；
+   * Workable 的单选是 role=radio 的元素，选中的 aria-checked="true"
+   */
   buttons?: HTMLElement[];
   /** 文本框形式的日期选择器（Ashby 的 react-datepicker，kind 是 date）：写成这个格式 */
   dateFormat?: DateFormat;
@@ -61,6 +64,11 @@ export interface AtsAdapter {
   collectFields(doc: Document): FieldDescriptor[];
   /** 页面还在读刚上传的简历（Lever 的简历解析）：afterResumeParse 的题要等它变成 false */
   resumeParsing?(doc: Document): boolean;
+  /**
+   * 上传简历后文件框里有这个文件就算传上了，不等页面显示文件名（Generic 兜底：页面五花八门，
+   * 原生文件框的文件名是浏览器自己画的，不在 DOM 文字里）。各家专门的 adapter 不设，要看到页面收下
+   */
+  trustFileInput?: true;
   /** 多步表单（Workday）：切到下一步时回调，返回取消监听的函数 */
   onStepChange?(cb: () => void): () => void;
 }

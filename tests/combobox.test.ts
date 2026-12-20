@@ -3,7 +3,7 @@
 // role=listbox 的浮层，输入框的 aria-controls 指向它；每次搜索都重新画选项；点选项写进输入框、收起列表。
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FieldDescriptor } from '@/lib/adapters/types';
-import { chooseAriaOption, isAriaCombobox } from '@/lib/engine/combobox';
+import { chooseAriaOption, chooseListedOption, isAriaCombobox, isSelectOnly } from '@/lib/engine/combobox';
 import { FillError } from '@/lib/engine/fillError';
 import { fillField } from '@/lib/fill/fillForm';
 import { testProfile } from './testProfile';
@@ -173,5 +173,100 @@ describe('fillField with an ARIA combobox', () => {
     page.input.value = 'Oakland, California, United States';
     expect(await fillField(page.field, testProfile())).toMatchObject({ status: 'kept', value: 'Oakland, California, United States' });
     expect(page.searched).toEqual([]);
+  });
+});
+
+/**
+ * 只能选的 combobox（Workable 的 “Select an option…”）：readonly 的输入框，打字没用；
+ * 点一下在 body 末尾画出列表（aria-controls 一直指着它），点选项写进输入框、收起；按 Esc 收起
+ */
+function workableSelect(options: string[], { opens = true, takeClicks = true } = {}) {
+  document.body.innerHTML = `
+    <span id="q-label">Are you legally authorized to work in the United States?</span>
+    <input id="q" role="combobox" readonly aria-autocomplete="none" aria-labelledby="q-label"
+      aria-controls="q-listbox" aria-expanded="false" placeholder="Select an option…">`;
+  const input = document.querySelector<HTMLInputElement>('input');
+  if (!input) throw new Error('setup');
+  let typed = 0;
+  input.addEventListener('input', () => typed++);
+  const close = () => {
+    document.getElementById('q-listbox')?.remove();
+    input.setAttribute('aria-expanded', 'false');
+  };
+  input.addEventListener('click', () => {
+    if (!opens) return;
+    const list = document.createElement('ul');
+    list.id = 'q-listbox';
+    list.setAttribute('role', 'listbox');
+    list.replaceChildren(
+      ...options.map((text) => {
+        const li = document.createElement('li');
+        li.setAttribute('role', 'option');
+        li.textContent = text;
+        li.addEventListener('click', () => {
+          if (!takeClicks) return;
+          input.value = text;
+          close();
+        });
+        return li;
+      }),
+    );
+    document.body.append(list);
+    input.setAttribute('aria-expanded', 'true');
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') close();
+  });
+  const field: FieldDescriptor = { el: input, label: 'Are you legally authorized to work in the United States?', kind: 'combobox', required: true };
+  return { input, field, typed: () => typed, expanded: () => input.getAttribute('aria-expanded') === 'true' };
+}
+
+describe('chooseListedOption (select-only combobox)', () => {
+  it('a readonly combobox is select-only', () => {
+    expect(isSelectOnly(workableSelect(['Yes', 'No']).input)).toBe(true);
+    expect(isSelectOnly(ashbyLocation(() => SF).input)).toBe(false);
+  });
+
+  it('opens the list with a click, reads every option and clicks the chosen one', async () => {
+    const page = workableSelect(['Yes', 'No']);
+    const seen: string[][] = [];
+    const picked = await chooseListedOption(page.input, (texts) => (seen.push(texts), texts.indexOf('No')));
+    expect(seen).toEqual([['Yes', 'No']]);
+    expect(picked).toBe('No');
+    expect(page.input.value).toBe('No');
+    expect(page.expanded()).toBe(false);
+    expect(page.typed()).toBe(0); // 不往只读框里打字
+  });
+
+  it('nothing fits: closes the list and leaves the box alone', async () => {
+    const page = workableSelect(['Yes', 'No']);
+    expect(await chooseListedOption(page.input, () => undefined)).toBeUndefined();
+    expect(page.expanded()).toBe(false);
+    expect(page.input.value).toBe('');
+  });
+
+  it('the list never opens: FillError', async () => {
+    const page = workableSelect(['Yes', 'No'], { opens: false });
+    await expect(chooseListedOption(page.input, () => 0, { timeout: 50 })).rejects.toThrow(/the list did not open/);
+  });
+
+  it('the page does not take the click: FillError, list closed', async () => {
+    const page = workableSelect(['Yes', 'No'], { takeClicks: false });
+    await expect(chooseListedOption(page.input, () => 0)).rejects.toThrow(/the page did not take the option "Yes"/);
+    expect(page.expanded()).toBe(false);
+  });
+
+  it('fillField answers a select-only combobox from the profile', async () => {
+    const page = workableSelect(['Select…', 'Yes', 'No']);
+    const result = await fillField(page.field, testProfile());
+    expect(result).toMatchObject({ status: 'filled', value: 'Yes', match: { key: 'workAuth.authorizedUS' } });
+    expect(page.typed()).toBe(0);
+  });
+
+  it('fillField: no option fits the profile value → unfilled, nothing typed', async () => {
+    const page = workableSelect(['Maybe', 'Later']);
+    const result = await fillField(page.field, testProfile());
+    expect(result).toMatchObject({ status: 'unfilled', reason: 'no option matches the profile value' });
+    expect(page.input.value).toBe('');
   });
 });

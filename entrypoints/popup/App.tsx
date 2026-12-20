@@ -1,11 +1,58 @@
-// 占位：Phase 4 会加上「今天已投数量、打开 side panel、全局启用/暂停」
+import { useState } from 'react';
+import { fillPageMessage } from '@/lib/ui/fillPageMessage';
+import { sendMessage, type Reply } from '@/utils/messages';
+
+// “Fill this page”：没有专门 adapter 的网站（Workable、JazzHR、Breezy……）靠它挂浮层（Generic 兜底）。
+// 点工具栏图标打开 popup 时 Chrome 给了 activeTab，background 凭它注入（lib/background/fillPage.ts）。
+// 挂上了就关掉 popup，接着在页面上的面板里点 Fill；没挂上就在这里说为什么。
+// Phase 4 还会加上「今天已投数量、打开 side panel、全局启用/暂停」
 export default function App() {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+
+  async function fillThisPage() {
+    setBusy(true);
+    setStatus('');
+    try {
+      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+      const reply: Reply =
+        tab?.id === undefined
+          ? { ok: false, error: 'No active tab.' }
+          : await sendMessage({ type: 'fillPage', tabId: tab.id });
+      const message = fillPageMessage(reply);
+      if (message === undefined) window.close();
+      else setStatus(message);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
-    <main className="w-64 space-y-3 p-4 font-sans text-sm text-slate-800">
+    <main className="w-72 space-y-3 p-4 font-sans text-sm text-slate-800">
       <h1 className="text-base font-semibold">Apply Autofill</h1>
+      <div className="space-y-1">
+        <button
+          type="button"
+          disabled={busy}
+          aria-describedby="fill-hint"
+          className="w-full rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700 disabled:opacity-60"
+          onClick={() => void fillThisPage()}
+        >
+          Fill this page
+        </button>
+        <p id="fill-hint" className="text-xs text-slate-500">
+          For application forms on other sites. Greenhouse, Lever and Ashby show the panel by themselves.
+        </p>
+      </div>
+      {/* 一直在页面里（空的时候也不藏起来），内容变了读屏软件才会念 */}
+      <p role="status" className="text-slate-700">
+        {status}
+      </p>
       <button
         type="button"
-        className="w-full rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-slate-700"
+        className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50"
         onClick={() => void browser.runtime.openOptionsPage()}
       >
         Settings

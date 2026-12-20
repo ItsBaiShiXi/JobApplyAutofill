@@ -10,7 +10,7 @@ import { expect, test } from './fixtures';
 
 const HARNESS_DIR = fileURLToPath(new URL('../../.output/e2e-harness', import.meta.url));
 
-type Ats = 'greenhouse' | 'lever' | 'ashby';
+type Ats = 'greenhouse' | 'lever' | 'ashby' | 'generic';
 // [ATS, fixture, 页面上 display:none、选了别的题才出现的字段]
 const FIXTURES: [Ats, string, string[]][] = [
   ['greenhouse', 'anthropic', []],
@@ -27,6 +27,12 @@ const FIXTURES: [Ats, string, string[]][] = [
   ['ashby', 'openai', []],
   ['ashby', 'notion', []],
   ['ashby', 'skydio', []],
+  // Generic 兜底：三家的样式表都在 CDN 上、被拦掉了
+  ['generic', 'workable-crazymaple', []],
+  ['generic', 'jazzhr-h2oai', []],
+  // Breezy 的文件框一直是行内 display:none（点 “Upload Resume” 按钮才弹出选文件）：Chromium 里不算一道题，
+  // resumeInput 照样找得到它（generic.spec.ts 真的传过）
+  ['generic', 'breezy-lava', ['main-attachment file *']],
 ];
 
 // Greenhouse 的样式表在 CDN 上、被拦掉了；补上它藏文件框用的 visually-hidden（标准写法），
@@ -91,8 +97,13 @@ for (const [ats, name, hiddenUntilShown] of FIXTURES) {
     }, ats);
     expect(withVisibility).toEqual(without.filter((f) => !hiddenUntilShown.includes(f)));
     expect(without).toEqual(expect.arrayContaining(hiddenUntilShown));
-    expect(withVisibility.length).toBeGreaterThan(10);
-    // Greenhouse 的简历框 id 是 resume，Lever 的是 resume-upload-input，Ashby 的 path 是 _systemfield_resume
-    expect(withVisibility.some((f) => /^(resume(-upload-input)?|_systemfield_resume) file/.test(f))).toBe(true);
+    expect(withVisibility.length).toBeGreaterThanOrEqual(10); // 最短的是 Breezy：10 道题
+    // Greenhouse 的简历框 id 是 resume，Lever 的是 resume-upload-input，Ashby 的 path 是 _systemfield_resume；
+    // Generic 按题目、name、id 里的 resume 找
+    if (ats === 'generic') {
+      expect(await page.evaluate(() => window.adapters.generic.resumeInput(document) !== null)).toBe(true);
+    } else {
+      expect(withVisibility.some((f) => /^(resume(-upload-input)?|_systemfield_resume) file/.test(f))).toBe(true);
+    }
   });
 }

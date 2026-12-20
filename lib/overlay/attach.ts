@@ -1,0 +1,70 @@
+// 把浮层挂到页面上：两个 content script 共用（ats.content 在认得的 ATS 上自动挂；
+// generic.content 在我点了 “Fill this page” 的页面上挂）。浮层本身在 overlay.ts。
+
+import type { ContentScriptContext } from 'wxt/utils/content-script-context';
+import { createShadowRootUi, type ShadowRootContentScriptUi } from 'wxt/utils/content-script-ui/shadow-root';
+import type { AtsAdapter } from '@/lib/adapters/types';
+import { docToFile } from '@/lib/engine/uploadFile';
+import { sendMessage } from '@/utils/messages';
+import { parseProfile } from '@/utils/profile';
+import { getDoc, listDocs, profileItem } from '@/utils/storage';
+import { mountOverlay, type Overlay, type ProfileLoad } from './overlay';
+
+export type OverlayUi = ShadowRootContentScriptUi<Overlay>;
+
+/**
+ * 建浮层（Shadow DOM，还没挂上；调 ui.mount() 才出现）。
+ * css：样式文字。ats.content 用 cssInjectionMode 'ui'，WXT 自己读 CSS 文件，不用传；
+ * generic.content 是按需注入的，没有固定的网址，WXT 没法把 CSS 文件开放给任意网站读，只能把样式打进脚本里传进来
+ */
+export function createOverlayUi(ctx: ContentScriptContext, adapter: AtsAdapter, css?: string): Promise<OverlayUi> {
+  return createShadowRootUi<Overlay>(ctx, {
+    name: 'apply-autofill',
+    position: 'inline',
+    anchor: 'body',
+    append: 'last',
+    isolateEvents: true, // 在浮层里打字不触发页面的快捷键
+    ...(css ? { css } : {}),
+    onMount: (container) =>
+      mountOverlay(container, {
+        adapter,
+        doc: document,
+        embedded: window !== window.top,
+        env: ctx,
+        loadProfile,
+        listResumes: listDocs,
+        loadResume: async (id) => {
+          const doc = await getDoc(id);
+          return doc ? docToFile(doc) : undefined;
+        },
+        send: sendMessage,
+      }),
+    onRemove: (overlay) => overlay?.remove(),
+  });
+}
+
+/**
+ * 页面自己的 React 水合失败时会把整页重新渲染，挂在 body 上的浮层会被清掉
+ * （Anthropic 的 Greenhouse 页面每次都这样，不装扩展也报 React #418）。
+ * 发现被拿掉就把同一个宿主挂回去：面板里的状态（填表结果）都还在。最多挂 10 次，免得和页面没完没了
+ */
+export function keepAttached(ctx: ContentScriptContext, ui: OverlayUi, isMounted: () => boolean): void {
+  let reattachments = 0;
+  const observer = new MutationObserver(() => {
+    if (!isMounted() || ui.shadowHost.isConnected || reattachments >= 10) return;
+    reattachments++;
+    (document.body ?? document.documentElement).append(ui.shadowHost);
+    ui.mounted?.reattached();
+    console.info('[autofill] the page removed the overlay; attached it again');
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  ctx.onInvalidated(() => observer.disconnect());
+}
+
+/** storage 里的 profile 是 options 页校验过才存的；这里再校验一遍，坏数据不拿来填表 */
+async function loadProfile(): Promise<ProfileLoad> {
+  const raw = await profileItem.getValue();
+  if (raw === null) return { ok: false, reason: 'No profile yet: fill it in on the Settings page first.' };
+  const parsed = parseProfile(raw);
+  return parsed.ok ? parsed : { ok: false, reason: 'The saved profile is invalid: fix it on the Settings page.' };
+}

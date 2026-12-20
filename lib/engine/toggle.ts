@@ -1,32 +1,41 @@
-// 按钮组形式的单选（Ashby 的 Yes/No）：每个选项是一个 button，按下的那个 aria-pressed="true"。
-// 已经按下的不再点：Ashby 的按钮再点一次会取消选中。
+// 按钮组形式的单选：每个选项是一个能点的元素，选中的那个
+//   - 按钮（Ashby 的 Yes/No）：aria-pressed="true"
+//   - ARIA 单选（role=radio，Workable 的单选题；原生 radio 藏在里面、aria-hidden）：aria-checked="true"
+// 已经选中的不再点：Ashby 的按钮再点一次会取消选中。
 
 import { realClick } from './events';
 import { FillError } from './fillError';
 import { waitFor, type WaitOptions } from './waitFor';
 
-/** 按下的是第几个按钮；都没按下返回 undefined */
+/** 这一项选中了没有 */
+export function isPressed(el: Element): boolean {
+  const state = el.getAttribute('role') === 'radio' ? 'aria-checked' : 'aria-pressed';
+  return el.getAttribute(state) === 'true';
+}
+
+/** 选中的是第几个；都没选返回 undefined */
 export function pressedIndex(buttons: readonly Element[]): number | undefined {
-  const index = buttons.findIndex((button) => button.getAttribute('aria-pressed') === 'true');
+  const index = buttons.findIndex(isPressed);
   return index >= 0 ? index : undefined;
 }
 
 /**
- * 按下 button（已经按下就不动），等页面把它标成 aria-pressed="true"。
+ * 点下 button（已经选中就不动），等页面把它标成选中。
  * label 是题目，用在报错里
  */
 export async function pressToggle(button: HTMLElement, label: string, wait: WaitOptions = {}): Promise<void> {
-  if (button.getAttribute('aria-pressed') === 'true') return;
+  if (isPressed(button)) return;
+  const text = button.textContent?.trim() ?? '';
   realClick(button);
   try {
-    await waitFor(() => button.getAttribute('aria-pressed') === 'true', {
+    await waitFor(() => isPressed(button), {
       timeout: 2000,
-      what: `"${button.textContent?.trim() ?? ''}" to be pressed`,
+      what: `"${text}" to be selected`,
       ...wait,
       root: button,
     });
   } catch (err) {
     if (wait.signal?.aborted) throw err;
-    throw new FillError(label, `the page did not take the click on "${button.textContent?.trim() ?? ''}"`);
+    throw new FillError(label, `the page did not take the click on "${text}"`);
   }
 }

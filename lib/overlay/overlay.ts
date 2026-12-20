@@ -1,4 +1,4 @@
-// 页内浮层（原生 DOM，挂在 createShadowRootUi 的 Shadow DOM 里，样式在 entrypoints/ats.content/overlay.css）。
+// 页内浮层（原生 DOM，挂在 createShadowRootUi 的 Shadow DOM 里，样式在 lib/overlay/overlay.css）。
 // 右下角一个 Autofill 按钮；面板是非模态的 <dialog popover="manual">：在 top layer 里，不挡页面操作，
 // 也不会点外面就关掉。页面加载完自动打开一次；表单嵌在公司官网的 iframe 里时（embedded）不自动打开，
 // 按钮和面板改到 iframe 的右上角：这种 iframe 被撑得和内容一样高，右下角在表单末尾，面板会挡住表单。面板里有岗位、简历下拉（默认自动挑的那份 + 理由）、Fill、高亮开关、结果统计，

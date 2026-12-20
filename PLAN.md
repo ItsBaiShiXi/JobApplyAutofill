@@ -60,14 +60,16 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 ├── entrypoints/                  # 这里的每个文件/文件夹都会被当成入口，普通模块不要放这里
 │   ├── background.ts             # defineBackground：消息路由、LLM 调用、队列调度
 │   ├── ats.content/
-│   │   ├── index.ts              # defineContentScript：检测 ATS → 挂浮层 → 等用户点 Fill
-│   │   └── overlay.css           # 只作用于 Shadow DOM 内的浮层
+│   │   └── index.ts              # defineContentScript：检测 ATS → 挂浮层 → 等用户点 Fill
+│   ├── generic.content/
+│   │   └── index.ts              # Generic 兜底：不写进 manifest，popup 的 “Fill this page” 按需注入
 │   ├── options/                  # index.html + main.tsx：编辑 profile、上传简历、API key
 │   ├── sidepanel/                # index.html + main.tsx：队列面板 + 投递记录
 │   └── popup/                    # index.html + main.tsx
 ├── lib/
 │   ├── background/
 │   │   ├── handleMessage.ts      # 消息路由：校验发送方和内容，写投递记录、打开 options 页
+│   │   ├── fillPage.ts           # “Fill this page”：executeScript 注入 generic.content，记下放行的网站
 │   │   ├── llm.ts                # Claude API 封装 + 缓存
 │   │   └── queue.ts              # 岗位队列：导入、开 tab、状态更新
 │   ├── engine/                   # 通用填表原语（与 ATS 无关）
@@ -88,7 +90,7 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   ├── lever.ts
 │   │   ├── ashby.ts
 │   │   ├── workday.ts
-│   │   └── generic.ts            # 兜底：label 启发式匹配
+│   │   └── generic.ts            # 兜底：按无障碍语义和常见写法读题，没有专门的选择器
 │   ├── mapping/
 │   │   ├── fieldMatcher.ts       # label → profile key
 │   │   ├── rules.ts              # 正则 / 关键词表
@@ -97,11 +99,12 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   ├── fillForm.ts           # 点 Fill 之后的流程：上传简历 → 找题 → 定值 → 写入，最多扫 3 遍
 │   │   └── record.ts             # FillReport → 投递记录
 │   └── overlay/                  # 浮层 UI（原生 DOM）：Fill / Review / Mark submitted；highlight.ts 是 debug 高亮
+│                                 # attach.ts 挂浮层（两个 content script 共用），overlay.css 只作用于 Shadow DOM 内
 ├── utils/                        # WXT 会自动导入这里的导出
 │   ├── storage.ts                # storage.defineItem：profile、文档
 │   ├── profile.ts                # Profile 类型 + zod schema
 │   ├── db.ts                     # 扩展自己的 IndexedDB（idb）：队列、投递记录、API key
-│   └── messages.ts               # content ↔ background 消息类型
+│   └── messages.ts               # content / popup ↔ background 消息类型
 ├── fixtures/                     # 保存下来的各 ATS 表单 HTML
 └── tests/
 ```
@@ -116,7 +119,8 @@ export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   manifest: {
     name: "Apply Autofill",
-    permissions: ["storage", "unlimitedStorage", "tabs", "sidePanel", "scripting"],
+    // activeTab：我点工具栏图标时临时放行当前标签页，“Fill this page” 靠它注入 Generic 兜底
+    permissions: ["storage", "unlimitedStorage", "tabs", "sidePanel", "scripting", "activeTab"],
     host_permissions: [
       "https://boards.greenhouse.io/*", "https://job-boards.greenhouse.io/*",
       "https://jobs.lever.co/*", "https://jobs.ashbyhq.com/*",
@@ -131,7 +135,7 @@ export default defineConfig({
 
 ```ts
 // entrypoints/ats.content/index.ts（简化）
-import "./overlay.css";
+import "@/lib/overlay/overlay.css";
 
 export default defineContentScript({
   matches: ATS_MATCHES,             // lib/adapters/ats.ts 里的域名清单
@@ -143,14 +147,8 @@ export default defineContentScript({
     const adapter = detectAdapter(new URL(location.href), document);
     if (!adapter) return;           // allFrames 下每个 iframe 都会跑一次，不匹配直接退出
 
-    const ui = await createShadowRootUi(ctx, {
-      name: "apply-autofill",
-      position: "inline",
-      anchor: "body",
-      isolateEvents: true,          // 在浮层里打字不触发页面快捷键
-      onMount: (container) => mountOverlay(container, { adapter, doc: document, env: ctx, ... }),  // lib/overlay，原生 DOM
-      onRemove: (overlay) => overlay?.remove(),
-    });
+    // lib/overlay/attach.ts：createShadowRootUi（name "apply-autofill"，isolateEvents）+ mountOverlay（原生 DOM）
+    const ui = await createOverlayUi(ctx, adapter);
     // 表单是 React 渲染的，要等它出来；站内跳转（pushState）换了岗位就拿掉旧浮层重来
     const mountWhenFormAppears = async () => { ui.remove(); await waitFor(() => adapter.isApplicationForm(document), ...); ui.mount(); };
     ctx.addEventListener(window, "wxt:locationchange", mountWhenFormAppears);
@@ -528,6 +526,43 @@ export interface AtsAdapter {
 - 抓取时保留 `application/ld+json`（schema.org 的 JobPosting：岗位、公司、地点），浏览器不执行它。
 - Workable 会按访问者 IP 预填地址，抓下来的页面要把这个值换掉再提交（仓库是公开的）。
 
+怎么挂上去（2026-12-19 决定：点一下才启动，不给扩展任何网站的常驻权限）：
+
+- 我在申请页上点工具栏图标，popup 里点 **Fill this page** → 发 `fillPage` 给 background（只收扩展自己页面发来的）。
+- background 凭 `activeTab`（点图标时 Chrome 临时放行当前标签页）用 `scripting.executeScript` 把 `generic.content` 注进这个标签页的每个 frame。
+  - 每个 frame 返回 `mounted`（挂上了，带网站 origin）/ `supported`（认得的 ATS，ats.content 自己会挂）/ `no-form`（不到两道题）。
+  - 挂上了 popup 就关掉，接着在页面上的面板里点 Fill；没挂上就在 popup 里说为什么（`role="status"`）。
+  - 再点一次会再注入一次：WXT 让旧的那份失效，浮层换成新的，不会出两个。
+- `generic.content` 是 `registration: 'runtime'`，不写进 manifest。
+  - 样式用 `?inline` 打进脚本，交给 `createShadowRootUi` 的 `css`。
+  - WXT 的 `cssInjectionMode: 'ui'` 要把 CSS 文件按 `matches` 开放给网站，而 runtime 脚本的 `matches` 会被加进 `host_permissions`，所以不用它。
+- 投递记录照样写（`ats: 'generic'`）。background 只收注入过、挂上了浮层的那个标签页、那个网站发来的。
+  - 放行记录在 `storage.session`（content script 读不到）；标签页关了就删。
+- 以后也可以把常用的几家加进 `ATS_HOSTS` 自动挂；那样每家多一个网站的读取权限。
+
+读题（`lib/adapters/generic.ts`，在 `collectFields` 上加这几条）：
+
+- 不收：密码框、搜索框（`type=search`、`role=search` 里的）、人机验证的回填框（`g-recaptcha-response` 等）、Cookie 设置面板里的开关。
+  - 页头、导航、页脚里的框也不收；表单、正文、对话框里面的页头页脚照收。
+- 勾选框没有 `<label>` 时，题目是它后面紧跟的文字。
+  - 例如 Breezy 的短信同意框：前面那句 "A phone number is required" 是电话的报错。
+- 同名的一组 checkbox / radio 没有 fieldset：找刚好包住它们的那一层当组，题目按 labelFor 找组前面的文字（Breezy 的 `<h3>`）。
+- 名字各不相同、挨在一起的一串 checkbox，组里第一个控件前有题目时，合成一道多选题（JazzHR）。前面没有题目的（几个并排的同意框）不合。
+- 选项正好是 Yes / No 的一组 checkbox 按单选题答（Breezy 的是非题）。
+- 只用星号表示的必填也算（JazzHR 的 `<label>First Name<i>*</i></label>`，框上没有 `required`）。
+- ARIA 单选组（Workable）：`role=radiogroup` 里的 `role=radio` 是能点的选项，选中的 `aria-checked="true"`；藏起来的原生 radio 不收。
+  - 写值走 `engine/toggle.ts`，和 Ashby 的 Yes/No 按钮共用。
+- 只能选的 combobox（readonly，Workable 的 "Select an option…"）点开读全部选项来挑（`engine/combobox.ts` 的 `chooseListedOption`），不往里打字。
+- 简历框：题目、name、id、`data-ui` 里写着 resume / CV、又不是 cover letter 的文件框，藏着的也算。认不出就不传，不猜。
+  - 上传后文件框里有这个文件就算传上了（`trustFileInput`）：页面不一定显示文件名。
+- 岗位和公司：先看 JSON-LD 的 JobPosting（岗位、公司、地点、JD），再看 `og:title` / `<title>`（"岗位 - 公司 - Application"）和 `og:site_name`。
+  - 公司实在找不到就用网站域名（Breezy）。
+
+已知不支持：
+- 多步表单：换一步要再点 Fill；整页刷新的要再点 Fill this page。
+- Shadow DOM 里的表单。
+- 要登录的（iCIMS）。
+
 ## 字段映射与 LLM 答题
 
 能用规则确定的字段一律走规则，LLM 只负责自由文本题和规则匹配不上的题。
@@ -707,10 +742,10 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 - 面板内容：岗位和公司、简历下拉 + 理由、Fill（没有 profile 时禁用，显示 “Open Settings”）、Highlight fields 开关、`role="status"` 的统计（“Filled N · already had a value K · not filled M”）、简历上传结果、没填的题和填了的敏感题两个列表；点列表里的题会滚过去、聚焦、闪几下（尊重 prefers-reduced-motion）
 - Shadow DOM 是 open 的，页面脚本摸得到按钮：按钮只响应 `isTrusted` 的真实点击，页面不能替我点 Fill 把 profile 填进去读走
 - debug 高亮（`highlight.ts`）：页面里加一个 `<style>`，字段上加 `data-autofill-state` 和 `title`（题目 + 状态 + profile key / 原因），关掉时原样还原。Fill 之前标“认出来了”（紫），之后按结果：绿实线 = 填了，灰点线 = 本来有值，红虚线 = 没填；蓝色留给 Phase 3 的 LLM 答案。状态不只靠颜色，线型和 title 都不同
-- content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled；`openOptions` 打开设置页
+- content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点（或 Fill this page 放行过的网站）发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled；`openOptions` 打开设置页；`fillPage` 只收扩展自己页面（popup）发来的
 | Side panel | `chrome.sidePanel`，在多个标签页之间保持打开 | 队列列表（按状态筛选）；导入 JSON / CSV；"Open next" 按钮；投递记录；导出 CSV |
 | Options 页 | 独立页面 | 编辑 profile（表单 + 原始 JSON 两种模式）；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
-| Popup | 工具栏图标 | 今天已投数量、打开 side panel、全局启用/暂停 |
+| Popup | 工具栏图标 | Fill this page（没有专门 adapter 的网站）；今天已投数量、打开 side panel、全局启用/暂停 |
 
 快捷键（`commands`）：`Alt+Shift+F` 填当前页，`Alt+Shift+N` 打开队列中的下一个岗位。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），可以检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted。
 
@@ -786,7 +821,8 @@ priority 1–3，1 最高。
 - [x] `adapters/lever.ts`：测试对照每张卡片的 baseTemplate，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍；Select2 学校下拉、联想输入框（Current location）、race + Hispanic 合在一题的 EEO 问卷
 - [x] 真实 Lever 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Lever」）
 - [x] `adapters/ashby.ts`：测试对照每页的 `.questions.json`，确认每道题都被找到（题目、类型、必填、选项都对得上）；e2e 在真实 Chromium 里再跑一遍（2026-12-19）
-- [ ] `adapters/generic.ts`
+- [x] `adapters/generic.ts`：popup 的 “Fill this page” 按需注入（activeTab，不加网站权限）；测试对照 `fixtures/generic/` 每道题，e2e 在真实 Chromium 里注入、填 Breezy 的页面、记投递记录（2026-12-19）
+- [ ] 真实 Generic 页面冒烟测试：只点 Fill，不提交
 - [x] Yes/No 按钮组（`engine/toggle.ts`）和 ARIA combobox（`engine/combobox.ts`）的支持，e2e 在真实 React 上测过；日期选择器按 MM/DD/YYYY 写（2026-12-19）
 - [x] 真实 Ashby 页面冒烟测试：只点 Fill，不提交（结论见「ATS adapter 设计 → Ashby」）
 - [x] 全名：Lever 只有一个 name 字段，填 `personal.fullName`（名 + 姓）；用不着拆分

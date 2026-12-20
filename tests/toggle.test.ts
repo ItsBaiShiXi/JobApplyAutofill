@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FieldDescriptor } from '@/lib/adapters/types';
 import { FillError } from '@/lib/engine/fillError';
-import { pressedIndex, pressToggle } from '@/lib/engine/toggle';
+import { isPressed, pressedIndex, pressToggle } from '@/lib/engine/toggle';
 import { currentValue, fillField } from '@/lib/fill/fillForm';
 import { testProfile } from './testProfile';
 
@@ -95,6 +95,74 @@ describe('fillField with a Yes/No button pair', () => {
 
   it('the page ignores the click: unfilled with the reason', async () => {
     const page = yesNo({ ignoreClicks: true });
+    const result = await fillField(page.field, testProfile(), { timeout: 50 });
+    expect(result).toMatchObject({ status: 'unfilled', reason: 'the page did not take the click on "Yes"' });
+  });
+});
+
+/**
+ * ARIA 单选（Workable）：fieldset[role=radiogroup] 里每个选项是 role=radio 的 div，选中的 aria-checked="true"；
+ * 原生 radio 藏在里面（aria-hidden）。点 div 选中它、取消别的；再点已选中的不会取消（和原生单选一样）
+ */
+function workableRadios({ ignoreClicks = false } = {}) {
+  document.body.innerHTML = `
+    <span id="q">Are you legally authorized to work in the United States?</span>
+    <fieldset role="radiogroup" aria-labelledby="q">
+      <div role="radio" aria-checked="false" aria-labelledby="q yes"><input type="radio" name="a" aria-hidden="true"><span id="yes">Yes</span></div>
+      <div role="radio" aria-checked="false" aria-labelledby="q no"><input type="radio" name="a" aria-hidden="true"><span id="no">No</span></div>
+    </fieldset>`;
+  const group = document.querySelector<HTMLElement>('fieldset');
+  const radios = Array.from(document.querySelectorAll<HTMLElement>('[role=radio]'));
+  if (!group || radios.length !== 2) throw new Error('setup');
+  let clicks = 0;
+  for (const radio of radios) {
+    radio.addEventListener('click', () => {
+      clicks++;
+      if (ignoreClicks) return;
+      for (const r of radios) r.setAttribute('aria-checked', String(r === radio));
+    });
+  }
+  const field: FieldDescriptor = {
+    el: group,
+    label: 'Are you legally authorized to work in the United States?',
+    kind: 'radio',
+    required: true,
+    options: ['Yes', 'No'],
+    buttons: radios,
+  };
+  return { radios, field, clicks: () => clicks };
+}
+
+describe('ARIA radios (role=radio, aria-checked)', () => {
+  it('isPressed reads aria-checked on role=radio and aria-pressed on buttons', () => {
+    const radio = document.createElement('div');
+    radio.setAttribute('role', 'radio');
+    radio.setAttribute('aria-pressed', 'true'); // role=radio 不看 aria-pressed
+    expect(isPressed(radio)).toBe(false);
+    radio.setAttribute('aria-checked', 'true');
+    expect(isPressed(radio)).toBe(true);
+    const button = document.createElement('button');
+    button.setAttribute('aria-checked', 'true'); // 按钮不看 aria-checked
+    expect(isPressed(button)).toBe(false);
+  });
+
+  it('fillField clicks the radio for the profile value and waits for aria-checked', async () => {
+    const page = workableRadios();
+    const result = await fillField(page.field, testProfile());
+    expect(result).toMatchObject({ status: 'filled', value: 'Yes', match: { key: 'workAuth.authorizedUS' } });
+    expect(page.radios.map((r) => r.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    expect(currentValue(page.field)).toBe('Yes');
+  });
+
+  it('an answer already chosen is kept', async () => {
+    const page = workableRadios();
+    page.radios[1]?.setAttribute('aria-checked', 'true');
+    expect(await fillField(page.field, testProfile())).toMatchObject({ status: 'kept', value: 'No' });
+    expect(page.clicks()).toBe(0);
+  });
+
+  it('the page ignores the click: unfilled with the reason', async () => {
+    const page = workableRadios({ ignoreClicks: true });
     const result = await fillField(page.field, testProfile(), { timeout: 50 });
     expect(result).toMatchObject({ status: 'unfilled', reason: 'the page did not take the click on "Yes"' });
   });
