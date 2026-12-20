@@ -8,7 +8,7 @@ import { docToFile } from '@/lib/engine/uploadFile';
 import { askForAnswers } from '@/lib/llm/ask';
 import { sendMessage } from '@/utils/messages';
 import { parseProfile } from '@/utils/profile';
-import { getDoc, listDocs, profileItem } from '@/utils/storage';
+import { autoAgreeItem, getDoc, listDocs, profileItem } from '@/utils/storage';
 import { mountOverlay, type Overlay, type ProfileLoad } from './overlay';
 
 export type OverlayUi = ShadowRootContentScriptUi<Overlay>;
@@ -40,6 +40,7 @@ export function createOverlayUi(ctx: ContentScriptContext, adapter: AtsAdapter, 
         },
         send: sendMessage,
         ask: askForAnswers,
+        autoAgree: () => autoAgreeItem.getValue(),
       }),
     onRemove: (overlay) => overlay?.remove(),
   });

@@ -242,6 +242,18 @@ ul {
   display: none !important;
 }
 
+/* ---------- 仲裁协议：我读过、点了才同意 ---------- */
+
+.agreements {
+  margin-top: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.agreements > .primary {
+  margin-top: 8px;
+}
+
 /* ---------- Review：Claude 的候选答案 ---------- */
 
 .review {

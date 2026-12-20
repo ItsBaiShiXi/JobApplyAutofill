@@ -212,3 +212,37 @@ test('model: Opus 5.5 by default; a different choice is saved only with Save mod
   await page.reload();
   await expect(api.getByRole('radio', { name: 'Claude Haiku 5.5 (in use)' })).toBeChecked();
 });
+
+test('consent: auto-agree is on by default; turning it off is saved only with Save and persists', async ({
+  context,
+  extensionId,
+}) => {
+  const page = await context.newPage();
+  await openOptions(page, extensionId);
+  const consent = section(page, 'Consent questions');
+  const toggle = consent.getByRole('checkbox', { name: 'Agree automatically to required acknowledgments' });
+  const save = consent.getByRole('button', { name: 'Save', exact: true });
+
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toHaveAccessibleDescription(/AI usage policies, privacy notices/);
+  await expect(consent).toContainText('Arbitration agreements are never agreed to automatically');
+  await expect(save).toBeDisabled();
+
+  await toggle.uncheck();
+  await expect(save).toBeEnabled();
+  await page.reload();
+  await expect(toggle).toBeChecked(); // 没点 Save：没存
+
+  await toggle.uncheck();
+  await save.click();
+  await expect(consent.getByText('Saved.')).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await expect(toggle).not.toBeChecked();
+  const stored = await page.evaluate(() => {
+    type StorageLocal = { get(key: string): Promise<Record<string, unknown>> };
+    const { chrome } = globalThis as unknown as { chrome: { storage: { local: StorageLocal } } };
+    return chrome.storage.local.get('autoAgree');
+  });
+  expect(stored).toEqual({ autoAgree: false });
+});

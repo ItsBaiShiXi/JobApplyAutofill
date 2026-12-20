@@ -6,32 +6,38 @@
 // 统一做类型兼容检查：布尔值只进选择题，文字不进 checkbox，年月只进日期 / 文本 / 下拉；
 // 文字进日期框时要是一个完整的日期（"January 1, 2027"），见 dateFor。
 // 同意类题和薪资题一律不匹配（CLAUDE.md 硬规则），连答案库也不查；多选题也不匹配，交给 Review。
+// 同意类题要不要选“同意”由 fillForm 按 consent.ts 决定，选的时候用 agreeMatch。
 
 import type { DateFormat, FieldDescriptor, FieldKind } from '@/lib/adapters/types';
 import { pickOptionIndex, type PickMode } from '@/lib/engine/pickOption';
 import type { Profile } from '@/utils/profile';
+import { agreeOptionIndex } from './consent';
 import { pickBoolean } from './pickBoolean';
 import { MONTHS, profileValue, type ProfileKey, type ProfileValue } from './profileValue';
 import { answerKey, findRule, normLabel } from './rules';
 import { sensitiveCategory, type SensitiveCategory } from './sensitive';
 
+/** 要写进去的值：profile 里的值，或者同意类题的“同意”（勾上 / 选表示同意的那一项） */
+export type MatchValue = ProfileValue | { type: 'agree' };
+
 export type FieldMatch = {
-  /** profile 路径（"personal.email"），答案库的是 "answers:<规范化题目>" */
+  /** profile 路径（"personal.email"），答案库的是 "answers:<规范化题目>"，同意类题的是 "consent:agree" */
   key: string;
-  value: ProfileValue;
-  source: 'adapter' | 'autocomplete' | 'rule' | 'answers';
+  value: MatchValue;
+  source: 'adapter' | 'autocomplete' | 'rule' | 'answers' | 'consent';
   /** 挑选项的方式：敏感题从答案库复用时只接受精确匹配 */
   mode: PickMode;
   sensitive?: SensitiveCategory;
 };
 
-const COMPATIBLE: Record<ProfileValue['type'], readonly FieldKind[]> = {
+const COMPATIBLE: Record<MatchValue['type'], readonly FieldKind[]> = {
   text: ['text', 'textarea', 'select', 'combobox', 'radio', 'date'],
   bool: ['select', 'combobox', 'radio', 'checkbox'],
   month: ['date', 'text', 'select', 'combobox'],
+  agree: ['select', 'combobox', 'radio', 'checkbox'],
 };
 
-const fits = (value: ProfileValue, kind: FieldKind) => COMPATIBLE[value.type].includes(kind);
+const fits = (value: MatchValue, kind: FieldKind) => COMPATIBLE[value.type].includes(kind);
 
 // autocomplete 字段名 → profile。只收含义不会错的；"country"（国家代码）、"url"（不知道是哪个链接）不收。
 // 用 Map：键来自页面，普通对象会查到 "constructor" 这类原型上的属性
@@ -115,10 +121,19 @@ function monthCandidates(ym: string): string[] {
   return [`${name} ${year}`, `${mm}/${year}`, ym, `${name.slice(0, 3)} ${year}`];
 }
 
+/** 同意类题选“同意”时用的匹配；文本框这类没法“同意”的返回 undefined */
+export function agreeMatch(field: Pick<FieldDescriptor, 'kind'> & Partial<Pick<FieldDescriptor, 'multiple'>>): FieldMatch | undefined {
+  const value: MatchValue = { type: 'agree' };
+  if (field.multiple || !fits(value, field.kind)) return undefined;
+  return { key: 'consent:agree', value, source: 'consent', mode: 'strict' };
+}
+
 /** 选择题（select / combobox / radio）：要选的选项下标；拿不准返回 undefined */
 export function chooseOptionIndex(match: FieldMatch, options: readonly string[]): number | undefined {
   const v = match.value;
   switch (v.type) {
+    case 'agree':
+      return agreeOptionIndex(options);
     case 'bool':
       return pickBoolean(options, v.value);
     case 'text':
@@ -130,6 +145,7 @@ export function chooseOptionIndex(match: FieldMatch, options: readonly string[])
 
 /** 单个 checkbox：要不要勾上；不是布尔值返回 undefined */
 export function checkedFor(match: FieldMatch): boolean | undefined {
+  if (match.value.type === 'agree') return true;
   return match.value.type === 'bool' ? match.value.value : undefined;
 }
 
@@ -144,6 +160,7 @@ export function textFor(match: FieldMatch, inputType = 'text'): string | undefin
     case 'text':
       return v.text;
     case 'bool':
+    case 'agree':
       return undefined;
     case 'month': {
       if (inputType === 'month') return v.ym;

@@ -618,7 +618,7 @@ export interface AtsAdapter {
 3. 题目文字的规则（`mapping/rules.ts`）
 4. 答案库
 
-同意类题、薪资题、多选题（`multiple`）在第一步之前就排除，哪一层都不填。
+同意类题、薪资题、多选题（`multiple`）在第一步之前就排除，哪一层都不填。同意类题另走 `mapping/consent.ts`（见下面的敏感题）：必答的确认类可以自动选“同意”，其余留给我。
 
 **规则匹配（`mapping/rules.ts`）**：label 先归一化（转小写、去标点、去掉 "\*"、"(optional)"、题号），再按顺序逐条匹配，命中第一条就停（题型不对也不再往下找）。顺序有讲究：how did you hear 要放在 linkedin 前面，因为它的 label 里常带 "e.g. LinkedIn"。
 
@@ -678,11 +678,15 @@ export const RULES: { re: RegExp; key: string; kinds?: FieldKind[] }[] = [
 - 规则认得出的常见问法：直接自动填，不进 Review
 - 规则认不出、但 `sensitive.ts` 判定为敏感的：交给 LLM，但只附上固定事实（`<facts>`：美国公民、不需要 sponsorship、EEO 各项的选择），LLM 只负责把固定答案对应到这道题的选项上，不自己发挥；结果**永远进 Review、标成“敏感”**，任何自动化级别都不直接写入
 - 薪资期望：每次手填，不交给 LLM
-- 同意 / 确认类题（仲裁协议、AI 使用政策、“我已阅读并同意”）：同意仲裁等于放弃一部分法律权利，所以即使只有一个选项也不自动选、不交给 LLM；进 Review 标成“需本人确认”，在 Review 里一键确认
+- 同意 / 确认类题（`sensitive.ts` 里的 consent）：都不交给 LLM。2026-12-20 改为“自动同意，仲裁除外”，`mapping/consent.ts` 再分三种：
+  - 仲裁协议（同意 = 放弃上法院的权利）：从不自动同意，即使只有一个选项。浮层里单独列在 “Arbitration agreements”，说明后果，我点 “Agree” 才选上（只认真实点击，页面脚本点不了）
+  - 要我确认的（AI 使用政策、隐私声明、“我已阅读并同意”、“我保证所填属实”）：设置页 “Consent questions” 里开着自动同意（默认开）时，**必答的**由 Fill 选“同意”（勾上，或选唯一一个表示同意的选项；两个选项都像同意就不选），浮层里列在 “Agreed: check them”；选填的、自动同意关着的留给我
+  - 真正的选择（短信 / 营销订阅、职位提醒、人才库、以后的职位、面试录音 / AI 记录员、保留资料）：不填，留给我
+  - 留给我（标 needs your confirmation）：背景调查、信用调查、药检的授权；题目还碰到工作授权 / EEO / 薪资的（“I certify that I am authorized to work…” 是工作授权题，不是走过场的确认）；像同意类、又哪种都不像的
 
 ```ts
 // lib/mapping/sensitive.ts：范围故意比 RULES 宽，宁可把普通题误判成敏感题
-// 实际实现把 consent 放在最前："I certify that I am authorized to work" 按同意类处理，要本人确认
+// 实际实现把 consent 放在最前："I certify that I am authorized to work" 按同意类处理；consent.ts 看到它还碰到工作授权，不自动同意，留给我
 export type SensitiveCategory = "work_auth" | "eeo" | "background" | "salary" | "consent";
 
 const SENSITIVE: [RegExp, SensitiveCategory][] = [
@@ -690,7 +694,7 @@ const SENSITIVE: [RegExp, SensitiveCategory][] = [
   [/\b(gender|sex|race|racial|ethnic\w*|hispanic|latin[oax]|veteran|disab\w*|pronouns?|orientation|transgender|lgbt\w*)\b/, "eeo"],
   [/\b(criminal|convict\w*|felony|background check)\b/, "background"],
   [/\b(salary|compensation|pay range|expected pay)\b/, "salary"],
-  [/\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand)|terms (and )?conditions|privacy (policy|notice)|ai (policy|guidelines?))\b/, "consent"],
+  [/\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand|confirm|hereby)|you agree|terms (and )?conditions|privacy (policy|notice|statement)|ai (policy|guidelines?)|opt (in|out)|text messages?|sms|job alerts?|newsletters?|talent (pool|community|network))\b/, "consent"],
 ];
 
 export const sensitiveCategory = (label: string): SensitiveCategory | undefined =>
@@ -860,7 +864,8 @@ priority 1–3，1 最高。
   - 发现的问题和修法：
     - “Why Anthropic?” 没有起草（提示词要求“资料里没有就别猜”，模型把动机题也当成了资料里没有）→ 提示词单独说明 why_company / why_role 要按 JD 和简历起草、confidence 标 medium，不编造感受、个人故事、和公司的接触；系统提示词也算进请求缓存的 key，提示词一改旧答案就不再用。修完后真调验证（Sonnet 5.5，一次调用约 $0.02）：“Why Anthropic?” 起草出来了，标 medium confidence、默认勾上、不进答案库，内容都能在 JD 和简历里找到出处；“面试过吗” 仍然是 needs your input。另外看到 Sonnet 的长篇答案有 200–280 词，超过提示词里的 50–150 词 → 提示词加上不超过 200 词的上限，题目自己规定了长度就按题目（这一条没有再真调验证）
     - 答案库只按题目存，Anduril 的 “CONFLICT OF INTEREST” 真正的问题在说明文字里，换一家公司同样的标题可能问的是别的事 → 有说明文字时 key = 题目 + 说明（`answerKey`，存和查用同一个函数）；说明里提到这家公司、这个岗位也不存
-- [ ] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”（只附 `<facts>`、同意类和薪资不交给 LLM、敏感答案只能经 Review 由我勾选后写入：已完成并有测试。还没做：同意类题现在只列在 “Not filled” 里（标 needs your confirmation，点一下跳过去在页面上勾），Review 里没有“一键确认”按钮）
+- [x] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM（只附 `<facts>`、同意类和薪资不交给 LLM、敏感答案只能经 Review 由我勾选后写入：已完成并有测试）
+- [x] 同意类题“自动同意，仲裁除外”（2026-12-20 完成，规则见上面的敏感题一节）：`mapping/consent.ts` 分类和挑“同意”选项，Fill 自动同意必答的确认类，浮层的 “Arbitration agreements” 一键同意仲裁，设置页可以关掉自动同意。单元测试用真实页面上的题（Anthropic、OpenAI、Discord、Palantir、Breezy）；e2e 的申请页加了仲裁题和选填的短信框，断言确认题自动勾上、仲裁题等我点、页面脚本点不了 “Agree”、短信框没动、关掉开关后确认题也不动
 
 **Phase 4 · 队列 + Side panel**
 

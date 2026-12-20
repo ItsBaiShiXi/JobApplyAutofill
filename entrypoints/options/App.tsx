@@ -1,5 +1,6 @@
 import { AnswersSection } from './AnswersSection';
 import { ApiKeySection } from './ApiKeySection';
+import { ConsentSection } from './ConsentSection';
 import { DocumentsSection } from './DocumentsSection';
 import { ProfileSection } from './ProfileSection';
 
@@ -12,6 +13,7 @@ export default function App() {
       </header>
       <ProfileSection />
       <AnswersSection />
+      <ConsentSection />
       <DocumentsSection />
       <ApiKeySection />
     </main>

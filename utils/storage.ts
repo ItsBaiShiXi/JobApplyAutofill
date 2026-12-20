@@ -5,6 +5,12 @@ import type { Profile } from './profile';
 // content script 能直接读这里（不能用 IndexedDB：content script 打开的是招聘网站的 IndexedDB）。
 // API key 不放这里：content script 读得到 storage.local，key 放扩展自己的 IndexedDB（utils/db.ts）。
 
+/**
+ * 自动同意：必答的确认类同意题（AI 使用政策、隐私声明、“我已阅读并同意”）由 Fill 选“同意”，浮层里单独列出来。
+ * 仲裁协议不算，永远要我在浮层里点一下；短信、录音这类真正的选择不填（lib/mapping/consent.ts）。默认开（2026-12-20 我决定）
+ */
+export const autoAgreeItem = storage.defineItem<boolean>('local:autoAgree', { fallback: true });
+
 /** null = 还没在 options 页填过 profile */
 export const profileItem = storage.defineItem<Profile | null>('local:profile', {
   fallback: null,

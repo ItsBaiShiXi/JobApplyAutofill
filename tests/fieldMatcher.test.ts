@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  agreeMatch,
   checkedFor,
   chooseOptionIndex,
   dateFor,
@@ -11,7 +12,7 @@ import {
 } from '@/lib/mapping/fieldMatcher';
 import { degreeAlternatives, profileValue, raceAlternatives } from '@/lib/mapping/profileValue';
 import { normLabel } from '@/lib/mapping/rules';
-import { sensitiveCategory } from '@/lib/mapping/sensitive';
+import { otherSensitiveCategory, sensitiveCategory } from '@/lib/mapping/sensitive';
 import { testProfile } from './testProfile';
 
 type ApiQuestion = { fields: { name: string; values: { label: string }[] }[] };
@@ -62,6 +63,11 @@ describe('sensitiveCategory', () => {
       'consent',
     ],
     ['opt in to sms updates', 'consent'],
+    ['i confirm that the information i provided is accurate', 'consent'],
+    ['i hereby certify that the above is true', 'consent'],
+    ['please review our privacy statement', 'consent'],
+    ['sign up for job alerts', 'consent'],
+    ['would you like to join our talent community', 'consent'],
   ])('%s → %s', (label, category) => {
     expect(sensitiveCategory(label)).toBe(category);
   });
@@ -69,6 +75,41 @@ describe('sensitiveCategory', () => {
   it('leaves ordinary questions alone', () => {
     expect(sensitiveCategory('why anthropic')).toBeUndefined();
     expect(sensitiveCategory('linkedin profile')).toBeUndefined();
+  });
+
+  // 同意类题再看一眼还碰到什么：碰到了就不自动同意（consent.ts）
+  it.each([
+    ['i certify that i am authorized to work in the u s', 'work_auth'],
+    ['i confirm i will not require visa sponsorship', 'work_auth'],
+    ['i acknowledge the salary range for this role', 'salary'],
+    ['i consent to sharing my gender and race', 'eeo'],
+    ['i consent to a background check', 'background'],
+    ['i have read and agree to the privacy policy', undefined],
+    ['ai policy for application', undefined],
+  ])('other sensitive topic in %s → %s', (label, category) => {
+    expect(otherSensitiveCategory(label)).toBe(category);
+  });
+});
+
+describe('agreeing to a consent question', () => {
+  it('works on choices, not on text boxes, files or multi-selects', () => {
+    for (const kind of ['checkbox', 'radio', 'select', 'combobox'] as const) {
+      expect(agreeMatch({ kind })).toEqual({ key: 'consent:agree', value: { type: 'agree' }, source: 'consent', mode: 'strict' });
+    }
+    for (const kind of ['text', 'textarea', 'file', 'date'] as const) expect(agreeMatch({ kind })).toBeUndefined();
+    expect(agreeMatch({ kind: 'select', multiple: true })).toBeUndefined();
+    expect(agreeMatch({ kind: 'checkbox', multiple: true })).toBeUndefined();
+  });
+
+  it('picks the one option that means “I agree”, ticks the box, never types', () => {
+    const match = agreeMatch({ kind: 'select' });
+    if (!match) throw new Error('no match');
+    expect(chooseOptionIndex(match, ['Select...', 'No', 'Yes'])).toBe(2);
+    expect(chooseOptionIndex(match, ['I understand and agree to the terms of the Agreement to Arbitrate set forth above.'])).toBe(0);
+    expect(chooseOptionIndex(match, ['I certify', 'I agree'])).toBeUndefined();
+    expect(chooseOptionIndex(match, ['No'])).toBeUndefined();
+    expect(checkedFor(match)).toBe(true);
+    expect(textFor(match)).toBeUndefined();
   });
 });
 

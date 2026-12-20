@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // 填表主流程在 jsdom 里的部分：普通输入框、原生 select、radio、单个 checkbox、已有值不动、
-// 没填的原因、第二遍才出现的题、填的过程中被拿掉的题、简历的几种情况。
+// 没填的原因、第二遍才出现的题、填的过程中被拿掉的题、简历的几种情况；同意类题（自动同意确认类，仲裁、选择留给我）。
 // react-select 和真正的文件上传（jsdom 没有 DataTransfer）在 e2e 的 overlay.spec.ts 里测。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { collectFields } from '@/lib/adapters/collect';
 import type { AtsAdapter, FieldDescriptor } from '@/lib/adapters/types';
-import { fillField, fillForm, type FieldResult } from '@/lib/fill/fillForm';
+import { agreeTo, fillField, fillForm, type FieldResult } from '@/lib/fill/fillForm';
 import { testProfile } from './testProfile';
 
 const FORM = `
@@ -80,7 +80,7 @@ describe('fillForm', () => {
     });
     expect(results.get('I have read and agree to the privacy policy')).toMatchObject({
       status: 'unfilled',
-      reason: 'needs your confirmation',
+      reason: 'optional: answer yourself',
     });
     expect(results.get('Favorite color')).toMatchObject({ status: 'unfilled', reason: 'no answer in profile' });
     expect(results.get('Resume/CV')).toMatchObject({ status: 'unfilled', reason: 'no resume chosen' });
@@ -411,5 +411,111 @@ describe('fillField: date boxes', () => {
     const result = await fillField(box.field, startingOn('June 2026'));
     expect(result).toMatchObject({ status: 'unfilled', reason: '"June 2026" is not a full date (month, day and year)' });
     expect(box.el.value).toBe('');
+  });
+});
+
+describe('consent questions', () => {
+  const CONSENT = `
+    <label><input type="checkbox" id="ai" required> I have read and agree to the AI usage policy</label>
+    <label for="policy">AI Policy for Application</label>
+    <select id="policy" required aria-describedby="policy-hint"><option value="">Select...</option><option>Yes</option><option>No</option></select>
+    <p id="policy-hint">Confirm your understanding by selecting "Yes".</p>
+    <label for="certify">I hereby certify that the information above is true</label>
+    <select id="certify" required><option value="">Select...</option><option>I certify</option><option>I agree</option></select>
+    <fieldset><legend>Agreement to Arbitrate</legend>
+      <label><input type="radio" name="arb" required>I understand and agree to the terms of the Agreement to Arbitrate</label>
+    </fieldset>
+    <label><input type="checkbox" id="terms" required> I acknowledge the terms below</label>
+    <p>By agreeing you waive the right to a jury trial: disputes go to binding arbitration.</p>
+    <fieldset><legend>We may use AI notetakers to transcribe interviews. Do you consent?</legend>
+      <label><input type="radio" name="rec" required>Yes, I consent</label>
+      <label><input type="radio" name="rec" required>No, I do not consent</label>
+    </fieldset>
+    <label><input type="checkbox" id="sms"> I agree to receive text messages about my application</label>
+    <label><input type="checkbox" id="bg" required> I consent to a background check</label>
+    <label><input type="checkbox" id="privacy"> I have read the privacy notice</label>
+    <label><input type="checkbox" id="auth" required> I certify that I am authorized to work in the U.S.</label>
+  `;
+
+  async function run(autoAgree: boolean) {
+    const { adapter } = setup(CONSENT);
+    // “I acknowledge the terms below” 的说明在下面那段：按 aria-describedby 接上
+    $('#terms').setAttribute('aria-describedby', 'terms-text');
+    const text = document.querySelector('#terms')?.closest('label')?.nextElementSibling;
+    text?.setAttribute('id', 'terms-text');
+    const report = await fillForm(adapter, document, { profile: testProfile(), autoAgree });
+    return byLabel(report.fields);
+  }
+
+  it('agrees to required acknowledgments when automatic agreement is on, and lists them as consent', async () => {
+    const r = await run(true);
+    expect(r.get('I have read and agree to the AI usage policy')).toMatchObject({
+      status: 'filled',
+      value: 'checked',
+      match: { key: 'consent:agree', source: 'consent' },
+      consent: 'acknowledge',
+    });
+    expect($<HTMLInputElement>('#ai').checked).toBe(true);
+    expect(r.get('AI Policy for Application')).toMatchObject({ status: 'filled', value: 'Yes' });
+    expect($<HTMLSelectElement>('#policy').value).toBe('Yes');
+    // 两个选项都像“同意”：拿不准，不选
+    expect(r.get('I hereby certify that the information above is true')).toMatchObject({
+      status: 'unfilled',
+      reason: 'no single option means "I agree": answer yourself',
+    });
+    expect($<HTMLSelectElement>('#certify').value).toBe('');
+  });
+
+  it('never agrees to arbitration, real choices, background checks or optional ones by itself', async () => {
+    const r = await run(true);
+    expect(r.get('Agreement to Arbitrate')).toMatchObject({
+      status: 'unfilled',
+      consent: 'arbitration',
+      reason: 'arbitration agreement: agree in this panel if you accept it',
+    });
+    // 题目只写 “I acknowledge”，说明里是仲裁：也算仲裁
+    expect(r.get('I acknowledge the terms below')).toMatchObject({ status: 'unfilled', consent: 'arbitration' });
+    expect(r.get('We may use AI notetakers to transcribe interviews. Do you consent?')).toMatchObject({
+      status: 'unfilled',
+      consent: 'choice',
+      reason: 'your choice: answer yourself',
+    });
+    expect(r.get('I agree to receive text messages about my application')).toMatchObject({ status: 'unfilled', consent: 'choice' });
+    expect(r.get('I consent to a background check')).toMatchObject({ status: 'unfilled', reason: 'needs your confirmation' });
+    expect(r.get('I consent to a background check')?.consent).toBeUndefined();
+    expect(r.get('I have read the privacy notice')).toMatchObject({ status: 'unfilled', reason: 'optional: answer yourself' });
+    // 像确认、其实是工作授权题：不当走过场的确认来勾
+    expect(r.get('I certify that I am authorized to work in the U.S.')).toMatchObject({ status: 'unfilled', reason: 'needs your confirmation' });
+    for (const id of ['#terms', '#sms', '#bg', '#privacy', '#auth']) expect($<HTMLInputElement>(id).checked).toBe(false);
+    expect(document.querySelectorAll('input[type=radio]:checked')).toHaveLength(0);
+  });
+
+  it('with automatic agreement off, nothing is agreed and the reason says where to turn it on', async () => {
+    const r = await run(false);
+    expect(r.get('I have read and agree to the AI usage policy')).toMatchObject({
+      status: 'unfilled',
+      consent: 'acknowledge',
+      reason: 'needs your confirmation (automatic agreement is off in Settings)',
+    });
+    expect($<HTMLInputElement>('#ai').checked).toBe(false);
+    expect($<HTMLSelectElement>('#policy').value).toBe('');
+  });
+
+  it('agreeTo (my click in the panel) agrees to an arbitration question; an answered one is left alone', async () => {
+    const r = await run(true);
+    const arbitration = r.get('Agreement to Arbitrate');
+    if (!arbitration) throw new Error('missing');
+    expect(await agreeTo(arbitration.field)).toMatchObject({
+      status: 'filled',
+      value: 'I understand and agree to the terms of the Agreement to Arbitrate',
+      consent: 'arbitration',
+      match: { source: 'consent' },
+    });
+    expect(document.querySelector<HTMLInputElement>('input[name=arb]')?.checked).toBe(true);
+    expect(await agreeTo(arbitration.field)).toMatchObject({ status: 'kept' });
+
+    // 文本框没法“同意”
+    const text = { el: document.createElement('input'), label: 'Type your name to acknowledge', kind: 'text', required: true } as const;
+    expect(await agreeTo(text)).toMatchObject({ status: 'unfilled', reason: 'cannot agree to this kind of question: answer yourself' });
   });
 });

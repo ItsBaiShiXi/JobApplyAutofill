@@ -4,6 +4,8 @@
 //   3. 页面会读上传的简历再回填的（Lever）：填完别的题后等它读完，核对填过的题，被页面改了就改回；
 //      读完简历会改写的题（afterResumeParse，Lever 的地点）最后填
 //   4. 再扫一遍，填后来才出现的题（Hispanic 选了 No 才出现的 race 题），最多扫 3 遍
+// 同意类题（lib/mapping/consent.ts）：设置里开着“自动同意”时，必答的确认类选“同意”；仲裁协议留给浮层里我点一下（agreeTo）；
+// 真正的选择（短信、录音……）和背景调查授权不填。
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
 
 import type { AtsAdapter, FieldDescriptor } from '@/lib/adapters/types';
@@ -25,7 +27,9 @@ import { chooseSuggestion } from '@/lib/engine/suggest';
 import { pressedIndex, pressToggle } from '@/lib/engine/toggle';
 import { setFiles } from '@/lib/engine/uploadFile';
 import { waitFor, type WaitOptions } from '@/lib/engine/waitFor';
+import { consentKind, type ConsentKind } from '@/lib/mapping/consent';
 import {
+  agreeMatch,
   checkedFor,
   chooseOptionIndex,
   dateFor,
@@ -51,6 +55,8 @@ export type FieldResult = {
   restored?: true;
   /** Claude 答的、我在 Review 里确认后写进去的（status 是 filled） */
   answered?: true;
+  /** 同意类题是哪一种；选了“同意”的 match.source 是 'consent' */
+  consent?: ConsentKind;
 };
 
 export type ResumeResult =
@@ -67,6 +73,8 @@ export type FillOptions = {
   resume?: File;
   /** content script 传 ctx.signal：扩展重新加载时中途停下 */
   signal?: AbortSignal;
+  /** 设置里的“自动同意”：必答的确认类同意题（AI 政策、隐私声明、“我已阅读”）选“同意”；仲裁协议不算 */
+  autoAgree?: boolean;
 };
 
 const MAX_PASSES = 3;
@@ -101,7 +109,7 @@ export async function fillForm(adapter: AtsAdapter, doc: Document, options: Fill
   const written = new Map<Element, string | undefined>();
   const fill = async (field: FieldDescriptor, overwrite = false): Promise<FieldResult> => {
     options.signal?.throwIfAborted();
-    const result = await fillField(field, options.profile, wait, { overwrite });
+    const result = await fillField(field, options.profile, wait, { overwrite, autoAgree: options.autoAgree === true });
     if (result.status === 'filled') written.set(field.el, currentValue(field));
     return result;
   };
@@ -232,27 +240,57 @@ export function currentValue(field: FieldDescriptor): string | undefined {
   return undefined;
 }
 
+/** 同意类题是哪一种（不是同意类题返回 undefined） */
+function consentOf(field: FieldDescriptor): ConsentKind | 'unclear' | undefined {
+  const label = normLabel(field.label);
+  if (sensitiveCategory(label) !== 'consent') return undefined;
+  return consentKind(label, normText(field.description ?? '')) ?? 'unclear';
+}
+
+/** 同意类题没有选“同意”的原因 */
+function whyNotAgreed(field: FieldDescriptor, consent: ConsentKind | 'unclear', autoAgree: boolean): string {
+  switch (consent) {
+    case 'arbitration':
+      return 'arbitration agreement: agree in this panel if you accept it';
+    case 'choice':
+      return 'your choice: answer yourself';
+    case 'acknowledge':
+      if (!field.required) return 'optional: answer yourself';
+      return autoAgree ? 'needs your confirmation' : 'needs your confirmation (automatic agreement is off in Settings)';
+    case 'unclear':
+      return 'needs your confirmation';
+  }
+}
+
 /** 规则没有答案时，告诉我为什么（显示在浮层的未填列表里） */
 function whyUnmatched(field: FieldDescriptor): string {
   if (field.kind === 'file') return 'file upload';
   if (field.multiple) return 'multi-select: answer yourself';
-  const category = sensitiveCategory(normLabel(field.label));
-  if (category === 'consent') return 'needs your confirmation';
+  const category = sensitiveCategory(normLabel(field.label)); // 同意类题在 fillField 里先处理了，到不了这里
   if (category === 'salary') return 'salary: fill in yourself';
   // 认得出是哪道题，只是 profile 里这一项空着（例如 gender 没填）
   if (!category || recognizedKey(field)) return 'no answer in profile';
   return 'sensitive: no rule for this wording';
 }
 
-/** overwrite：页面上已有值也照写（只用来写回被页面改掉的、我们刚填过的题） */
+/**
+ * overwrite：页面上已有值也照写（只用来写回被页面改掉的、我们刚填过的题）。
+ * autoAgree：必答的确认类同意题选“同意”（见 consent.ts）
+ */
 export async function fillField(
   field: FieldDescriptor,
   profile: Profile,
   wait: WaitOptions = {},
-  { overwrite = false }: { overwrite?: boolean } = {},
+  { overwrite = false, autoAgree = false }: { overwrite?: boolean; autoAgree?: boolean } = {},
 ): Promise<FieldResult> {
+  const consent = consentOf(field);
   const kept = overwrite ? undefined : currentValue(field);
-  if (kept !== undefined) return { field, status: 'kept', value: kept };
+  if (kept !== undefined) return { field, status: 'kept', value: kept, ...(consent && consent !== 'unclear' ? { consent } : {}) };
+
+  if (consent === 'acknowledge' && autoAgree && field.required) return agreeTo(field, wait);
+  if (consent) {
+    return { field, status: 'unfilled', reason: whyNotAgreed(field, consent, autoAgree), ...(consent !== 'unclear' ? { consent } : {}) };
+  }
 
   const match = matchField(field, profile);
   if (!match) return { field, status: 'unfilled', reason: whyUnmatched(field) };
@@ -264,6 +302,29 @@ export async function fillField(
       : { ...base, status: 'filled', value };
   } catch (err) {
     if (!(err instanceof FillError)) throw err; // 取消（ctx 失效）等其他错误往上抛
+    return { ...base, status: 'unfilled', reason: err.message.replace(/^\[autofill\] [^:]*: /, '') };
+  }
+}
+
+/**
+ * 同意类题选“同意”：单个勾选框勾上；选择题选表示同意的那一项（只有一项不是否定的，或只有一项以 Yes / I agree 开头），
+ * 拿不准就不填。Fill 自动同意确认类题、浮层里我点了同意仲裁协议时用。页面上已经有答案的不动
+ */
+export async function agreeTo(field: FieldDescriptor, wait: WaitOptions = {}): Promise<FieldResult> {
+  const consent = consentOf(field);
+  const tag = consent && consent !== 'unclear' ? { consent } : {};
+  const kept = currentValue(field);
+  if (kept !== undefined) return { field, status: 'kept', value: kept, ...tag };
+  const match = agreeMatch(field);
+  if (!match) return { field, status: 'unfilled', reason: 'cannot agree to this kind of question: answer yourself', ...tag };
+  const base = { field, match: { key: match.key, source: match.source }, ...tag };
+  try {
+    const value = await write(field, match, wait);
+    return value === undefined
+      ? { ...base, status: 'unfilled', reason: 'no single option means "I agree": answer yourself' }
+      : { ...base, status: 'filled', value };
+  } catch (err) {
+    if (!(err instanceof FillError)) throw err;
     return { ...base, status: 'unfilled', reason: err.message.replace(/^\[autofill\] [^:]*: /, '') };
   }
 }

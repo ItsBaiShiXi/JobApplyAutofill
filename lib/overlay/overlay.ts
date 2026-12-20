@@ -8,7 +8,7 @@
 
 import type { AtsAdapter, FieldDescriptor, JobMeta } from '@/lib/adapters/types';
 import { pickResume, type ResumeChoice } from '@/lib/docs/pickResume';
-import { fillForm, type FieldResult, type FillReport } from '@/lib/fill/fillForm';
+import { agreeTo, fillForm, type FieldResult, type FillReport } from '@/lib/fill/fillForm';
 import { toFillRecord, type LlmAnswerRecord } from '@/lib/fill/record';
 import type { AskOptions } from '@/lib/llm/ask';
 import { matchField } from '@/lib/mapping/fieldMatcher';
@@ -38,6 +38,8 @@ export type OverlayDeps = {
   send(message: Message): Promise<Reply>;
   /** 经 background 问 Claude（lib/llm/ask.ts）；API key 不经过页面 */
   ask(request: AnswerRequest, options: AskOptions): Promise<AnswerReply>;
+  /** 设置里的“自动同意”：必答的确认类同意题（AI 政策、隐私声明）由 Fill 选“同意”；仲裁协议不算 */
+  autoAgree(): Promise<boolean>;
 };
 
 export type Overlay = {
@@ -101,6 +103,8 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   const highlightBox = h('input', { type: 'checkbox' });
   const status = h('p', { role: 'status', class: 'status' });
   const notes = h('div', { class: 'notes' });
+  // 仲裁协议：从不自动同意，列在这里，我读过以后点一下才同意（2026-12-20 决定）
+  const agreements = h('section', { class: 'agreements', hidden: '' });
   const lists = h('div', { class: 'lists' });
   const review = createReview({
     h,
@@ -121,6 +125,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     h('div', { class: 'actions' }, fillButton, h('label', { class: 'check' }, highlightBox, 'Highlight fields')),
     status,
     notes,
+    agreements,
     review.el,
     lists,
     h('p', { class: 'footnote' }, 'Autofill never submits. Check every answer, then submit yourself.'),
@@ -179,6 +184,63 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       ...(state.libraryError ? [noteEl({ text: `Answers not saved for next time: ${state.libraryError}`, warn: true })] : []),
     );
     lists.replaceChildren(...(report ? resultLists(report) : []));
+    renderAgreements(report);
+  }
+
+  /** 还没同意的仲裁协议：可以点过去读原文，再一键同意 */
+  function renderAgreements(report: FillReport | undefined): void {
+    const pending = report?.fields.filter((r) => r.status === 'unfilled' && r.consent === 'arbitration') ?? [];
+    agreements.hidden = pending.length === 0;
+    if (pending.length === 0) {
+      agreements.replaceChildren();
+      return;
+    }
+    const items = pending.map((r) => {
+      const button = h('button', { type: 'button', class: 'jump' }, h('span', { class: 'label' }, r.field.label || '(no label)'));
+      if (r.field.required) button.append(h('span', { class: 'tag' }, 'required'));
+      // 点了同意但没写进去：说为什么
+      if (r.reason && !r.reason.startsWith('arbitration agreement')) button.append(h('span', { class: 'detail' }, r.reason));
+      onClick(button, () => void jumpTo(r.field));
+      return h('li', {}, button);
+    });
+    const agree = h(
+      'button',
+      { type: 'button', class: 'primary' },
+      pending.length === 1 ? 'Agree to this arbitration agreement' : `Agree to all ${pending.length} arbitration agreements`,
+    );
+    onClick(agree, () => void agreeToArbitration(agree));
+    agreements.replaceChildren(
+      h('h3', {}, `Arbitration agreements (${pending.length})`),
+      h('p', { class: 'note' }, 'Agreeing means disputes go to private arbitration instead of a court. Read them on the page first.'),
+      h('ul', {}, ...items),
+      agree,
+    );
+  }
+
+  /** 我点了“同意”：把列出来的仲裁协议都选上“同意”，结果、高亮、投递记录跟着更新 */
+  async function agreeToArbitration(button: HTMLButtonElement): Promise<void> {
+    const report = state.report;
+    if (!report || state.busy) return;
+    button.disabled = true;
+    button.textContent = 'Agreeing…';
+    try {
+      const done = new Map<Element, FieldResult>();
+      for (const r of report.fields) {
+        if (r.status === 'unfilled' && r.consent === 'arbitration') done.set(r.field.el, await agreeTo(r.field, { signal: env.signal }));
+      }
+      report.fields = report.fields.map((r) => done.get(r.field.el) ?? r);
+    } catch (err) {
+      if (env.signal.aborted) return;
+      console.error('[autofill] agreeing failed', err);
+      state.error = err instanceof Error ? err.message : String(err);
+    }
+    if (env.signal.aborted) return;
+    render();
+    applyHighlight();
+    // 按钮跟着重画掉了：焦点放回主操作上，别掉到页面上
+    if (!button.isConnected) fillButton.focus({ preventScroll: true });
+    state.recordError = await record(report, filledWith);
+    if (!env.signal.aborted) render();
   }
 
   function resultLists(report: FillReport): HTMLElement[] {
@@ -271,7 +333,9 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       const resume = resumeId ? await deps.loadResume(resumeId) : undefined;
       if (resumeId && !resume) throw new Error(`resume "${resumeId}" is gone: upload it again in Settings`);
 
-      const report = await fillForm(adapter, doc, { profile: profile.profile, resume, signal: env.signal });
+      // 读不出设置就当没开：宁可不自动同意
+      const autoAgree = await deps.autoAgree().catch(() => false);
+      const report = await fillForm(adapter, doc, { profile: profile.profile, resume, signal: env.signal, autoAgree });
       state.report = report;
       console.info(
         '[autofill] filled',

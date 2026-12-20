@@ -171,6 +171,24 @@ describe('overlay text', () => {
     ]);
   });
 
+  it('lists agreed consent questions; arbitration still waiting for me is not in Not filled (it has its own block)', () => {
+    const agreed = { key: 'consent:agree', source: 'consent' } as const;
+    const r = report([
+      { status: 'filled', value: 'checked', match: agreed, consent: 'acknowledge' },
+      { status: 'unfilled', consent: 'arbitration', reason: 'arbitration agreement: agree in this panel if you accept it' },
+      { status: 'filled', value: 'I agree', match: agreed, consent: 'arbitration' },
+      { status: 'unfilled', consent: 'choice', reason: 'your choice: answer yourself' },
+      { status: 'kept', value: 'checked', consent: 'acknowledge' },
+    ]);
+    const sections = resultSections(r).map((s) => [s.title, s.results.map((x) => `${x.field.label}: ${s.detail(x)}`)]);
+    expect(sections).toEqual([
+      ['Not filled', ['Q3: your choice: answer yourself']],
+      ['Agreed: check them', ['Q0: checked', 'Q2: I agree']],
+    ]);
+    // 仲裁题没同意也算在“not filled”的数里
+    expect(fillSummary(r)).toBe('Filled 2 · already had a value 1 · not filled 2');
+  });
+
   it('tooltips say the state in words, not only by color', () => {
     expect(fieldTip('Email', 'filled', { key: 'personal.email' })).toBe('Email\n[autofill] filled · personal.email');
     expect(fieldTip('', 'unfilled', { reason: 'no answer in profile' })).toBe(

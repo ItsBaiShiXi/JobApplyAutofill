@@ -36,7 +36,12 @@ export function resultSections(report: FillReport): ResultSection[] {
   const pick = (test: (r: FieldResult) => boolean) => report.fields.filter(test);
   const value = (r: FieldResult) => r.value ?? '';
   const sections: ResultSection[] = [
-    { title: 'Not filled', results: pick((r) => r.status === 'unfilled'), detail: (r) => r.reason ?? '' },
+    // 还没同意的仲裁协议另外列在 “Arbitration agreements” 里（overlay.ts），这里不重复
+    {
+      title: 'Not filled',
+      results: pick((r) => r.status === 'unfilled' && r.consent !== 'arbitration'),
+      detail: (r) => r.reason ?? '',
+    },
     {
       title: 'Changed by the page after reading your resume, written back',
       results: pick((r) => r.status === 'filled' && r.restored === true),
@@ -46,6 +51,12 @@ export function resultSections(report: FillReport): ResultSection[] {
       // 答案库里我确认过的答案（敏感题的列在下面那组）
       title: 'From your saved answers',
       results: pick((r) => r.status === 'filled' && r.match?.source === 'answers' && r.sensitive === undefined),
+      detail: value,
+    },
+    {
+      // 选了“同意”的同意类题：自动同意的确认类，和我在面板里点了同意的仲裁协议
+      title: 'Agreed: check them',
+      results: pick((r) => r.status === 'filled' && r.match?.source === 'consent'),
       detail: value,
     },
     {
