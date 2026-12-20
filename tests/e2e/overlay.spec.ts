@@ -1,12 +1,12 @@
 // 浮层和整个 Fill 流程在真实 Chromium 里跑一遍：扩展的 content script 挂在 job-boards.greenhouse.io 上
 // （用 context.route 换成本地的 harness/apply.html，不访问外网），profile 和简历直接写进扩展的 storage。
 // 断言：React state 真的更新、第二遍才出现的题也填了、薪资题和同意题没动、从来没提交、投递记录写进了扩展的 IndexedDB。
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from './fixtures';
-import { applicationRecord, JOB_URL, seedStorage } from './seed';
+import { expect, openOptions, section, test } from './fixtures';
+import { applicationRecord, backgroundWorker, JOB_URL, seedStorage } from './seed';
 
 const HARNESS_DIR = fileURLToPath(new URL('../../.output/e2e-harness', import.meta.url));
 
@@ -42,8 +42,8 @@ test('Fill fills the form, leaves salary and consent alone, never submits, and r
   await expect(panel.getByText('Matched: robotics')).toBeVisible();
 
   await panel.getByRole('button', { name: 'Fill', exact: true }).click();
-  const status = panel.getByRole('status');
-  await expect(status).toHaveText(/^Filled \d+ · already had a value 0 · not filled 2$/, { timeout: 30_000 });
+  const status = panel.getByRole('status').first(); // 第一个是 Fill 的结果；Review 有自己的 status
+  await expect(status).toHaveText(/^Filled \d+ · already had a value 0 · not filled 5$/, { timeout: 30_000 });
 
   expect(await reactState(page)).toEqual({
     first_name: 'Ada',
@@ -62,11 +62,20 @@ test('Fill fills the form, leaves salary and consent alone, never submits, and r
   await expect(panel.getByText('Resume uploaded: Ada_Lovelace_Robotics.pdf')).toBeVisible();
 
   // 没填的两题列出来，点一下滚过去并聚焦
-  const notFilled = panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Not filled (2)' }) });
+  const notFilled = panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Not filled (5)' }) });
   await expect(notFilled.getByRole('button')).toHaveText([
     /What are your salary expectations\?.*salary: fill in yourself/,
     /I have read and agree to the AI usage policy.*needs your confirmation/,
+    /Why do you want to work at Acme\?.*required.*no answer in profile/,
+    /Which office would you prefer\?.*no answer in profile/,
+    /Have you ever been convicted of a felony\?.*sensitive: no rule for this wording/,
   ]);
+  // 剩下的题要问 Claude：还没存 API key，Review 说明原因、指向设置页（不花钱）。等它读完下拉框再点别的
+  const review = panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Answers from Claude' }) });
+  await expect(review.getByRole('status')).toHaveText('No Claude API key yet: add one on the Settings page.', {
+    timeout: 15_000,
+  });
+  await expect(review.getByRole('button', { name: 'Open Settings' })).toBeVisible();
   await notFilled.getByRole('button', { name: /salary expectations/ }).click();
   await expect(page.locator('#question_4')).toBeFocused();
   // 敏感题填了也要列出来让我核对
@@ -82,14 +91,20 @@ test('Fill fills the form, leaves salary and consent alone, never submits, and r
     title: 'Robotics Software Engineer',
     ats: 'greenhouse',
     resumeId: 'resume-robotics',
-    unfilledLabels: ['What are your salary expectations?', 'I have read and agree to the AI usage policy'],
+    unfilledLabels: [
+      'What are your salary expectations?',
+      'I have read and agree to the AI usage policy',
+      'Why do you want to work at Acme?',
+      'Which office would you prefer?',
+      'Have you ever been convicted of a felony?',
+    ],
     status: 'filled',
   });
   expect(record?.filledFields).toBe(12);
 
   // 再点一次：都已经有值，不重复上传，记录还是同一条
   await panel.getByRole('button', { name: 'Fill again' }).click();
-  await expect(status).toHaveText('Filled 0 · already had a value 12 · not filled 2', { timeout: 30_000 });
+  await expect(status).toHaveText('Filled 0 · already had a value 12 · not filled 5', { timeout: 30_000 });
   await expect(panel.getByText('Resume already attached: Ada_Lovelace_Robotics.pdf')).toBeVisible();
   expect((await applicationRecord(context))?.createdAt).toBe(record?.createdAt);
 
@@ -111,7 +126,7 @@ test('debug highlight outlines every field with its state', async ({ context, pa
   await expect(page.locator('#first_name')).toHaveAttribute('title', /personal\.firstName/);
 
   await panel.getByRole('button', { name: 'Fill', exact: true }).click();
-  await expect(panel.getByRole('status')).toHaveText(/^Filled/, { timeout: 30_000 });
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled/, { timeout: 30_000 });
   await expect(page.locator('#first_name')).toHaveAttribute('data-autofill-state', 'filled');
   await expect(page.locator('#question_4')).toHaveAttribute('data-autofill-state', 'unfilled');
   await expect(page.locator('[role=group][aria-labelledby="upload-label-resume"]')).toHaveAttribute(
@@ -153,7 +168,7 @@ test('the page cannot press Fill for me', async ({ context, page }) => {
   });
   await page.waitForTimeout(1000);
   expect(await reactState(page)).toEqual({});
-  await expect(panel.getByRole('status')).toHaveText('');
+  await expect(panel.getByRole('status').first()).toHaveText('');
   expect(await applicationRecord(context)).toBeUndefined();
 });
 
@@ -217,14 +232,14 @@ test('navigating to another job inside the site starts over with a fresh panel',
   await page.goto(JOB_URL);
   const panel = page.getByRole('dialog', { name: 'Apply Autofill' });
   await panel.getByRole('button', { name: 'Fill', exact: true }).click();
-  await expect(panel.getByRole('status')).toHaveText(/^Filled/, { timeout: 30_000 });
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled/, { timeout: 30_000 });
 
   // 站内跳转（不重新加载页面）：上一个岗位的结果不能留在新岗位上，记录也要记在新岗位名下
   await page.evaluate(() => history.pushState({}, '', '/acme/jobs/2'));
   await expect(panel.getByRole('button', { name: 'Fill', exact: true })).toBeVisible();
-  await expect(panel.getByRole('status')).toHaveText('');
+  await expect(panel.getByRole('status').first()).toHaveText('');
   await panel.getByRole('button', { name: 'Fill', exact: true }).click();
-  await expect(panel.getByRole('status')).toHaveText(/^Filled 0 · already had a value 12/, { timeout: 30_000 });
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled 0 · already had a value 12/, { timeout: 30_000 });
   expect(await applicationRecord(context, 'https://job-boards.greenhouse.io/acme/jobs/2')).toMatchObject({
     filledFields: 12,
   });
@@ -239,12 +254,12 @@ test('if the page throws the overlay away (a React re-render), it comes back wit
   await page.goto(JOB_URL);
   const panel = page.getByRole('dialog', { name: 'Apply Autofill' });
   await panel.getByRole('button', { name: 'Fill', exact: true }).click();
-  await expect(panel.getByRole('status')).toHaveText(/^Filled 12/, { timeout: 30_000 });
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled 12/, { timeout: 30_000 });
 
   // 像 Greenhouse 页面水合失败后整页重新渲染：body 里不认识的元素都被清掉
   await page.evaluate(() => document.querySelector('apply-autofill')?.remove());
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole('status')).toHaveText(/^Filled 12/);
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled 12/);
 
   // 我关掉的面板，挂回去之后也保持关着
   await panel.getByRole('button', { name: 'Close Autofill panel' }).click();
@@ -252,4 +267,155 @@ test('if the page throws the overlay away (a React re-render), it comes back wit
   await expect(page.locator('apply-autofill')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Autofill', exact: true })).toBeVisible();
   await expect(panel).toBeHidden();
+});
+
+// ---------- Review：剩下的题问 Claude ----------
+
+type ClaudeCall = { headers: Record<string, string>; body: { model: string; fallbacks?: string; output_config?: { format?: { type?: string } }; messages: { content: { text: string }[] }[] } };
+
+/**
+ * 假的 Claude API：在扩展的 background 里换掉 fetch，api.anthropic.com 的请求不出网，
+ * 按官方的流式格式（SSE）回答：选择题选最后一个选项，文字题写一句话。请求记在 __claudeCalls 里。
+ * 走的是真的 SDK：请求头、流式解析、结构化输出的解析都和真调用一样
+ */
+async function fakeClaude(context: BrowserContext): Promise<void> {
+  const worker = await backgroundWorker(context);
+  await worker.evaluate(() => {
+    type Question = { id: string; options?: string[] };
+    const g = globalThis as unknown as { fetch: typeof fetch; __claudeCalls: unknown[] };
+    const realFetch = g.fetch.bind(globalThis);
+    g.__claudeCalls = [];
+    g.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (!request.url.startsWith('https://api.anthropic.com/')) return realFetch(input, init);
+      const body = JSON.parse(await request.text()) as { model: string; messages: { content: { text: string }[] }[] };
+      g.__claudeCalls.push({ headers: Object.fromEntries(request.headers), body });
+      const blocks = body.messages[0]?.content ?? [];
+      const last = blocks[blocks.length - 1]?.text ?? '';
+      const questions = JSON.parse(/<questions>\n([\s\S]*)\n<\/questions>/.exec(last)?.[1] ?? '[]') as Question[];
+      const answers = questions.map((q) => ({
+        id: q.id,
+        answer: q.options ? (q.options[q.options.length - 1] ?? '') : 'Because Acme builds robots that sort recycling.',
+        needs_input: false,
+        confidence: 'high',
+        type: 'why_company',
+      }));
+      const events: [string, unknown][] = [
+        [
+          'message_start',
+          {
+            type: 'message_start',
+            message: { id: 'msg_test', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 1 } },
+          },
+        ],
+        ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify({ answers }) } }],
+        ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+        ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 50 } }],
+        ['message_stop', { type: 'message_stop' }],
+      ];
+      const sse = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream', 'request-id': 'req_test' } });
+    };
+  });
+}
+
+async function claudeCalls(context: BrowserContext): Promise<ClaudeCall[]> {
+  const worker = await backgroundWorker(context);
+  return worker.evaluate(() => (globalThis as unknown as { __claudeCalls: ClaudeCall[] }).__claudeCalls);
+}
+
+test('Review: Claude drafts the rest, sensitive answers wait for my tick, Apply writes only what I ticked, nothing is submitted', async ({
+  context,
+  page,
+  extensionId,
+}) => {
+  await seedStorage(context);
+  const settings = await context.newPage();
+  await openOptions(settings, extensionId);
+  const api = section(settings, 'Claude API');
+  await api.getByPlaceholder('sk-ant-…').fill('sk-ant-test-1234567890abcd');
+  await api.getByRole('button', { name: 'Save key' }).click();
+  await expect(api.getByText('sk-ant-…abcd')).toBeVisible();
+  await settings.close();
+
+  await page.goto(JOB_URL);
+  const panel = page.getByRole('dialog', { name: 'Apply Autofill' });
+  await expect(panel.getByLabel('Resume')).toHaveValue('resume-robotics');
+  await fakeClaude(context);
+  await panel.getByRole('button', { name: 'Fill', exact: true }).click();
+
+  const review = panel.locator('section').filter({ has: page.getByRole('heading', { name: 'Answers from Claude' }) });
+  await expect(review.getByRole('status')).toHaveText('3 answers to check.', { timeout: 30_000 });
+  const items = review.getByRole('group');
+  await expect(items).toHaveCount(3);
+
+  // 敏感题排第一、标出来、默认不勾
+  const felony = items.nth(0);
+  await expect(felony).toContainText('Have you ever been convicted of a felony?');
+  await expect(felony).toContainText('sensitive: background check');
+  await expect(felony.getByRole('radio', { name: 'No' })).toBeChecked();
+  await expect(felony.getByRole('checkbox', { name: 'Use this answer' })).not.toBeChecked();
+  // 普通题勾上了；下拉框的选项是打开页面上的 react-select 读出来的
+  const why = review.getByRole('textbox', { name: 'Why do you want to work at Acme?' });
+  await expect(why).toHaveValue('Because Acme builds robots that sort recycling.');
+  await expect(review.getByRole('group', { name: /Which office/ }).getByRole('radio')).toHaveCount(3);
+  await expect(review.getByRole('group', { name: /Which office/ }).getByRole('radio', { name: 'Remote' })).toBeChecked();
+  await expect(review.getByRole('button', { name: 'Apply answers (2)' })).toBeEnabled();
+
+  // 还没点 Apply：页面上什么都没写
+  expect(await reactState(page)).not.toHaveProperty('question_6');
+
+  await why.fill('I want to build robots that sort recycling.');
+  await felony.getByRole('checkbox', { name: 'Use this answer' }).check();
+  await review.getByRole('button', { name: 'Apply answers (3)' }).click();
+  await expect(review.getByRole('status')).toHaveText('Wrote 3 of 3 answers to the page. Check them there before you submit.');
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled \d+ \(3 from Claude\) · already had a value 0 · not filled 2$/);
+
+  const state = await reactState(page);
+  expect(state).toMatchObject({
+    question_6: 'I want to build robots that sort recycling.',
+    question_7: 'Remote',
+    question_8: 'No',
+  });
+  expect(state.submitted).toBeUndefined();
+  expect(state.question_4).toBeUndefined(); // 薪资
+  expect(state.question_5).toBeUndefined(); // 同意
+
+  // 高亮：Claude 答、我确认过的题是蓝色双线
+  await panel.getByLabel('Highlight fields').check();
+  await expect(page.locator('#question_6')).toHaveAttribute('data-autofill-state', 'answered');
+  await expect(page.locator('#question_6')).toHaveAttribute('title', /answered by Claude, checked by you/);
+  await expect(page.locator('#question_4')).toHaveAttribute('data-autofill-state', 'unfilled');
+
+  // 两次调用：普通题带简历和 profile，敏感题只带固定事实；同意题和薪资题都没发出去
+  const calls = await claudeCalls(context);
+  expect(calls).toHaveLength(2);
+  for (const call of calls) {
+    // SDK 1.x（API 版本 2026-10-21）把 API key 放在 Authorization: Bearer 里
+    expect(call.headers.authorization).toBe('Bearer sk-ant-test-1234567890abcd');
+    expect(call.headers['anthropic-dangerous-direct-browser-access']).toBe('true');
+    expect(call.headers['anthropic-beta']).toContain('server-side-fallback-2026-07-01');
+    expect(call.body).toMatchObject({ model: 'claude-opus-5-5', fallbacks: 'default', output_config: { format: { type: 'json_schema' } } });
+    const text = call.body.messages.flatMap((m) => m.content.map((c) => c.text)).join('\n');
+    expect(text).not.toContain('salary');
+    expect(text).not.toContain('AI usage policy');
+  }
+  const texts = calls.map((c) => c.body.messages[0]?.content.map((b) => b.text).join('\n') ?? '');
+  const general = texts.find((text) => text.startsWith('<profile>')) ?? '';
+  const sensitive = texts.find((text) => text.startsWith('<facts>')) ?? '';
+  expect(general).toContain('Why do you want to work at Acme?');
+  expect(general).toContain('"New York"');
+  expect(general).not.toContain('felony');
+  expect(sensitive).toContain('felony');
+  expect(sensitive).not.toContain('Lovelace');
+  expect(sensitive).not.toContain('ada@example.com');
+
+  // 投递记录里有这三条答案，我改过的那条标着 edited
+  const record = await applicationRecord(context);
+  expect(record?.llmAnswers).toEqual([
+    { question: 'Have you ever been convicted of a felony?', answer: 'No', type: 'sensitive', confidence: 0.9, edited: false },
+    { question: 'Why do you want to work at Acme?', answer: 'I want to build robots that sort recycling.', type: 'why_company', confidence: 0.9, edited: true },
+    { question: 'Which office would you prefer?', answer: 'Remote', type: 'why_company', confidence: 0.9, edited: false },
+  ]);
 });

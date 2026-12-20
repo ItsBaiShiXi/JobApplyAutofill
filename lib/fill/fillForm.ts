@@ -49,6 +49,8 @@ export type FieldResult = {
   reason?: string;
   /** 填好后页面读简历时又改了这道题，已经写回我们的值 */
   restored?: true;
+  /** Claude 答的、我在 Review 里确认后写进去的（status 是 filled） */
+  answered?: true;
 };
 
 export type ResumeResult =

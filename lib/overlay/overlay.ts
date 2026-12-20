@@ -2,24 +2,25 @@
 // 右下角一个 Autofill 按钮；面板是非模态的 <dialog popover="manual">：在 top layer 里，不挡页面操作，
 // 也不会点外面就关掉。页面加载完自动打开一次；表单嵌在公司官网的 iframe 里时（embedded）不自动打开，
 // 按钮和面板改到 iframe 的右上角：这种 iframe 被撑得和内容一样高，右下角在表单末尾，面板会挡住表单。面板里有岗位、简历下拉（默认自动挑的那份 + 理由）、Fill、高亮开关、结果统计，
-// 以及没填的题和填了的敏感题列表（点一下滚到那道题）。
+// 以及没填的题和填了的敏感题列表（点一下滚到那道题）。Fill 之后剩下的题问 Claude，候选答案在 Review 里（review.ts）。
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
 // 按钮只认真实的点击（isTrusted）：Shadow DOM 是 open 的，页面脚本摸得到按钮，不能让它替我点 Fill 读走 profile。
 
-import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import type { AtsAdapter, FieldDescriptor, JobMeta } from '@/lib/adapters/types';
 import { pickResume, type ResumeChoice } from '@/lib/docs/pickResume';
 import { fillForm, type FieldResult, type FillReport } from '@/lib/fill/fillForm';
-import { toFillRecord } from '@/lib/fill/record';
+import { toFillRecord, type LlmAnswerRecord } from '@/lib/fill/record';
+import type { AskOptions } from '@/lib/llm/ask';
 import { matchField } from '@/lib/mapping/fieldMatcher';
-import type { Message, Reply } from '@/utils/messages';
+import type { AnswerReply, AnswerRequest, Message, Reply } from '@/utils/messages';
 import type { Profile } from '@/utils/profile';
 import type { DocMeta } from '@/utils/storage';
+import { createH, onTrustedClick, type OverlayEnv } from './dom';
 import { createHighlighter, highlightTarget, type HighlightEntry } from './highlight';
+import { createReview, type AppliedAnswer } from './review';
 import { fieldTip, fillSummary, resultSections, resumeHint, resumeNote, type Note } from './text';
 
-/** content script 的 ctx：定时器和事件监听都走它，扩展重新加载后自动清掉 */
-export type OverlayEnv = Pick<ContentScriptContext, 'signal' | 'setTimeout' | 'addEventListener'>;
+export type { OverlayEnv };
 
 export type ProfileLoad = { ok: true; profile: Profile } | { ok: false; reason: string };
 
@@ -35,6 +36,8 @@ export type OverlayDeps = {
   /** 读出简历文件；找不到返回 undefined */
   loadResume(id: string): Promise<File | undefined>;
   send(message: Message): Promise<Reply>;
+  /** 经 background 问 Claude（lib/llm/ask.ts）；API key 不经过页面 */
+  ask(request: AnswerRequest, options: AskOptions): Promise<AnswerReply>;
 };
 
 export type Overlay = {
@@ -53,9 +56,9 @@ type State = {
   report: FillReport | undefined;
   error: string | undefined;
   recordError: string | undefined;
+  /** 这一页写进去的 Claude 答案（按题目），记进投递记录；再点 Fill 也保留 */
+  llmAnswers: Map<string, LlmAnswerRecord>;
 };
-
-type Child = Node | string;
 
 export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay {
   const { adapter, doc, env } = deps;
@@ -71,25 +74,12 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     report: undefined,
     error: undefined,
     recordError: undefined,
+    llmAnswers: new Map(),
   };
 
-  function h<K extends keyof HTMLElementTagNameMap>(
-    tag: K,
-    attrs: Record<string, string> = {},
-    ...children: Child[]
-  ): HTMLElementTagNameMap[K] {
-    const el = ui.createElement(tag);
-    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
-    el.append(...children);
-    return el;
-  }
-
+  const h = createH(ui);
   /** 只响应真实的点击，见文件开头 */
-  function onClick(el: HTMLElement, handler: () => void): void {
-    env.addEventListener(el, 'click', (event: Event) => {
-      if (event.isTrusted) handler();
-    });
-  }
+  const onClick = (el: HTMLElement, handler: () => void) => onTrustedClick(env, el, handler);
 
   // ---------- 结构 ----------
 
@@ -101,14 +91,22 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   const resumeHintEl = h('p', { class: 'hint', id: 'apply-autofill-resume-hint' });
   resumeSelect.setAttribute('aria-describedby', resumeHintEl.id);
   const profileText = h('p');
-  const openSettings = h('button', { type: 'button' }, 'Open Settings');
-  const profileWarn = h('div', { class: 'warn' }, profileText, openSettings);
+  const openSettingsButton = h('button', { type: 'button' }, 'Open Settings');
+  const profileWarn = h('div', { class: 'warn' }, profileText, openSettingsButton);
   // 点开面板时焦点落在主操作上（dialog 打开时浏览器按 autofocus 移焦点）
   const fillButton = h('button', { type: 'button', class: 'primary', autofocus: '' }, 'Fill');
   const highlightBox = h('input', { type: 'checkbox' });
   const status = h('p', { role: 'status', class: 'status' });
   const notes = h('div', { class: 'notes' });
   const lists = h('div', { class: 'lists' });
+  const review = createReview({
+    h,
+    env,
+    ask: deps.ask,
+    jumpTo: (field) => void jumpTo(field),
+    openSettings,
+    applied,
+  });
 
   const panel = h(
     'dialog',
@@ -120,6 +118,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     h('div', { class: 'actions' }, fillButton, h('label', { class: 'check' }, highlightBox, 'Highlight fields')),
     status,
     notes,
+    review.el,
     lists,
     h('p', { class: 'footnote' }, 'Autofill never submits. Check every answer, then submit yourself.'),
   );
@@ -200,8 +199,8 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     if (state.report) {
       return state.report.fields.map((r) => ({
         field: r.field,
-        state: r.status,
-        tip: fieldTip(r.field.label, r.status, { key: r.match?.key, reason: r.reason }),
+        state: r.answered ? 'answered' : r.status,
+        tip: fieldTip(r.field.label, r.answered ? 'answered' : r.status, { key: r.match?.key, reason: r.reason }),
       }));
     }
     // 还没 Fill：只标出认出来的题，和规则会把它当成哪个 profile key
@@ -248,17 +247,22 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     render();
   }
 
+  /** 这次 Fill 用的简历（之后下拉框可能被我改了） */
+  let filledWith = '';
+
   async function fill(): Promise<void> {
     if (state.busy) return;
     state.busy = true;
     state.error = undefined;
     state.recordError = undefined;
+    review.reset();
     render();
     try {
       const profile = await deps.loadProfile();
       state.profile = profile;
       if (!profile.ok) return;
       const resumeId = resumeSelect.value;
+      filledWith = resumeId;
       const resume = resumeId ? await deps.loadResume(resumeId) : undefined;
       if (resumeId && !resume) throw new Error(`resume "${resumeId}" is gone: upload it again in Settings`);
 
@@ -281,6 +285,55 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
         applyHighlight();
       }
     }
+    // 剩下的题问 Claude（没填上的必填文字题和选择题）；问的时候面板照常可用
+    if (state.report && !state.error && !env.signal.aborted) {
+      void review.start({ results: state.report.fields, job: requestJob(), ...(filledWith ? { resumeId: filledWith } : {}) });
+    }
+  }
+
+  /** 发给 Claude 的岗位信息（按 AnswerRequestSchema 的长度上限截断） */
+  function requestJob(): AnswerRequest['job'] {
+    const { company, title, location, jdText } = state.job;
+    return {
+      url: doc.location.href,
+      company: company.slice(0, 300),
+      title: title.slice(0, 300),
+      ...(location ? { location: location.slice(0, 300) } : {}),
+      ...(jdText ? { jdText: jdText.slice(0, 100_000) } : {}),
+    };
+  }
+
+  /** Review 里的答案写进页面了：结果列表、高亮、投递记录跟着更新 */
+  function applied(answers: AppliedAnswer[]): void {
+    const report = state.report;
+    if (!report) return;
+    const byEl = new Map(answers.map((a) => [a.field.el, a]));
+    report.fields = report.fields.map((r) => {
+      const answer = byEl.get(r.field.el);
+      if (!answer) return r;
+      const { reason: _reason, ...rest } = r;
+      return { ...rest, status: 'filled', value: answer.value, answered: true };
+    });
+    for (const a of answers) {
+      const { candidate } = a;
+      state.llmAnswers.set(a.field.label, {
+        question: a.field.label,
+        answer: a.value,
+        type: candidate.sensitive ? 'sensitive' : candidate.type,
+        confidence: candidate.confidence,
+        edited: a.edited,
+      });
+    }
+    render();
+    applyHighlight();
+    void record(report, filledWith).then((error) => {
+      state.recordError = error;
+      if (!env.signal.aborted) render();
+    });
+  }
+
+  function openSettings(): void {
+    void deps.send({ type: 'openOptions' }).catch(() => undefined);
   }
 
   /** 投递记录经 background 写入；返回出错原因 */
@@ -288,7 +341,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     state.job = adapter.getJobMeta(doc);
     const message: Message = {
       type: 'recordFill',
-      record: toFillRecord(report, { url: doc.location.href, ats: adapter.id, meta: state.job, resumeId }),
+      record: toFillRecord(report, { url: doc.location.href, ats: adapter.id, meta: state.job, resumeId }, [...state.llmAnswers.values()]),
     };
     try {
       const reply = await deps.send(message);
@@ -314,7 +367,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     keepClosed = panel.matches(':popover-open');
   });
   onClick(fillButton, () => void fill());
-  onClick(openSettings, () => void deps.send({ type: 'openOptions' }).catch(() => undefined));
+  onClick(openSettingsButton, openSettings);
   env.addEventListener(highlightBox, 'change', applyHighlight);
   env.addEventListener(resumeSelect, 'change', () => {
     state.chosenByMe = true;

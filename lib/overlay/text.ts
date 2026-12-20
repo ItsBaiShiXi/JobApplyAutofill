@@ -24,7 +24,9 @@ export function resumeHint(choice: ResumeChoice | undefined, resumeCount: number
 
 export function fillSummary(report: FillReport): string {
   const count = (status: FieldResult['status']) => report.fields.filter((r) => r.status === status).length;
-  return `Filled ${count('filled')} · already had a value ${count('kept')} · not filled ${count('unfilled')}`;
+  const answered = report.fields.filter((r) => r.answered).length;
+  const fromClaude = answered > 0 ? ` (${answered} from Claude)` : '';
+  return `Filled ${count('filled')}${fromClaude} · already had a value ${count('kept')} · not filled ${count('unfilled')}`;
 }
 
 export type ResultSection = { title: string; results: FieldResult[]; detail: (r: FieldResult) => string };
@@ -70,6 +72,7 @@ const STATE_TEXT: Record<HighlightState, string> = {
   filled: 'filled',
   kept: 'already had a value',
   unfilled: 'not filled',
+  answered: 'answered by Claude, checked by you',
 };
 
 /** 高亮字段的 title：题目、状态、匹配到的 profile key 或没填的原因 */

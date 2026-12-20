@@ -69,7 +69,7 @@ test('"Fill this page" puts the panel on a site without an adapter, and Fill fil
   await expect(panel).toContainText('Software Engineer');
 
   await panel.getByRole('button', { name: 'Fill', exact: true }).click();
-  const status = panel.getByRole('status');
+  const status = panel.getByRole('status').first(); // 第一个是 Fill 的结果；Review 有自己的 status
   await expect(status).toHaveText(/^Filled \d+ · already had a value 0 · not filled \d+$/, { timeout: 30_000 });
 
   await expect(page.locator('input[name=cName]')).toHaveValue('Ada Lovelace');

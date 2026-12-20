@@ -128,6 +128,8 @@ describe('overlay text', () => {
   it('summarizes a fill', () => {
     const r = report([{ status: 'filled' }, { status: 'filled' }, { status: 'kept' }, { status: 'unfilled' }]);
     expect(fillSummary(r)).toBe('Filled 2 · already had a value 1 · not filled 1');
+    r.fields.push({ ...r.fields[0], status: 'filled', answered: true } as FieldResult);
+    expect(fillSummary(r)).toBe('Filled 3 (1 from Claude) · already had a value 1 · not filled 1');
     expect(resumeNote({ status: 'uploaded', fileName: 'ada.pdf' })).toEqual({
       text: 'Resume uploaded: ada.pdf',
       warn: false,
@@ -185,6 +187,23 @@ describe('toFillRecord', () => {
       llmAnswers: [],
       status: 'filled',
     });
+    expect(MessageSchema.safeParse({ type: 'recordFill', record }).success).toBe(true);
+  });
+
+
+  it('keeps the Claude answers I applied, with confidence as a number', () => {
+    const record = toFillRecord(
+      report([{ status: 'filled', answered: true }]),
+      { url: 'https://job-boards.greenhouse.io/acme/jobs/1', ats: 'greenhouse', meta: { company: 'Acme', title: 'Engineer' }, resumeId: '' },
+      [
+        { question: 'Why Acme?', answer: 'Robots.', type: 'why_company', confidence: 'medium', edited: true },
+        { question: 'Felony?', answer: 'No', type: 'sensitive', confidence: 'high', edited: false },
+      ],
+    );
+    expect(record.llmAnswers).toEqual([
+      { question: 'Why Acme?', answer: 'Robots.', type: 'why_company', confidence: 0.6, edited: true },
+      { question: 'Felony?', answer: 'No', type: 'sensitive', confidence: 0.9, edited: false },
+    ]);
     expect(MessageSchema.safeParse({ type: 'recordFill', record }).success).toBe(true);
   });
 });

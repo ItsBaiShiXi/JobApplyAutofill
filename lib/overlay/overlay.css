@@ -236,3 +236,93 @@ ul {
 .footnote {
   margin: 12px 0 0;
 }
+
+/* 有 display 的 class 会盖过 hidden 属性（UA 样式优先级低） */
+[hidden] {
+  display: none !important;
+}
+
+/* ---------- Review：Claude 的候选答案 ---------- */
+
+.review {
+  margin-top: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.review-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.review-controls progress {
+  flex: 1 1 100px;
+}
+
+.answers {
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.answer fieldset {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.answer.sensitive fieldset {
+  border-color: #f0b4ae;
+  background: #fff4f2;
+}
+
+.answer legend {
+  float: left; /* 不压在边框上，和其他内容一样排在框里 */
+  width: 100%;
+  padding: 0;
+}
+
+.answer .jump {
+  padding: 2px 4px;
+  border-color: transparent;
+  background: transparent;
+  font-weight: 600;
+}
+
+.answer textarea,
+.answer input[type='text'] {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  font: inherit;
+  color: inherit;
+}
+
+.answer textarea {
+  field-sizing: content; /* 跟着内容长高，最少 3 行、最多 12 行 */
+  min-block-size: 3lh;
+  max-block-size: 12lh;
+  resize: vertical;
+}
+
+.choices {
+  display: grid;
+  gap: 2px;
+}
+
+.tag.muted {
+  color: var(--muted);
+}
+
+.item-result {
+  margin: 0;
+  font-size: 12px;
+}

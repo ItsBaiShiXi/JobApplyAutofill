@@ -6,8 +6,8 @@
 import type { FieldDescriptor } from '@/lib/adapters/types';
 import { isReactSelectInput, select2Widget } from '@/lib/engine/select';
 
-/** found：Fill 之前，只是认出来了；其余同 FieldResult.status */
-export type HighlightState = 'found' | 'filled' | 'kept' | 'unfilled';
+/** found：Fill 之前，只是认出来了；answered：Claude 答的、我确认后写进去的；其余同 FieldResult.status */
+export type HighlightState = 'found' | 'filled' | 'kept' | 'unfilled' | 'answered';
 
 export type HighlightEntry = { field: FieldDescriptor; state: HighlightState; tip: string };
 
@@ -16,13 +16,14 @@ const FLASH_ATTR = 'data-autofill-flash';
 const STYLE_ID = 'apply-autofill-highlight';
 const FLASH_MS = 2400;
 
-// 蓝色留给 Phase 3 的 LLM 答案（PLAN：绿 = 规则填，蓝 = LLM 填，红 = 未填）
+// PLAN：绿 = 规则填，蓝 = LLM 填（我在 Review 里确认过的），红 = 未填
 const CSS = `
 [${STATE_ATTR}] { outline-offset: 2px !important; }
 [${STATE_ATTR}="found"] { outline: 2px solid #8250df !important; }
 [${STATE_ATTR}="filled"] { outline: 2px solid #1a7f37 !important; }
 [${STATE_ATTR}="kept"] { outline: 2px dotted #57606a !important; }
 [${STATE_ATTR}="unfilled"] { outline: 3px dashed #cf222e !important; }
+[${STATE_ATTR}="answered"] { outline: 3px double #0969da !important; }
 [${FLASH_ATTR}] { animation: apply-autofill-flash 0.8s ease-out 3 !important; }
 @keyframes apply-autofill-flash {
   from { box-shadow: 0 0 0 6px rgb(207 34 46 / 0.6); }

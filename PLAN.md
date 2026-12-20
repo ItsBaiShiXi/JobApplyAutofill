@@ -435,7 +435,7 @@ export interface AtsAdapter {
 4. 已经有值的题不动（ATS 从简历里解析出来的值可能比我的更准；以后覆盖前在 Review 里提示）；再点一次 Fill，上次填的都算“已有值”。会读上传的简历再回填的页面（adapter 有 `resumeParsing`，目前是 Lever）：先填别的题，再等页面读完简历（最多 10 秒，一次 Fill 只等一回），然后核对填好的题，页面改了的写回我们的值（浮层列在 "Changed by the page after reading your resume, written back" 里；我自己先填的题不碰）。读完简历会改写的题（`afterResumeParse`，Lever 的 Current location）放到最后，解析写了值就保留；超时就不填，提示再点一次 Fill
 5. 填完再扫一遍，填后来才出现的题（选了 Hispanic = No 才出现的 race 题），最多扫 3 遍；填的过程中被页面拿掉的题不报告
 6. 生成 FillReport：每题的状态（filled / kept / unfilled）、写进去的值、匹配到的 key、没填的原因（"salary: fill in yourself"、"needs your confirmation"、"no answer in profile"……）；经 background 按 URL upsert 一条 applications 记录
-7. （Phase 3）剩下的必填自由文本题和没匹配上的选择题，交给 LLM 生成候选，进入 Review 面板
+7. （Phase 3）剩下的必填自由文本题（含日期）和没匹配上的选择题，Fill 一结束就自动交给 LLM 生成候选，进入 Review 面板（`lib/fill/answers.ts` 挑题、读下拉框选项；`lib/overlay/review.ts` 列出来）。单个勾选框只问必填的；同意类、薪资、多选题、读不出选项的不问
 
 | ATS | URL 特征 | 结构 | 主要难点 | 顺序 |
 | --- | --- | --- | --- | --- |
@@ -720,7 +720,14 @@ export const sensitiveCategory = (label: string): SensitiveCategory | undefined 
 - 公司相关题（"Why {company}?"）不进答案库，每次重新生成
 - 敏感题确认过的答案也进答案库；复用时选项用 strict 模式匹配，匹配不上照样进 Review
 
-**Review 面板**：LLM 答案不会直接写进页面，而是先在浮层里列出来，每题一个可编辑文本框，旁边显示 confidence 和 `needs_input` 标记。我点 "Apply answers" 之后才写入页面。`needs_input` 的题标红，必须手填。敏感题排在最前面，标“敏感”。
+**Review 面板**（`lib/overlay/review.ts`，2026-12-19 完成）：LLM 答案不会直接写进页面，而是先在浮层的 “Answers from Claude” 里列出来，我点 "Apply answers" 之后才写入页面。
+- 每题一个可编辑的控件：文字题是文本框（跟着内容长高），选项不超过 5 个的是单选框，多了是下拉框；题目可以点，点了滚到页面上那道题
+- 每题一个 “Use this answer” 勾选框，Apply 只写勾上的。普通题默认勾上；**敏感题排在最前面、标“敏感”（类别）、默认不勾**，要我看过自己勾；`needs_input` 的题标“needs your input”、留空不勾。我改了答案就自动勾上，清空就取消
+- confidence 不是 high 的标出来（medium / low confidence）
+- 写之前再看一眼页面：这道题已经有别的答案（我在页面上自己填了）就不动，告诉我；写好的题标 “Written to the page.”、取消勾选，改了可以再写
+- 等待时显示进度条和收到的字数，可以 Stop；出错（没存 API key、网络、拒答）显示原因，有 Try again 和 Open Settings
+- 再点 Fill：停掉还在问的那一轮，换成新的一轮（迟到的旧回复不算）
+- 写进去的题在结果里算 “Filled … (N from Claude)”，高亮是蓝色双线；投递记录的 `llmAnswers` 记下题目、答案、题型（敏感题记成 sensitive）、confidence 和我有没有改过
 
 **逐步自动化**：Review 不是永久的。每条 LLM 答案都记下题型（why\_company、why\_role、experience\_with\_X、availability、other）和我有没有改过（`llmAnswers.edited`），按题型统计修改率，数据够了再逐级放开。
 
@@ -843,10 +850,10 @@ priority 1–3，1 最高。
 **Phase 3 · LLM 答题 + Review**
 
 - [x] `background/llm.ts`：调用 Claude API（官方 SDK、流式、structured outputs，不需要“解析失败重试”）、请求缓存、答题端口保活；设置页选模型，默认 Opus 5.5（2026-12-19 完成，只用假的 SDK 客户端测过，还没真的调过 API）
-- [ ] 收集待答题 → 发给 background → Review 面板 → Apply answers
+- [x] 收集待答题 → 发给 background → Review 面板 → Apply answers（2026-12-19 完成；e2e 里用假的 Claude API 走完整条路：真的 SDK、流式解析、Apply 写进 React 表单）
 - [ ] 答案库读写，options 页可编辑
 - [ ] 真实 API 冒烟测试：要我的 API key、会花钱，先问我；用假数据，不提交
-- [ ] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”（只附 `<facts>`、同意类和薪资不交给 LLM：已完成并有测试；强制进 Review 在 Review 面板那一步做）
+- [ ] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”（只附 `<facts>`、同意类和薪资不交给 LLM、敏感答案只能经 Review 由我勾选后写入：已完成并有测试。还没做：同意类题现在只列在 “Not filled” 里（标 needs your confirmation，点一下跳过去在页面上勾），Review 里没有“一键确认”按钮）
 
 **Phase 4 · 队列 + Side panel**
 

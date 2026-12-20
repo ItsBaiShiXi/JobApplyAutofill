@@ -5,6 +5,7 @@ import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { createShadowRootUi, type ShadowRootContentScriptUi } from 'wxt/utils/content-script-ui/shadow-root';
 import type { AtsAdapter } from '@/lib/adapters/types';
 import { docToFile } from '@/lib/engine/uploadFile';
+import { askForAnswers } from '@/lib/llm/ask';
 import { sendMessage } from '@/utils/messages';
 import { parseProfile } from '@/utils/profile';
 import { getDoc, listDocs, profileItem } from '@/utils/storage';
@@ -38,6 +39,7 @@ export function createOverlayUi(ctx: ContentScriptContext, adapter: AtsAdapter, 
           return doc ? docToFile(doc) : undefined;
         },
         send: sendMessage,
+        ask: askForAnswers,
       }),
     onRemove: (overlay) => overlay?.remove(),
   });

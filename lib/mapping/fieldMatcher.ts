@@ -191,8 +191,12 @@ export function parseDate(text: string): { year: number; month: number; day: num
  * 只有文字值、而且是一个完整的日期才写；年月（毕业时间）缺了日，不猜是哪天
  */
 export function dateFor(match: FieldMatch, format: DateFormat | 'YYYY-MM-DD'): string | undefined {
-  if (match.value.type !== 'text') return undefined;
-  const date = parseDate(match.value.text);
+  return match.value.type === 'text' ? formatDate(match.value.text, format) : undefined;
+}
+
+/** 文字里的完整日期按 format 写出来；不是一个完整的日期返回 undefined */
+export function formatDate(text: string, format: DateFormat | 'YYYY-MM-DD'): string | undefined {
+  const date = parseDate(text);
   if (!date) return undefined;
   const { year, month, day } = date;
   return format === 'YYYY-MM-DD' ? `${year}-${pad2(month)}-${pad2(day)}` : `${pad2(month)}/${pad2(day)}/${year}`;

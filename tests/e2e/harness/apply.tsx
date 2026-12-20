@@ -1,11 +1,13 @@
 // 浮层 e2e 用的申请页：照 Greenhouse 新版 job-boards 的结构，e2e 把它挂在 job-boards.greenhouse.io 上，
 // 让扩展的 content script 真的跑起来。题目覆盖：adapter 认得的 id、规则题（工作授权、sponsorship、EEO）、
-// 选了 Hispanic = No 才出现的 race 题、要联网搜的城市、薪资题和同意题（都不能自动填）、简历上传。
+// 选了 Hispanic = No 才出现的 race 题、要联网搜的城市、薪资题和同意题（都不能自动填）、简历上传，
+// 以及规则答不了、要问 Claude 的题：必填的自由文本题、规则认不出的下拉题、规则认不出的敏感题（背景调查）。
 // 提交按钮被按下会记在 state.submitted 里：测试断言它从来没被按过。
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { GENDER, Label, LocationField, opts, ReactSelectField, YES_NO, type State } from './components';
 
+const OFFICES = opts('New York', 'Oakland', 'Remote');
 const HISPANIC = opts('Yes', 'No', 'Decline To Self Identify');
 const RACE = opts(
   'American Indian or Alaskan Native',
@@ -83,6 +85,12 @@ function App() {
           />
           <label htmlFor="question_5">I have read and agree to the AI usage policy</label>
         </div>
+        <div className="field-wrapper">
+          <Label id="question_6" text="Why do you want to work at Acme?" required />
+          <textarea id="question_6" required value={text('question_6')} onChange={(e) => set('question_6')(e.target.value)} />
+        </div>
+        <ReactSelectField id="question_7" text="Which office would you prefer?" options={OFFICES} onChange={set('question_7')} />
+        <ReactSelectField id="question_8" text="Have you ever been convicted of a felony?" options={YES_NO} onChange={set('question_8')} />
 
         <ReactSelectField id="gender" text="Gender" options={GENDER} onChange={set('gender')} />
         <ReactSelectField
