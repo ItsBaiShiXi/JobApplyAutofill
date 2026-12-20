@@ -1,3 +1,4 @@
+import { AnswersSection } from './AnswersSection';
 import { ApiKeySection } from './ApiKeySection';
 import { DocumentsSection } from './DocumentsSection';
 import { ProfileSection } from './ProfileSection';
@@ -10,6 +11,7 @@ export default function App() {
         <p className="mt-1 text-slate-500">Everything on this page is stored only in this browser profile.</p>
       </header>
       <ProfileSection />
+      <AnswersSection />
       <DocumentsSection />
       <ApiKeySection />
     </main>

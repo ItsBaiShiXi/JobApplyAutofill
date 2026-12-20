@@ -34,6 +34,15 @@ export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('openOptions') }),
   /** popup：在这个标签页上挂 Generic 兜底的浮层（只收扩展自己页面发来的） */
   z.object({ type: z.literal('fillPage'), tabId: z.number().int().nonnegative() }),
+  /** Review 里我确认过、写进页面的答案存进答案库（profile.answers）；url 是岗位页面，按它核对发送方 */
+  z.object({
+    type: z.literal('saveAnswers'),
+    url: z.url(),
+    answers: z
+      .array(z.object({ label: z.string().min(1).max(2000), answer: z.string().min(1).max(20_000) }))
+      .min(1)
+      .max(60),
+  }),
 ]);
 
 export type Message = z.infer<typeof MessageSchema>;

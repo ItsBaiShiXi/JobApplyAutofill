@@ -56,6 +56,8 @@ type State = {
   report: FillReport | undefined;
   error: string | undefined;
   recordError: string | undefined;
+  /** 答案存不进答案库的原因 */
+  libraryError: string | undefined;
   /** 这一页写进去的 Claude 答案（按题目），记进投递记录；再点 Fill 也保留 */
   llmAnswers: Map<string, LlmAnswerRecord>;
 };
@@ -74,6 +76,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     report: undefined,
     error: undefined,
     recordError: undefined,
+    libraryError: undefined,
     llmAnswers: new Map(),
   };
 
@@ -173,6 +176,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     notes.replaceChildren(
       ...(report ? [noteEl(resumeNote(report.resume))] : []),
       ...(state.recordError ? [noteEl({ text: `Not recorded: ${state.recordError}`, warn: true })] : []),
+      ...(state.libraryError ? [noteEl({ text: `Answers not saved for next time: ${state.libraryError}`, warn: true })] : []),
     );
     lists.replaceChildren(...(report ? resultLists(report) : []));
   }
@@ -255,6 +259,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     state.busy = true;
     state.error = undefined;
     state.recordError = undefined;
+    state.libraryError = undefined;
     review.reset();
     render();
     try {
@@ -330,6 +335,28 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       state.recordError = error;
       if (!env.signal.aborted) render();
     });
+    void saveToLibrary(answers.filter((a) => a.save)).then((error) => {
+      state.libraryError = error;
+      if (!env.signal.aborted) render();
+    });
+  }
+
+  /** 存进答案库（经 background 写进 profile.answers）；返回出错原因 */
+  async function saveToLibrary(answers: AppliedAnswer[]): Promise<string | undefined> {
+    if (answers.length === 0) return undefined;
+    try {
+      const reply = await deps.send({
+        type: 'saveAnswers',
+        url: doc.location.href,
+        answers: answers.slice(0, 60).map((a) => ({ label: a.field.label.slice(0, 2000), answer: a.value.slice(0, 20_000) })),
+      });
+      if (reply.ok) return undefined;
+      console.warn('[autofill] answers not saved', reply.error);
+      return reply.error;
+    } catch (err) {
+      console.warn('[autofill] answers not saved', err);
+      return err instanceof Error ? err.message : String(err);
+    }
   }
 
   function openSettings(): void {

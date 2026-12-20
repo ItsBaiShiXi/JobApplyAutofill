@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, openOptions, section, test } from './fixtures';
-import { applicationRecord, backgroundWorker, JOB_URL, seedStorage } from './seed';
+import { applicationRecord, backgroundWorker, JOB_URL, savedProfile, seedStorage } from './seed';
 
 const HARNESS_DIR = fileURLToPath(new URL('../../.output/e2e-harness', import.meta.url));
 
@@ -298,7 +298,7 @@ async function fakeClaude(context: BrowserContext): Promise<void> {
         answer: q.options ? (q.options[q.options.length - 1] ?? '') : 'Because Acme builds robots that sort recycling.',
         needs_input: false,
         confidence: 'high',
-        type: 'why_company',
+        type: q.options ? 'other' : 'why_company',
       }));
       const events: [string, unknown][] = [
         [
@@ -416,6 +416,42 @@ test('Review: Claude drafts the rest, sensitive answers wait for my tick, Apply 
   expect(record?.llmAnswers).toEqual([
     { question: 'Have you ever been convicted of a felony?', answer: 'No', type: 'sensitive', confidence: 0.9, edited: false },
     { question: 'Why do you want to work at Acme?', answer: 'I want to build robots that sort recycling.', type: 'why_company', confidence: 0.9, edited: true },
-    { question: 'Which office would you prefer?', answer: 'Remote', type: 'why_company', confidence: 0.9, edited: false },
+    { question: 'Which office would you prefer?', answer: 'Remote', type: 'other', confidence: 0.9, edited: false },
   ]);
+
+  // 答案库：写进页面的答案存下来，和这家公司有关的（Why Acme）不存
+  await expect(review.getByRole('group', { name: /Which office/ })).toContainText('Written to the page and saved for next time.');
+  await expect(review.getByRole('group', { name: /Why do you want/ })).toContainText(
+    'Written to the page. Not saved for next time: it is about this company or role.',
+  );
+  await expect.poll(async () => (await savedProfile(context))?.answers).toEqual({
+    'which office would you prefer': 'Remote',
+    'have you ever been convicted of a felony': 'No',
+  });
+  await expect(panel.getByText(/Answers not saved for next time/)).toHaveCount(0);
+
+  // 下次打开同一个申请：存过的答案 Fill 直接填，只有 Why Acme 还要我看（敏感题不再问）
+  await page.reload();
+  await expect(panel.getByLabel('Resume')).toHaveValue('resume-robotics');
+  await panel.getByRole('button', { name: 'Fill', exact: true }).click();
+  await expect(review.getByRole('status')).toHaveText('1 answer to check.', { timeout: 30_000 });
+  await expect(review.getByRole('group')).toHaveCount(1);
+  await expect(review.getByRole('textbox', { name: 'Why do you want to work at Acme?' })).toBeVisible();
+
+  const saved = panel.locator('section').filter({ has: page.getByRole('heading', { name: 'From your saved answers (1)' }) });
+  await expect(saved.getByRole('listitem')).toHaveCount(1);
+  await expect(saved.getByRole('listitem')).toContainText('Which office would you prefer?');
+  await expect(saved.getByRole('listitem')).toContainText('Remote');
+  const sensitiveList = panel.locator('section').filter({ has: page.getByRole('heading', { name: /^Sensitive answers/ }) });
+  await expect(sensitiveList).toContainText('Have you ever been convicted of a felony?');
+  const again = await reactState(page);
+  expect(again).toMatchObject({ question_7: 'Remote', question_8: 'No' });
+  expect(again).not.toHaveProperty('question_6');
+  expect(again.submitted).toBeUndefined();
+
+  // Why Acme 上次问过：答案在缓存里，这次一次 API 调用都没有
+  await expect(review.getByRole('textbox', { name: 'Why do you want to work at Acme?' })).toHaveValue(
+    'Because Acme builds robots that sort recycling.',
+  );
+  expect(await claudeCalls(context)).toHaveLength(2);
 });

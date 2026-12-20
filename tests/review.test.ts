@@ -189,13 +189,19 @@ describe('Review: Apply answers', () => {
     expect((document.getElementById('office') as HTMLSelectElement).value).toBe('Remote');
     expect(document.querySelector<HTMLInputElement>('input[name=f]:checked')).toBeNull(); // 敏感题没勾：不写
     expect((document.getElementById('years') as HTMLInputElement).value).toBe('');
-    expect(r.item('Preferred office').querySelector('.item-result')?.textContent).toBe('Written to the page.');
+    // 存进答案库的、不存的（和这家公司有关）分别说清楚
+    expect(r.item('Preferred office').querySelector('.item-result')?.textContent).toBe(
+      'Written to the page and saved for next time.',
+    );
+    expect(r.item('Why do you want to work at Acme?').querySelector('.item-result')?.textContent).toBe(
+      'Written to the page. Not saved for next time: it is about this company or role.',
+    );
     expect(r.use('Preferred office')?.checked).toBe(false);
     expect(r.status()).toBe('Wrote 2 of 2 answers to the page. Check them there before you submit.');
     expect(r.applied).toHaveLength(1);
-    expect(r.applied[0]?.map((a) => [a.field.label, a.value, a.edited])).toEqual([
-      ['Why do you want to work at Acme?', 'Because Acme builds robots.', false],
-      ['Preferred office', 'Remote', false],
+    expect(r.applied[0]?.map((a) => [a.field.label, a.value, a.edited, a.save])).toEqual([
+      ['Why do you want to work at Acme?', 'Because Acme builds robots.', false, false],
+      ['Preferred office', 'Remote', false, true],
     ]);
   });
 
@@ -212,10 +218,10 @@ describe('Review: Apply answers', () => {
     why.dispatchEvent(new Event('input', { bubbles: true }));
     await r.click(/^Apply answers/);
     expect(document.querySelector<HTMLInputElement>('input[name=f]:checked')?.value).toBe('n');
-    expect(r.applied[0]?.map((a) => [a.field.label, a.value, a.edited, a.candidate.sensitive])).toEqual([
-      ['Have you ever been convicted of a felony?', 'No', false, 'background'],
-      ['Why do you want to work at Acme?', 'I like robots.', true, undefined],
-      ['Preferred office', 'Remote', false, undefined],
+    expect(r.applied[0]?.map((a) => [a.field.label, a.value, a.edited, a.candidate.sensitive, a.save])).toEqual([
+      ['Have you ever been convicted of a felony?', 'No', false, 'background', true],
+      ['Why do you want to work at Acme?', 'I like robots.', true, undefined, false],
+      ['Preferred office', 'Remote', false, undefined, true],
     ]);
   });
 

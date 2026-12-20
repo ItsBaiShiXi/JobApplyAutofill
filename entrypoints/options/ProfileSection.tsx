@@ -25,6 +25,32 @@ export function ProfileSection() {
   const result = useMemo(() => (text.trim() ? parseProfileJson(text) : null), [text]);
   const dirty = savedText !== null && text !== savedText;
   const hasSaved = !!savedText;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const ownWrite = useRef<string | null>(null); // 自己刚存的内容：watch 收到它不算“别处改了”
+
+  // profile 在别处变了（申请页上存了新的答案、下面的 Saved answers 改了）：没有未保存的修改就跟着更新，
+  // 有就提醒我：这时点 Save 会把那些变化盖掉
+  useEffect(
+    () =>
+      profileItem.watch((profile) => {
+        const t = profile ? exportProfileJson(profile) : '';
+        if (t === ownWrite.current) {
+          ownWrite.current = null;
+          return;
+        }
+        if (dirtyRef.current) {
+          setMessage({
+            tone: 'warn',
+            text: 'The saved profile changed in the meantime (for example a saved answer). Saving now replaces it with this editor’s text.',
+          });
+          return;
+        }
+        setText(t);
+        setSavedText(t);
+      }),
+    [],
+  );
 
   // 有未保存的修改时，关闭页面前提示
   useEffect(() => {
@@ -37,8 +63,9 @@ export function ProfileSection() {
   async function save() {
     if (!result?.ok) return;
     try {
-      await profileItem.setValue(result.profile);
       const normalized = exportProfileJson(result.profile); // 存进去的是补全默认值后的版本
+      ownWrite.current = normalized;
+      await profileItem.setValue(result.profile);
       setText(normalized);
       setSavedText(normalized);
       setMessage({ tone: 'ok', text: 'Saved.' });

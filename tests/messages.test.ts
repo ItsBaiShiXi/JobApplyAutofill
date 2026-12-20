@@ -1,5 +1,6 @@
 // background 的消息处理：只接受本扩展发来的、格式对的、记录的是发送页面自己这个岗位的消息；
 // popup 的 “Fill this page” 注入 Generic 兜底，之后只收那个标签页、那个网站的投递记录。
+// 答案库（saveAnswers）同样只收发送页面自己这个岗位的；同意类、薪资题不存。
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,8 @@ import { forgetTab } from '@/lib/background/fillPage';
 import { handleMessage } from '@/lib/background/handleMessage';
 import { getApplication, resetDbConnectionForTests } from '@/utils/db';
 import { MessageSchema, type FillRecord } from '@/utils/messages';
+import { profileItem } from '@/utils/storage';
+import { testProfile } from './testProfile';
 
 const JOB = 'https://job-boards.greenhouse.io/acme/jobs/123';
 const EMBED = 'https://job-boards.greenhouse.io/embed/job_app?for=acme&token=123&validityToken=abc';
@@ -189,5 +192,70 @@ describe('handleMessage: fillPage (the popup\'s "Fill this page")', () => {
 
     await forgetTab(TAB);
     expect(await handleMessage({ type: 'recordFill', record: generic }, page(GENERIC_JOB))).toMatchObject({ ok: false });
+  });
+});
+
+describe('handleMessage: saveAnswers (the answer library)', () => {
+  const save = (answers: { label: string; answer: string }[], url = JOB, sender = from(JOB)) =>
+    handleMessage({ type: 'saveAnswers', url, answers }, sender);
+
+  it('merges the answers into the profile under the normalized question; consent and salary are never saved', async () => {
+    await profileItem.setValue(
+      testProfile((p) => {
+        p.answers = { 'which office would you prefer': 'New York', 'are you over 18': 'Yes' };
+      }),
+    );
+    const reply = await save([
+      { label: 'Which office would you prefer? *', answer: ' Remote ' },
+      { label: 'Have you ever been convicted of a felony?', answer: 'No' },
+      { label: 'I have read and agree to the arbitration agreement', answer: 'Yes' },
+      { label: 'What are your salary expectations?', answer: '$150,000' },
+      { label: 'Why robots?', answer: '   ' },
+      { label: '?', answer: 'x' },
+    ]);
+    expect(reply).toEqual({ ok: true });
+    const profile = await profileItem.getValue();
+    expect(profile?.answers).toEqual({
+      'which office would you prefer': 'Remote',
+      'are you over 18': 'Yes',
+      'have you ever been convicted of a felony': 'No',
+    });
+    expect(profile?.personal.firstName).toBe('Ada'); // 别的部分不动
+  });
+
+  it('only from the page the answers belong to', async () => {
+    await profileItem.setValue(testProfile());
+    const answers = [{ label: 'Which office would you prefer?', answer: 'Remote' }];
+    const evil = 'https://evil.example.com/apply';
+    for (const reply of [
+      await save(answers, evil, from(evil)),
+      await save(answers, 'https://jobs.lever.co/acme/1', from(JOB)),
+      await save(answers, JOB, from(JOB, 'another-extension')),
+      await save(answers, JOB, { id: fakeBrowser.runtime.id }),
+    ]) {
+      expect(reply).toMatchObject({ ok: false });
+    }
+    expect(await save(answers, evil, from(evil))).toEqual({
+      ok: false,
+      error: 'the answers do not belong to the page that sent them',
+    });
+    expect((await profileItem.getValue())?.answers).toEqual({});
+  });
+
+  it('needs a valid saved profile', async () => {
+    const answers = [{ label: 'Which office would you prefer?', answer: 'Remote' }];
+    expect(await save(answers)).toEqual({ ok: false, error: 'No profile yet: fill it in on the Settings page.' });
+    await fakeBrowser.storage.local.set({ profile: { personal: 'not a profile' } });
+    expect(await save(answers)).toEqual({ ok: false, error: 'The saved profile is invalid: fix it on the Settings page.' });
+  });
+
+  it.each([
+    [[]],
+    [[{ label: '', answer: 'x' }]],
+    [[{ label: 'Q', answer: '' }]],
+    [Array.from({ length: 61 }, (_, i) => ({ label: `Q${i}`, answer: 'x' }))],
+  ])('rejects a malformed list', async (answers) => {
+    await profileItem.setValue(testProfile());
+    expect(await save(answers)).toEqual({ ok: false, error: 'malformed message' });
   });
 });

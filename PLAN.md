@@ -716,15 +716,16 @@ export const sensitiveCategory = (label: string): SensitiveCategory | undefined 
 **缓存与复用**：
 
 - 请求缓存（`lib/background/llmCache.ts`）：key = SHA-256(模型 + 给模型看的资料 + 公司 + 岗位 + JD 前 1000 字 + 归一化 label + 说明 + 题型 + 选项)；profile、简历或模型一变，key 跟着变，不会拿到旧答案。敏感题的 key 只看模型 + `<facts>`，换简历不影响。放 `storage.local`，只有 background 读写，最多 300 条、30 天过期。一次调用失败时另一次的结果照样缓存，重试只为失败的那一半花钱
-- 答案库：我在 Review 里确认或修改过的答案，写回 `profile.answers[归一化 label]`；下次遇到通用题（如 "Why are you interested in this role?" 以外的固定题）直接复用
-- 公司相关题（"Why {company}?"）不进答案库，每次重新生成
-- 敏感题确认过的答案也进答案库；复用时选项用 strict 模式匹配，匹配不上照样进 Review
+- 答案库（`lib/background/answerLibrary.ts`，2026-12-19 完成）：Review 里 Apply 写进页面的答案（我确认或修改过的），由 content script 发 `saveAnswers` 给 background，写回 `profile.answers[归一化 label]`。和投递记录一样，只收发送页面自己这个岗位的（`speaksForJob`）；同意类、薪资题在 background 再挡一次，不存。下次 Fill 遇到同样文字的题，`fieldMatcher` 在规则之后查答案库直接填，浮层里单独列在 “From your saved answers”
+- 不进答案库的（`whyNotSaved`，Review 里每题写完会说存没存、为什么）：题型是 why_company / why_role，或题目里有这家公司名、岗位名（整词）；勾选框；同意类、薪资。这些下次照样问 Claude（同一岗位同一题有请求缓存，不重复花钱）
+- 敏感题确认过的答案也进答案库；复用时选项用 strict 模式匹配，填上了列在 “Sensitive answers: check them”，匹配不上就没填，照样交给下一层
+- 设置页 “Saved answers”：按题目列出每条答案，可以改、可以删，点 Save changes 才存（存的时候重新读一遍 profile，只换 answers）；Discard changes 换回存着的。profile 在别处变了（申请页上存了新答案、上面的 JSON 编辑器存了）：没有未保存的修改就跟着刷新，有就提示，不偷偷覆盖。Profile 的 JSON 编辑器同样跟着 storage 刷新，免得拿旧内容盖掉新存的答案
 
 **Review 面板**（`lib/overlay/review.ts`，2026-12-19 完成）：LLM 答案不会直接写进页面，而是先在浮层的 “Answers from Claude” 里列出来，我点 "Apply answers" 之后才写入页面。
 - 每题一个可编辑的控件：文字题是文本框（跟着内容长高），选项不超过 5 个的是单选框，多了是下拉框；题目可以点，点了滚到页面上那道题
 - 每题一个 “Use this answer” 勾选框，Apply 只写勾上的。普通题默认勾上；**敏感题排在最前面、标“敏感”（类别）、默认不勾**，要我看过自己勾；`needs_input` 的题标“needs your input”、留空不勾。我改了答案就自动勾上，清空就取消
 - confidence 不是 high 的标出来（medium / low confidence）
-- 写之前再看一眼页面：这道题已经有别的答案（我在页面上自己填了）就不动，告诉我；写好的题标 “Written to the page.”、取消勾选，改了可以再写
+- 写之前再看一眼页面：这道题已经有别的答案（我在页面上自己填了）就不动，告诉我；写好的题标 “Written to the page and saved for next time.”（或 “Not saved for next time: 原因”）、取消勾选，改了可以再写
 - 等待时显示进度条和收到的字数，可以 Stop；出错（没存 API key、网络、拒答）显示原因，有 Try again 和 Open Settings
 - 再点 Fill：停掉还在问的那一轮，换成新的一轮（迟到的旧回复不算）
 - 写进去的题在结果里算 “Filled … (N from Claude)”，高亮是蓝色双线；投递记录的 `llmAnswers` 记下题目、答案、题型（敏感题记成 sensitive）、confidence 和我有没有改过
@@ -734,7 +735,7 @@ export const sensitiveCategory = (label: string): SensitiveCategory | undefined 
 | 级别 | 什么时候开启 | 行为 |
 | --- | --- | --- |
 | L0 全审阅 | 默认 | 所有 LLM 答案进 Review，我点 Apply answers 才写入 |
-| L1 答案库直填 | Phase 3 就开 | 归一化 label 命中答案库的题直接写入，浮层里标成“已复用” |
+| L1 答案库直填 | Phase 3 就开（已完成） | 归一化 label 命中答案库的题直接写入，浮层里列在 “From your saved answers”（敏感题列在 “Sensitive answers”） |
 | L2 按题型自动 | 某题型累计确认 ≥ 20 条，且最近 20 条修改率 < 10% | 该题型 confidence ≥ 0.8 的答案直接写入；低置信和 `needs_input` 仍然进 Review |
 | 敏感题 | 一直如此 | 规则认得出的（美国公民、不需要 sponsorship、EEO）直接自动填，不进 Review；规则认不出的交给 LLM，但永远进 Review，不受 L2 影响；薪资期望每次手填。提交前我仍然要看一遍整页 |
 
@@ -851,7 +852,7 @@ priority 1–3，1 最高。
 
 - [x] `background/llm.ts`：调用 Claude API（官方 SDK、流式、structured outputs，不需要“解析失败重试”）、请求缓存、答题端口保活；设置页选模型，默认 Opus 5.5（2026-12-19 完成，只用假的 SDK 客户端测过，还没真的调过 API）
 - [x] 收集待答题 → 发给 background → Review 面板 → Apply answers（2026-12-19 完成；e2e 里用假的 Claude API 走完整条路：真的 SDK、流式解析、Apply 写进 React 表单）
-- [ ] 答案库读写，options 页可编辑
+- [x] 答案库读写，options 页可编辑（2026-12-19 完成；e2e：Apply 后答案库里有 office 和 felony、没有 Why Acme，重新打开页面 Fill 时这两题直接填上，只剩 Why Acme 要看）
 - [ ] 真实 API 冒烟测试：要我的 API key、会花钱，先问我；用假数据，不提交
 - [ ] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”（只附 `<facts>`、同意类和薪资不交给 LLM、敏感答案只能经 Review 由我勾选后写入：已完成并有测试。还没做：同意类题现在只列在 “Not filled” 里（标 needs your confirmation，点一下跳过去在页面上勾），Review 里没有“一键确认”按钮）
 

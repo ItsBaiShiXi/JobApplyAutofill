@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 // Review 的 content script 一侧（lib/fill/answers.ts）：Fill 之后哪些题问 Claude、带上哪些选项；
-// 我确认过的答案怎么写进页面（选择题只认选项原文，日期按格式写，单个勾选框按 Yes / No）。
+// 我确认过的答案怎么写进页面（选择题只认选项原文，日期按格式写，单个勾选框按 Yes / No）；哪些存进答案库。
 import { afterEach, describe, expect, it } from 'vitest';
 import { collectFields } from '@/lib/adapters/collect';
 import type { FieldDescriptor } from '@/lib/adapters/types';
 import { FillError } from '@/lib/engine/fillError';
-import { questionsToAsk, writeAnswer } from '@/lib/fill/answers';
+import { questionsToAsk, whyNotSaved, writeAnswer } from '@/lib/fill/answers';
 import type { FieldResult } from '@/lib/fill/fillForm';
 
 function form(html: string): FieldDescriptor[] {
@@ -150,5 +150,37 @@ describe('writeAnswer', () => {
     expect(document.querySelector<HTMLInputElement>('input[name=h]:checked')).toBeNull();
     expect(document.querySelector<HTMLInputElement>('input[name=w]:checked')).toBeNull();
     expect(el<HTMLInputElement>('start').value).toBe('');
+  });
+});
+
+describe('whyNotSaved: what goes into the saved answers', () => {
+  const JOB = { company: 'Acme', title: 'Robotics Engineer' };
+  const q = (label: string, kind: FieldDescriptor['kind'] = 'text'): FieldDescriptor => ({
+    el: document.createElement('input'),
+    label,
+    kind,
+    required: true,
+  });
+
+  it.each([
+    ['Which office would you prefer?', 'text', 'other', JOB],
+    ['Have you ever been convicted of a felony?', 'radio', 'other', JOB], // 敏感题也存：下次只按选项原文填，列在敏感那组
+    ['Have you worked at Acmetech before?', 'text', 'other', JOB], // 公司名得是整个词
+    ['Are you a robot?', 'text', 'other', { company: 'A', title: '' }], // 一个字母的公司名不算
+  ] as const)('saves %j', (label, kind, type, job) => {
+    expect(whyNotSaved(q(label, kind), type, job)).toBeUndefined();
+  });
+
+  it.each([
+    ['Why do you want to work here?', 'textarea', 'why_company', 'it is about this company or role'],
+    ['What draws you to this position?', 'textarea', 'why_role', 'it is about this company or role'],
+    ['What excites you about ACME?', 'textarea', 'other', 'it is about this company or role'],
+    ['Why are you a fit for the Robotics Engineer role?', 'textarea', 'other', 'it is about this company or role'],
+    ['I hold a valid driver\'s license', 'checkbox', 'other', 'checkboxes are not saved'],
+    ['I have read and agree to the arbitration agreement', 'radio', 'other', 'not a question to reuse'],
+    ['What are your salary expectations?', 'text', 'other', 'not a question to reuse'],
+    ['   ', 'text', 'other', 'not a question to reuse'],
+  ] as const)('does not save %j', (label, kind, type, why) => {
+    expect(whyNotSaved(q(label, kind), type, JOB)).toBe(why);
   });
 });

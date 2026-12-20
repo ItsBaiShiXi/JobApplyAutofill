@@ -61,6 +61,16 @@ export async function seedStorage(context: BrowserContext, withProfile = true): 
   }, items);
 }
 
+/** storage 里存着的 profile（options 页和答案库写的那份） */
+export async function savedProfile(context: BrowserContext): Promise<Record<string, unknown> | undefined> {
+  const worker = await backgroundWorker(context);
+  return worker.evaluate(async () => {
+    type StorageLocal = { get(key: string): Promise<Record<string, unknown>> };
+    const { chrome } = globalThis as unknown as { chrome: { storage: { local: StorageLocal } } };
+    return (await chrome.storage.local.get('profile')).profile as Record<string, unknown> | undefined;
+  });
+}
+
 /** 扩展自己的 IndexedDB 里这个岗位的投递记录 */
 export async function applicationRecord(context: BrowserContext, url = JOB_URL): Promise<Record<string, unknown> | undefined> {
   const worker = await backgroundWorker(context);

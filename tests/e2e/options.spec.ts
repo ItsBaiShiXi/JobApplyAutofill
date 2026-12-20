@@ -39,6 +39,72 @@ test('profile: the blank template cannot be saved; a valid profile can, and it p
   expect(stored).toContain('"remote": "any"'); // 存进去的是补全默认值后的版本
 });
 
+test('saved answers: listed by question, edited or deleted, stored only with Save changes; the profile editor follows', async ({
+  context,
+  extensionId,
+}) => {
+  const page = await context.newPage();
+  await openOptions(page, extensionId);
+  const answers = section(page, 'Saved answers');
+  const profile = section(page, 'Profile');
+  const editor = profile.locator('textarea');
+  await expect(answers.getByText('No profile yet: save one above first.')).toBeVisible();
+
+  // Profile 那里存进去的答案，这里不用刷新就出现
+  const withAnswers = {
+    ...VALID_PROFILE,
+    answers: { 'which office would you prefer': 'New York', 'are you willing to travel': 'Yes, up to 25%' },
+  };
+  await editor.fill(JSON.stringify(withAnswers));
+  await profile.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Saved answers' });
+  const office = form.getByRole('textbox', { name: 'which office would you prefer' });
+  await expect(office).toHaveValue('New York');
+  await expect(answers.getByText('2 saved answers')).toBeVisible();
+  const save = answers.getByRole('button', { name: 'Save changes' });
+  const discard = answers.getByRole('button', { name: 'Discard changes' });
+  const deleteTravel = answers.getByRole('button', { name: 'Delete the answer to “are you willing to travel”' });
+  await expect(save).toBeDisabled();
+
+  // 改了、删了，没点 Save changes 就不算；Discard 换回存着的
+  await office.fill('Remote');
+  await deleteTravel.click();
+  await expect(answers.getByText('Unsaved changes')).toBeVisible();
+  await discard.click();
+  await expect(office).toHaveValue('New York');
+  await expect(form.getByRole('textbox')).toHaveCount(2);
+
+  await office.fill('Remote');
+  await deleteTravel.click();
+  await save.click();
+  await expect(answers.getByText('Saved.', { exact: true })).toBeVisible();
+  await expect(answers.getByText('1 saved answer', { exact: true })).toBeVisible();
+  // Profile 编辑器没有未保存的修改：跟着更新，不会拿旧内容盖掉
+  await expect(editor).toHaveValue(/"which office would you prefer": "Remote"/);
+  expect(await editor.inputValue()).not.toContain('travel');
+  expect(await editor.inputValue()).toContain('"email": "ada@example.com"'); // 只换掉 answers，别的不动
+  await expect(profile.getByText('Saved profile', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(office).toHaveValue('Remote');
+  await expect(form.getByRole('textbox')).toHaveCount(1);
+
+  // Profile 编辑器正在改的时候答案变了：不覆盖我在改的内容，提醒我
+  await editor.fill(JSON.stringify({ ...withAnswers, personal: { ...withAnswers.personal, firstName: 'Augusta' } }));
+  await office.fill('Hybrid');
+  await save.click();
+  await expect(answers.getByText('Saved.', { exact: true })).toBeVisible();
+  await expect(profile.getByText(/^The saved profile changed in the meantime/)).toBeVisible();
+  await expect(editor).toHaveValue(/Augusta/);
+
+  // 反过来：这里正在改答案的时候 profile 变了：不覆盖我在改的，提醒我
+  await office.fill('Onsite');
+  await profile.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(answers.getByText(/^Saved answers changed in the meantime/)).toBeVisible();
+  await expect(office).toHaveValue('Onsite');
+  await expect(form.getByRole('textbox')).toHaveCount(1);
+});
+
 test('documents: upload a PDF, extract its text, download it back, rename it', async ({ context, extensionId }, testInfo) => {
   const page = await context.newPage();
   await openOptions(page, extensionId);

@@ -155,6 +155,22 @@ describe('overlay text', () => {
     expect(resultSections(report([{ status: 'filled', value: 'Ada' }]))).toEqual([]);
   });
 
+  it('lists the answers taken from my saved answers; sensitive ones stay in the sensitive list', () => {
+    const fromLibrary = { key: 'answers:which office', source: 'answers' } as const;
+    const r = report([
+      { status: 'filled', value: 'Remote', match: fromLibrary },
+      { status: 'filled', value: 'No', match: fromLibrary, sensitive: 'background' },
+      { status: 'filled', value: 'Ada', match: { key: 'personal.firstName', source: 'rule' } },
+      { status: 'unfilled', match: fromLibrary, reason: 'no such option' },
+    ]);
+    const sections = resultSections(r).map((s) => [s.title, s.results.map((x) => `${x.field.label}: ${s.detail(x)}`)]);
+    expect(sections).toEqual([
+      ['Not filled', ['Q3: no such option']],
+      ['From your saved answers', ['Q0: Remote']],
+      ['Sensitive answers: check them', ['Q1: No']],
+    ]);
+  });
+
   it('tooltips say the state in words, not only by color', () => {
     expect(fieldTip('Email', 'filled', { key: 'personal.email' })).toBe('Email\n[autofill] filled · personal.email');
     expect(fieldTip('', 'unfilled', { reason: 'no answer in profile' })).toBe(

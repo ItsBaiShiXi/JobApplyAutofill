@@ -31,7 +31,7 @@ export function fillSummary(report: FillReport): string {
 
 export type ResultSection = { title: string; results: FieldResult[]; detail: (r: FieldResult) => string };
 
-/** 浮层里的结果列表：没填的、填好后被页面改掉又写回的、填了的敏感题；空的列表不显示 */
+/** 浮层里的结果列表：没填的、填好后被页面改掉又写回的、从答案库填的、填了的敏感题；空的列表不显示 */
 export function resultSections(report: FillReport): ResultSection[] {
   const pick = (test: (r: FieldResult) => boolean) => report.fields.filter(test);
   const value = (r: FieldResult) => r.value ?? '';
@@ -40,6 +40,12 @@ export function resultSections(report: FillReport): ResultSection[] {
     {
       title: 'Changed by the page after reading your resume, written back',
       results: pick((r) => r.status === 'filled' && r.restored === true),
+      detail: value,
+    },
+    {
+      // 答案库里我确认过的答案（敏感题的列在下面那组）
+      title: 'From your saved answers',
+      results: pick((r) => r.status === 'filled' && r.match?.source === 'answers' && r.sensitive === undefined),
       detail: value,
     },
     {

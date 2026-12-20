@@ -2,12 +2,13 @@
 // - 敏感题（规则认不出、按固定事实答的）排最前面，标“敏感”，默认不勾：要我看过、自己勾上才写
 // - Claude 说资料里没有答案的（needs input）标出来，留空、不勾；我填了就自动勾上
 // - 写之前再看一眼页面：这道题已经有别的答案（我在页面上自己填了）就不动
+// - 写进去的答案存进答案库，下次同样的题 Fill 直接用；和这家公司、这个岗位有关的不存（whyNotSaved）
 // - 等待时显示进度，可以停下；出错（没有 API key、网络）显示原因，可以重试
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
 
 import type { FieldDescriptor } from '@/lib/adapters/types';
 import { FillError } from '@/lib/engine/fillError';
-import { questionsToAsk, writeAnswer, type PendingQuestion } from '@/lib/fill/answers';
+import { questionsToAsk, whyNotSaved, writeAnswer, type PendingQuestion } from '@/lib/fill/answers';
 import { currentValue, type FieldResult } from '@/lib/fill/fillForm';
 import type { AskOptions } from '@/lib/llm/ask';
 import type { AnswerCandidate, AnswerReply, AnswerRequest, LlmQuestion } from '@/utils/messages';
@@ -27,6 +28,8 @@ export type AppliedAnswer = {
   candidate: AnswerCandidate;
   /** 和 Claude 给的不一样：我改过 */
   edited: boolean;
+  /** 存进答案库（下次同样的题 Fill 直接用）；和这家公司、这个岗位有关的不存，见 whyNotSaved */
+  save: boolean;
 };
 
 export type ReviewDeps = {
@@ -306,8 +309,19 @@ export function createReview(deps: ReviewDeps): Review {
         const written = await writeAnswer(field, value, { signal: env.signal });
         item.written = written;
         item.use.checked = false;
-        setResult(item, 'Written to the page.', false);
-        done.push({ field, value: written, candidate: item.candidate, edited: value !== item.candidate.answer });
+        const notSaved = whyNotSaved(field, item.candidate.type, round?.job ?? { company: '', title: '' });
+        setResult(
+          item,
+          notSaved ? `Written to the page. Not saved for next time: ${notSaved}.` : 'Written to the page and saved for next time.',
+          false,
+        );
+        done.push({
+          field,
+          value: written,
+          candidate: item.candidate,
+          edited: value !== item.candidate.answer,
+          save: notSaved === undefined,
+        });
       } catch (err) {
         if (env.signal.aborted) return;
         const reason = err instanceof FillError ? err.message.replace(/^\[autofill\] [^:]*: /, '') : String(err);

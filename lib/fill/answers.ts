@@ -1,6 +1,7 @@
 // Fill 之后剩下的题交给 Claude（Phase 3 Review）的 content script 这一侧：
 // - questionsToAsk：从 FillReport 里挑出要问的题，读出下拉框的选项，编好题号
 // - writeAnswer：我在 Review 里确认过的答案经 lib/engine/ 写进页面
+// - whyNotSaved：写进去的答案哪些存进答案库（lib/background/answerLibrary.ts）
 // 问哪些题（PLAN「填表主流程」第 7 步）：没填上的必填自由文本题（含日期），和没填上的选择题。
 // 同意 / 确认类、薪资、多选题、读不出选项的选择题不发出去（sortQuestions，background 收到后还会再筛一遍）。
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
@@ -19,7 +20,7 @@ import { sortQuestions } from '@/lib/llm/prompt';
 import { formatDate } from '@/lib/mapping/fieldMatcher';
 import { normLabel } from '@/lib/mapping/rules';
 import { sensitiveCategory } from '@/lib/mapping/sensitive';
-import type { LlmQuestion } from '@/utils/messages';
+import type { AnswerCandidate, LlmQuestion } from '@/utils/messages';
 import type { FieldResult } from './fillForm';
 
 /** 发出去的一道题和它在页面上的字段 */
@@ -98,6 +99,31 @@ export async function questionsToAsk(results: readonly FieldResult[], wait: Wait
   const { general, sensitive } = sortQuestions(pending.map((p) => p.question));
   const keep = new Set([...general, ...sensitive].map((q) => q.id));
   return pending.filter((p) => keep.has(p.question.id)).slice(0, MAX_QUESTIONS);
+}
+
+// ---------- 答案库 ----------
+
+/**
+ * 这条答案为什么不存进答案库（下次同样的题直接用）；该存返回 undefined。
+ * 和这家公司、这个岗位有关的不存（Claude 归为 why_company / why_role 的，或题目里提到公司名、岗位名的）：
+ * 换一家公司就不对了。单个勾选框不存：答案库只存文字，勾选框复用不了
+ */
+export function whyNotSaved(
+  field: FieldDescriptor,
+  type: AnswerCandidate['type'],
+  job: { company: string; title: string },
+): string | undefined {
+  const label = normLabel(field.label);
+  const category = label ? sensitiveCategory(label) : undefined;
+  if (!label || category === 'consent' || category === 'salary') return 'not a question to reuse';
+  if (field.kind === 'checkbox') return 'checkboxes are not saved';
+  const padded = ` ${label} `;
+  const mentions = [job.company, job.title].some((name) => {
+    const n = normText(name);
+    return n.length > 1 && padded.includes(` ${n} `);
+  });
+  if (type === 'why_company' || type === 'why_role' || mentions) return 'it is about this company or role';
+  return undefined;
 }
 
 // ---------- 写进页面 ----------
