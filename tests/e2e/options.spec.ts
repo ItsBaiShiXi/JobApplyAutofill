@@ -100,7 +100,7 @@ test('API key: shown masked, persists, never stored in chrome.storage.local, rem
 }) => {
   const page = await context.newPage();
   await openOptions(page, extensionId);
-  const apiKey = section(page, 'Claude API key');
+  const apiKey = section(page, 'Claude API');
 
   await expect(apiKey.getByText('not set')).toBeVisible();
   await apiKey.getByPlaceholder('sk-ant-…').fill('sk-ant-test-1234567890abcd');
@@ -121,4 +121,28 @@ test('API key: shown masked, persists, never stored in chrome.storage.local, rem
   page.once('dialog', (dialog) => void dialog.accept());
   await apiKey.getByRole('button', { name: 'Remove' }).click();
   await expect(apiKey.getByText('not set')).toBeVisible();
+});
+
+test('model: Opus 5.5 by default; a different choice is saved only with Save model and persists', async ({
+  context,
+  extensionId,
+}) => {
+  const page = await context.newPage();
+  await openOptions(page, extensionId);
+  const api = section(page, 'Claude API');
+  const save = api.getByRole('button', { name: 'Save model' });
+
+  await expect(api.getByRole('radio', { name: 'Claude Opus 5.5 (in use)' })).toBeChecked();
+  await expect(save).toBeDisabled();
+
+  await api.getByRole('radio', { name: /^Claude Haiku 5\.5/ }).check();
+  await expect(api.getByRole('radio', { name: /^Claude Haiku 5\.5/ })).toHaveAccessibleDescription(/about \$0\.002 per application page/);
+  await page.reload();
+  await expect(api.getByRole('radio', { name: 'Claude Opus 5.5 (in use)' })).toBeChecked(); // 没点 Save：没存
+
+  await api.getByRole('radio', { name: /^Claude Haiku 5\.5/ }).check();
+  await save.click();
+  await expect(api.getByText('Model saved.')).toBeVisible();
+  await page.reload();
+  await expect(api.getByRole('radio', { name: 'Claude Haiku 5.5 (in use)' })).toBeChecked();
 });

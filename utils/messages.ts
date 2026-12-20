@@ -55,6 +55,69 @@ export const InjectResultSchema = z.discriminatedUnion('status', [
 
 export type InjectResult = z.infer<typeof InjectResultSchema>;
 
+// ---------- LLM 答题（Phase 3）：content script 经长连接端口（runtime.connect）问 background ----------
+// 不用 sendMessage：一次调用可能要几十秒，MV3 后台空闲 30 秒就会被回收。等待时 background 经端口发进度，
+// Chrome 114 起端口上的消息会让后台保持活着，页面也能显示进度。API key 只在 background 读，不经过页面。
+
+export const ANSWER_PORT = 'answerQuestions';
+
+export const LlmQuestionSchema = z.object({
+  /** 这一页里的题号（content script 自己编），答案按它对回来 */
+  id: z.string().min(1).max(100),
+  label: z.string().max(2000),
+  description: z.string().max(4000).optional(),
+  kind: z.enum(['text', 'textarea', 'select', 'combobox', 'radio', 'checkbox', 'date']),
+  required: z.boolean(),
+  multiple: z.boolean().optional(),
+  /** 选择题的选项原文（react-select 由 content script 先打开读出来）；单个勾选框写成 ["Yes", "No"] */
+  options: z.array(z.string().max(500)).max(300).optional(),
+});
+
+export type LlmQuestion = z.infer<typeof LlmQuestionSchema>;
+
+export const AnswerRequestSchema = z.object({
+  job: z.object({
+    url: z.url(),
+    company: z.string().max(300),
+    title: z.string().max(300),
+    location: z.string().max(300).optional(),
+    jdText: z.string().max(100_000).optional(),
+  }),
+  /** 这次用的简历：background 自己从 storage 读它的文字 */
+  resumeId: z.string().max(100).optional(),
+  questions: z.array(LlmQuestionSchema).min(1).max(60),
+});
+
+export type AnswerRequest = z.infer<typeof AnswerRequestSchema>;
+
+export type AnswerConfidence = 'high' | 'medium' | 'low';
+export type AnsweredType = 'why_company' | 'why_role' | 'experience_with_x' | 'availability' | 'other';
+
+/** LLM 给的一条候选答案：进 Review，我确认后才写进页面 */
+export type AnswerCandidate = {
+  id: string;
+  /** 选择题是某个选项的原文；needsInput 时是 "" */
+  answer: string;
+  /** 资料里没有答案（或没有对得上的选项）：要我自己填 */
+  needsInput: boolean;
+  confidence: AnswerConfidence;
+  type: AnsweredType;
+  /** 敏感题（只按固定事实答的）：Review 里排最前面、标“敏感”，任何自动化级别都不直接写入 */
+  sensitive?: 'work_auth' | 'eeo' | 'background';
+  /** 来自缓存，这次没花钱 */
+  cached: boolean;
+};
+
+/** 没交给 LLM 的题和原因（同意类、薪资、多选……） */
+export type SkippedQuestion = { id: string; reason: string };
+
+export type AnswerReply =
+  | { ok: true; model: string; answers: AnswerCandidate[]; skipped: SkippedQuestion[] }
+  | { ok: false; error: string };
+
+/** background 经端口发回的消息：等待中的进度（收到的字数），和最后的结果 */
+export type AnswerPortMessage = { type: 'progress'; chars: number } | { type: 'done'; reply: AnswerReply };
+
 export async function sendMessage(message: Message): Promise<Reply> {
   const reply = (await browser.runtime.sendMessage(message)) as Reply | undefined;
   return reply ?? { ok: false, error: 'no reply from the background script' };

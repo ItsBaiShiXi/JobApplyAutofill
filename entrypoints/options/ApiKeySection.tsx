@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { getLlmModel, LLM_MODELS, setLlmModel, type LlmModel } from '@/lib/llm/models';
 import { clearApiKey, getApiKey, setApiKey } from '@/utils/db';
 import { Button, INPUT, Section, Status, errorMessage, type StatusMessage } from './ui';
 
@@ -10,6 +11,8 @@ export function ApiKeySection() {
   const [stored, setStored] = useState<string | undefined | null>(null); // null = 还在读取
   const [input, setInput] = useState('');
   const [message, setMessage] = useState<StatusMessage | null>(null);
+  const [savedModel, setSavedModel] = useState<LlmModel | null>(null); // null = 还在读取
+  const [model, setModel] = useState<LlmModel | null>(null); // 单选框当前选的，点 Save model 才存
 
   async function refresh() {
     try {
@@ -21,7 +24,26 @@ export function ApiKeySection() {
 
   useEffect(() => {
     void refresh();
+    getLlmModel().then(
+      (m) => {
+        setSavedModel(m);
+        setModel(m);
+      },
+      (e: unknown) => setMessage({ tone: 'error', text: `Could not read the model: ${errorMessage(e)}` }),
+    );
   }, []);
+
+  async function saveModel(e: FormEvent) {
+    e.preventDefault();
+    if (!model) return;
+    try {
+      await setLlmModel(model);
+      setSavedModel(model);
+      setMessage({ tone: 'ok', text: 'Model saved.' });
+    } catch (err) {
+      setMessage({ tone: 'error', text: `Save failed: ${errorMessage(err)}` });
+    }
+  }
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -53,7 +75,7 @@ export function ApiKeySection() {
 
   return (
     <Section
-      title="Claude API key"
+      title="Claude API"
       description={
         <>
           <p>
@@ -89,6 +111,36 @@ export function ApiKeySection() {
         </Button>
         <Button variant="danger" onClick={() => void clear()} disabled={!stored}>
           Remove
+        </Button>
+      </form>
+
+      {/* 选项不到 6 个：用看得见的单选框，不用下拉；改了要点 Save model 才存 */}
+      <form onSubmit={saveModel} className="space-y-2">
+        <fieldset className="space-y-1" disabled={model === null}>
+          <legend className="font-medium">Model for answering questions</legend>
+          {LLM_MODELS.map((m) => (
+            <div key={m.id} className="flex flex-wrap items-baseline gap-x-2">
+              <input
+                type="radio"
+                id={`llm-model-${m.id}`}
+                name="llm-model"
+                value={m.id}
+                checked={model === m.id}
+                onChange={() => setModel(m.id)}
+                aria-describedby={`llm-model-${m.id}-cost`}
+              />
+              <label htmlFor={`llm-model-${m.id}`}>
+                {m.name}
+                {m.id === savedModel ? ' (in use)' : ''}
+              </label>
+              <span id={`llm-model-${m.id}-cost`} className="text-sm text-slate-600">
+                {m.price} per million input / output tokens; {m.perPage} per application page
+              </span>
+            </div>
+          ))}
+        </fieldset>
+        <Button type="submit" disabled={model === null || model === savedModel}>
+          Save model
         </Button>
       </form>
 

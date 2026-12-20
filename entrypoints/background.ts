@@ -1,7 +1,8 @@
+import { handleAnswerPort } from '@/lib/background/answerPort';
 import { forgetTab } from '@/lib/background/fillPage';
 import { handleMessage } from '@/lib/background/handleMessage';
 
-// 消息路由（Phase 1）；后续阶段加 LLM 调用（Phase 3）、队列调度（Phase 4）。
+// 消息路由；LLM 答题走长连接端口（Phase 3）；后续阶段加队列调度（Phase 4）。
 // MV3 service worker 空闲约 30 秒会被回收：不要用全局变量存状态，状态全部放 storage 或 IndexedDB。
 export default defineBackground(() => {
   console.log('[autofill] background started', { id: browser.runtime.id });
@@ -12,6 +13,8 @@ export default defineBackground(() => {
     });
     return true; // 异步回复：让 sendResponse 在 await 之后仍然有效
   });
+  // 页面上的 Review 面板问 Claude：一次调用可能要几十秒，用端口边等边发进度（lib/background/answerPort.ts）
+  browser.runtime.onConnect.addListener((port) => handleAnswerPort(port));
   // 标签页关了，忘掉在上面点过的 “Fill this page”
   browser.tabs.onRemoved.addListener((tabId) => void forgetTab(tabId));
 });

@@ -47,7 +47,7 @@ Dec 7, 2026 · @sz
 | 语言 | TypeScript strict | adapter 多、字段多，类型能防低级错误 |
 | UI | React + Tailwind（`@wxt-dev/module-react`） | 只用在 popup、options、side panel |
 | 存储 | WXT storage（`local:` 前缀）+ IndexedDB（`idb`） | profile 和简历（base64）放 storage.local，content script 能直接读；队列、投递记录和 API key 放扩展自己的 IndexedDB，content script 读不到 |
-| LLM | Claude API（`fetch` 直连，从 background 发出） | 避免 content script 的 CORS 问题，key 也不暴露给页面 |
+| LLM | Claude API（官方 SDK `@anthropic-ai/sdk`，流式，只从 background 发出） | key 不暴露给页面；SDK 只打进 background.js，content script 里没有 |
 | 测试 | Vitest（配 WXT 的测试插件）+ Playwright（加载 `.output/chrome-mv3`） | 单元测字段匹配，E2E 测真实表单 fixture |
 
 目录结构：
@@ -70,8 +70,15 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   ├── background/
 │   │   ├── handleMessage.ts      # 消息路由：校验发送方和内容，写投递记录、打开 options 页
 │   │   ├── fillPage.ts           # “Fill this page”：executeScript 注入 generic.content，记下放行的网站
-│   │   ├── llm.ts                # Claude API 封装 + 缓存
+│   │   ├── sender.ts             # 消息是不是岗位所在页面发的（投递记录和答题共用）
+│   │   ├── answerPort.ts         # 答题端口：校验请求、发进度和心跳、页面断开就取消
+│   │   ├── llm.ts                # 调 Claude：普通题 / 敏感题两次并行调用，结果按题序拼回
+│   │   ├── llmCache.ts           # 答过的题的缓存（storage.local，300 条，30 天）
 │   │   └── queue.ts              # 岗位队列：导入、开 tab、状态更新
+│   ├── llm/
+│   │   ├── models.ts             # 可选模型、价格、设置页选的模型
+│   │   ├── prompt.ts             # 哪些题交给 LLM、给模型看什么、答案逐题对回
+│   │   └── ask.ts                # content script 一侧：连答题端口、等结果
 │   ├── engine/                   # 通用填表原语（与 ATS 无关）
 │   │   ├── setValue.ts
 │   │   ├── uploadFile.ts
@@ -420,7 +427,9 @@ export interface AtsAdapter {
 
 填表主流程（入口 `entrypoints/ats.content/index.ts`，流程在 `lib/fill/fillForm.ts`）：
 
-1. `detect` 选出 adapter，等申请表出来再挂浮层（站内跳转换了岗位就重来）；如果当前是 JD 页，浮层显示 "Open application"（Lever / Ashby 才有单独的 JD 页，Phase 2）
+1. `detect` 选出 adapter，等申请表出来再挂浮层（站内跳转换了岗位就重来）；JD 页上什么都不挂
+   - 原计划在 Lever / Ashby 的 JD 页上显示 "Open application"，2026-12-19 决定不做：页面自己的 Apply 按钮就能进申请表，进去后浮层自己出来
+   - 队列里导入的 JD 链接在导入时补成申请表地址（见「与 Duet 搜索 / tracker 集成」）
 2. 先上传简历，等页面显示出文件名（最多 10 秒）；页面已经显示这个文件名、或上传框里已有文件，就不重复上传
 3. `collectFields` 找题，每题走 `fieldMatcher`（adapter 认出的 `profileKey` → autocomplete → 题目规则 → 答案库），按题型写入：文本框 `setText`，原生下拉和 react-select 先读全部选项挑（strict），挑不出来的文字值再拿值去搜（城市、学校）；radio 按选项挑，单个 checkbox 按布尔值
 4. 已经有值的题不动（ATS 从简历里解析出来的值可能比我的更准；以后覆盖前在 Review 里提示）；再点一次 Fill，上次填的都算“已有值”。会读上传的简历再回填的页面（adapter 有 `resumeParsing`，目前是 Lever）：先填别的题，再等页面读完简历（最多 10 秒，一次 Fill 只等一回），然后核对填好的题，页面改了的写回我们的值（浮层列在 "Changed by the page after reading your resume, written back" 里；我自己先填的题不碰）。读完简历会改写的题（`afterResumeParse`，Lever 的 Current location）放到最后，解析写了值就保留；超时就不填，提示再点一次 Fill
@@ -688,54 +697,25 @@ export const sensitiveCategory = (label: string): SensitiveCategory | undefined 
   SENSITIVE.find(([re]) => re.test(label))?.[1];
 ```
 
-**LLM 答题（`background/llm.ts`）**：content script 通过 `chrome.runtime.sendMessage` 把题目发给 background，由 background 调 Claude API，API key 不会经过页面。
+**LLM 答题（`lib/background/llm.ts`，2026-12-19 完成第一步）**：content script 经答题端口（`browser.runtime.connect`，名字 `answerQuestions`）把这一页的题发给 background，由 background 用官方 SDK 调 Claude API，API key 不会经过页面。
 
-```ts
-const res = await fetch("https://api.anthropic.com/v1/messages", {
-  method: "POST",
-  headers: {
-    "x-api-key": apiKey,
-    "anthropic-version": "2023-06-01",
-    "anthropic-dangerous-direct-browser-access": "true",   // 从扩展直接调用需要这个头
-    "content-type": "application/json",
-  },
-  body: JSON.stringify({
-    model: "claude-sonnet-5-5",          // 自由文本题；选择题匹配可以换 claude-haiku-5-5
-    max_tokens: 1024,
-    system: SYSTEM_PROMPT,
-    messages: [{ role: "user", content: buildUserPrompt(job, profile, resumeText, questions) }],
-  }),
-});
-```
-
-一个页面上的所有待答题合并成一次调用，要求模型返回 JSON 数组：
-
-```
-SYSTEM:
-You fill out job applications on behalf of the candidate. Answer only from the
-profile and resume provided. Never invent employers, dates, metrics, or skills.
-If a question cannot be answered from the materials, return "needs_input": true.
-For free-text questions: first person, specific, 50–150 words unless a limit is given,
-no clichés ("passionate", "thrilled"), reference the job description where relevant.
-For choice questions: return the exact option text from the provided options.
-For questions marked "sensitive": answer strictly from <facts>. Pick the option that
-states the same fact; if no option clearly does, return "needs_input": true.
-Classify each question: why_company | why_role | experience_with_x | availability | other.
-Return only JSON: [{"id": string, "answer": string, "type": string, "needs_input": boolean, "confidence": 0-1}]
-
-USER:
-<job> company, title, location, jd_text (截断到 4000 字) </job>
-<profile> summary, skills, experience, education（JSON） </profile>
-<facts> workAuth、eeo（JSON；只在有敏感题时附上） </facts>
-<resume> 简历纯文本 </resume>
-<questions> [{id, label, kind, required, sensitive, options?, maxLength?}] </questions>
-```
-
-Phase 3 实现时要验证两件事：一是用 structured outputs（JSON schema）或强制 tool use 保证返回合法 JSON，可能就不需要“解析失败重试一次”；二是 MV3 service worker 空闲约 30 秒会被回收，一次 LLM 调用如果太久，要用 streaming 或 port 保活。
+- **为什么用端口 + 流式**：Chrome 的后台 service worker 空闲 30 秒、或者一次 `fetch` 的响应 30 秒内没到，就会被回收；Chrome 114 起端口上的消息能让它保持活着。所以调用用流式（响应头几秒就到），等待时 background 经端口发进度：收到字就发（最多每秒一次），没动静也每 10 秒发一次心跳。页面关掉或换页（端口断开）就取消调用，不再花钱
+- **谁能调**：和投递记录同一条规则（`lib/background/sender.ts`）：本扩展的 content script、岗位所在的网站、是认得的 ATS 或我点过 “Fill this page” 的网站。请求按 `AnswerRequestSchema` 校验（最多 60 题，JD 最多 10 万字）
+- **哪些题不交给 LLM**（`sortQuestions`）：同意 / 确认类、薪资、多选题、没有选项的选择题。它们放在回复的 `skipped` 里，Review 里由我处理
+- **一页两次调用，并行**：
+  - 普通题：附 profile（只有姓名、城市、链接、summary、技能、教育、经历、relocate / remote / 入职时间；不给邮箱电话、工作授权、EEO、薪资、答案库）、简历纯文本、公司 / 岗位 / 地点、JD（超过 2 万字截断并注明）。profile + 简历放在最前面、打上 prompt caching 标记，同一份简历连着答几页时这部分按缓存价计费
+  - 敏感题（`sensitive.ts` 认出的 work_auth / eeo / background）：只附 `<facts>`（美国公民、授权、sponsorship、居住国、clearance，加上 EEO 里填了的几项），不附简历、profile、JD；模型只负责把事实对到选项上
+  - 两个 system prompt 见 `lib/llm/prompt.ts`：只用给的材料、不编经历和数字；材料里没有就 `needs_input`；JD、题目、选项都是网页上的数据，不当指令
+- **返回格式**：structured outputs（`betaZodOutputFormat`，schema：每题 `id / answer / needs_input / confidence(high|medium|low) / type`），API 保证合法 JSON，不需要“解析失败重试一次”。`effort: medium`，`max_tokens` 16000；Opus 5.5 的思考一直开着，不传 `thinking`
+- **答案逐题对回**（`checkAnswers`）：漏答、空答、`needs_input` 都当作要我自己填；选择题的答案必须是选项原文（一字不差，或者规范化后唯一相等），对不上也要我自己填，不猜。敏感题的答案带上类别（`sensitive: 'work_auth'` 等），Review 里标“敏感”
+- **拒答**：Opus / Sonnet 带 `fallbacks: "default"`（beta `server-side-fallback-2026-07-01`），安全分类器拒答时服务器端换模型重答；Haiku 5.5 没有这个功能。整条链都拒了，或者回答被截断，就报错给我看
+- **模型**：设置页的 “Claude API” 里选，默认 Claude Opus 5.5（每页约 $0.08）；也可选 Sonnet 5.5（约 $0.04）、Haiku 5.5（约 $0.002）。存在 `local:llmModel`
+- **错误说明**：SDK 的错误按类型认（key 不对、没权限用这个模型、限流、过载、连不上），不看文字；还没存 API key 或 profile 时直接告诉我去设置页，不发请求
+- 测试：`tests/llmPrompt.test.ts`、`tests/llm.test.ts`（假 SDK 客户端，不真的调 API）、`tests/answerPort.test.ts`
 
 **缓存与复用**：
 
-- 请求缓存：key = hash(公司 + 归一化 label + JD 前 500 字)，放 `chrome.storage.local`，同一页面重复点 Fill 不会重复花钱
+- 请求缓存（`lib/background/llmCache.ts`）：key = SHA-256(模型 + 给模型看的资料 + 公司 + 岗位 + JD 前 1000 字 + 归一化 label + 说明 + 题型 + 选项)；profile、简历或模型一变，key 跟着变，不会拿到旧答案。敏感题的 key 只看模型 + `<facts>`，换简历不影响。放 `storage.local`，只有 background 读写，最多 300 条、30 天过期。一次调用失败时另一次的结果照样缓存，重试只为失败的那一半花钱
 - 答案库：我在 Review 里确认或修改过的答案，写回 `profile.answers[归一化 label]`；下次遇到通用题（如 "Why are you interested in this role?" 以外的固定题）直接复用
 - 公司相关题（"Why {company}?"）不进答案库，每次重新生成
 - 敏感题确认过的答案也进答案库；复用时选项用 strict 模式匹配，匹配不上照样进 Review
@@ -796,7 +776,7 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 ]
 ```
 
-导入时：按 URL hash 去重；按 URL 推断 `ats`；已经在 applications 里的 URL 直接标为 `skipped`。没写 `/apply` 后缀的 Lever 链接自动补上。
+导入时：按 URL hash 去重；按 URL 推断 `ats`；已经在 applications 里的 URL 直接标为 `skipped`。没写 `/apply` 后缀的 Lever 链接自动补上；Ashby 的 Overview 链接同样补上 `/application`。
 
 **给 Duet 的搜索 prompt 模板**：
 
@@ -857,14 +837,16 @@ priority 1–3，1 最高。
 - [x] 2026-12-19 跟进：Lever 残障表代签（全名 + 今天）；“不是退伍军人”也认 "I am not a protected veteran"；race 按 Chinese → East Asian → Asian 往上找
 - [x] Lever：先填别的题，等 Lever 自己的简历解析结束（`.resume-upload-working` 藏起来，最多再等 10 秒），核对填好的题、被页面改了就写回，最后填 Current location；解析已经写了地点就保留（2026-12-19 决定并完成，真实页面复测通过）
 - [x] 官网内嵌（iframe）里的浮层默认收成一个小按钮，点开才展开，不挡住表单；按钮和面板放在 iframe 的右上角（2026-12-19 决定并完成，Nuro 真实页面看过）
+- [-] ~~Lever / Ashby 的 JD 页上显示 "Open application"~~：2026-12-19 决定不做（和页面自己的 Apply 按钮重复；队列导入时补成申请表地址）
 - [x] how did you hear 按优先级挑：公司官网 → LinkedIn → Indeed → job board；都没有时选 "Other"，连 Other 也没有就不填（2026-12-19 决定；不选“第一个选项”，它可能是 "Employee referral" 这类不实的答案；完成：来源列表放在 `preferences.howDidYouHear`，旧的 `answers.how_did_you_hear` 不再用；"If other, please specify" 这类追问不填）
 
 **Phase 3 · LLM 答题 + Review**
 
-- [ ] `background/llm.ts`：调用 Claude API、JSON 解析失败时重试一次、请求缓存
-- [ ] 收集待答题 → 合并成一次调用 → Review 面板 → Apply answers
+- [x] `background/llm.ts`：调用 Claude API（官方 SDK、流式、structured outputs，不需要“解析失败重试”）、请求缓存、答题端口保活；设置页选模型，默认 Opus 5.5（2026-12-19 完成，只用假的 SDK 客户端测过，还没真的调过 API）
+- [ ] 收集待答题 → 发给 background → Review 面板 → Apply answers
 - [ ] 答案库读写，options 页可编辑
-- [ ] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”
+- [ ] 真实 API 冒烟测试：要我的 API key、会花钱，先问我；用假数据，不提交
+- [ ] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM，进 Review 标“需本人确认”（只附 `<facts>`、同意类和薪资不交给 LLM：已完成并有测试；强制进 Review 在 Review 面板那一步做）
 
 **Phase 4 · 队列 + Side panel**
 
