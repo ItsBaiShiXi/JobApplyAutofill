@@ -523,7 +523,7 @@ export interface AtsAdapter {
 
 **Workday**（放到最后做）
 
-- 元素用 `data-automation-id` 定位，比 class 稳定得多（如 `legalNameSection_firstName`、`email`、`phone-number`、`file-upload-input-ref`、`bottom-navigation-next-button`）
+- 元素用 `data-automation-id` 定位，比 class 稳定得多。2026-12-20 Adobe 的实际页面：每题外面包一层 `formField-<题>`（`formField-legalName--firstName`、`formField-emailAddress`、`formField-phoneNumber`），输入框自己的 id 是 `<区块>--<题>`（`name--legalName--firstName`、`workExperience-5--jobTitle`）；每一步的容器是 `applyFlowMyInfoPage` / `applyFlowMyExpPage` / `applyFlowPrimaryQuestionsPage` / `applyFlowSecondaryQuestionsPage` / `applyFlowVoluntaryDisclosuresPage`；进度条 `progressBarActiveStep`；简历 `file-upload-input-ref`；Next 是 `pageFooterNextButton`（不碰）
 - 每个公司都要单独注册账号；登录由我手动完成，扩展不碰密码
 - 用 `onStepChange` 监听向导切换（观察进度条或 URL 变化），每进入一步自动重新填，**Next 按钮由我点**
 - 工作经历和教育要先点 "Add" 才会出现输入块：按 profile 条数循环点击，每次 `waitFor` 新块出现再填
@@ -900,7 +900,12 @@ priority 1–3，1 最高。
 
 **Phase 5 · Workday（可选）**
 
-- [ ] 每一步都存 fixture（My Information、My Experience、Questions、Voluntary Disclosures）
+- [x] 每一步都存 fixture（My Information、My Experience、Questions、Voluntary Disclosures）
+  - 2026-12-20：无头浏览器能打开 JD 页（存了 `fixtures/workday/nvidia-jd.html`），但 `/apply`、`/apply/applyManually` 是 Cloudflare 人机验证页；连着打开几次以后 JD 页也变成验证页，公开的岗位搜索接口也开始回 429。不绕过
+  - 所以申请表的每一步由我在自己的 Chrome 里登录后存：`scripts/save-page.js` 粘贴到 Console 运行，下载当前页面（去掉 `<script>` 和本扩展的浮层）。先放 `private/`，用 `scripts/scrub-fixture.ts` 把 profile 里能认出我的值（姓名、邮箱、电话、链接、学校、公司、简历要点；输入框里的城市、GPA）和别的邮箱换成假的，还有值的输入框（比如 profile 里没有的街道地址、学校简称）它会列出来，我核对过，认出来的用 `--also 真值=假值` 再换一遍，然后进 `fixtures/workday/`
+  - 2026-12-20 Adobe（2027 University Graduate – Software Engineer，Apply Manually，6 步）：`adobe-jd`、`adobe-my-information`、`adobe-my-experience`（Work Experience 和 Education 各 Add 了一块，还没填）、`adobe-my-experience-filled`（填过、传了简历：日期分段输入、已选学位、已上传文件的样子）、`adobe-questions-1`（Application Questions 1 of 2，还没答）、`adobe-questions-2`（2 of 2，答过：毕业日期换成了假的）、`adobe-disclosures`（还没选）
+  - 没进仓库、只留在 `private/workday-raw/`：答过的 Questions 1（工作授权、sponsorship、背景调查的答案）、选过的 Voluntary Disclosures（EEO）、Review（所有填过的内容都以文字显示）
+  - 以后可以再补一家：很多公司还有一步 Self Identify（残障自愿披露，CC-305 表），Adobe 没有
 - [ ] `adapters/workday.ts` + `onStepChange`
 - [ ] 经历 / 教育的 Add 循环；分段日期输入
 
@@ -908,7 +913,7 @@ priority 1–3，1 最高。
 
 核心做法是先把真实表单存成本地 fixture，开发时只对着 fixture 反复跑，不去反复点真实申请页，更不提交。
 
-**Fixture 采集**：每个 ATS 至少存 3 个不同公司的申请页。用 `npm run fixture -- <url> fixtures/<ats>/<company>.html`（内嵌 iframe 加 `--frame <iframe 地址片段>`）：无头浏览器打开页面、等表单渲染完、去掉 `<script>` 后保存，只读，不点击、不填写、不提交。手动的办法是在 DevTools Console 里执行 `copy(document.documentElement.outerHTML)`。Greenhouse 页面还会顺带从公开的 Job Board API（`boards-api.greenhouse.io/v1/boards/<公司>/jobs/<id>?questions=true`）存一份 `<company>.questions.json`，里面有每道题的 name、类型、是否必填和选项文字。注意：静态 HTML 里的 react-select 等组件已经没有交互逻辑，下拉选项也只在菜单打开时才在 DOM 里，所以 fixture 只用来测“找得到、认得出”，选项文字用 `.questions.json` 测，“写得进”要在真实页面上测。
+**Fixture 采集**：每个 ATS 至少存 3 个不同公司的申请页。用 `npm run fixture -- <url> fixtures/<ats>/<company>.html`（内嵌 iframe 加 `--frame <iframe 地址片段>`）：无头浏览器打开页面、等表单渲染完、去掉 `<script>` 后保存，只读，不点击、不填写、不提交。手动的办法是在 DevTools Console 里运行 `scripts/save-page.js`（要登录或有人机验证的页面，比如 Workday）。Greenhouse 页面还会顺带从公开的 Job Board API（`boards-api.greenhouse.io/v1/boards/<公司>/jobs/<id>?questions=true`）存一份 `<company>.questions.json`，里面有每道题的 name、类型、是否必填和选项文字。注意：静态 HTML 里的 react-select 等组件已经没有交互逻辑，下拉选项也只在菜单打开时才在 DOM 里，所以 fixture 只用来测“找得到、认得出”，选项文字用 `.questions.json` 测，“写得进”要在真实页面上测。
 
 **三层测试**：
 

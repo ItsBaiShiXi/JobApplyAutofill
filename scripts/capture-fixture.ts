@@ -7,19 +7,22 @@
 // 精简后同样存成 <company>.questions.json（每题的 path、题目、类型、必填、选项）。
 //
 // 用法：
-//   npm run fixture -- <url> <out.html> [--frame <iframe URL 片段>] [--screenshot <png>]
+//   npm run fixture -- <url> <out.html> [--frame <iframe URL 片段>] [--wait <CSS 选择器>] [--screenshot <png>]
+// --wait：等这个元素出现再保存（默认等表单；没有表单的页面用，比如 Workday 的 JD 页）
 // 例：
 //   npm run fixture -- https://job-boards.greenhouse.io/acme/jobs/123 fixtures/greenhouse/acme.html
 //   npm run fixture -- https://acme.com/careers?gh_jid=123 fixtures/greenhouse/acme-embed.html --frame greenhouse.io/embed
 //   npm run fixture -- https://jobs.ashbyhq.com/acme/<uuid>/application fixtures/ashby/acme.html
 //   npm run fixture -- https://apply.workable.com/acme/j/<id>/apply/ fixtures/generic/workable-acme.html
+//   npm run fixture -- https://acme.wd1.myworkdayjobs.com/en-US/Careers/job/<地点>/<岗位> fixtures/workday/acme-jd.html --wait '[data-automation-id="jobPostingDescription"]'
+// Workday 的申请表要登录，而且有 Cloudflare 人机验证（无头浏览器过不去，不绕过）：在自己的 Chrome 里用 scripts/save-page.js 存
 import { chromium, type Frame } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 const [url, out, ...rest] = process.argv.slice(2);
 if (!url || !out) {
-  console.error('usage: npm run fixture -- <url> <out.html> [--frame <iframe url part>] [--screenshot <png>]');
+  console.error('usage: npm run fixture -- <url> <out.html> [--frame <iframe url part>] [--wait <selector>] [--screenshot <png>]');
   process.exit(1);
 }
 const option = (name: string): string | undefined => {
@@ -28,6 +31,7 @@ const option = (name: string): string | undefined => {
 };
 const frameHint = option('--frame');
 const screenshot = option('--screenshot');
+const waitFor = option('--wait');
 
 /** 直链 /<board>/jobs/<id> 和内嵌 /embed/job_app?for=<board>&token=<id> 两种 Greenhouse 地址 */
 function greenhouseJob(frameUrl: string): { board: string; jobId: string } | undefined {
@@ -133,11 +137,12 @@ try {
   }
 
   // 等表单渲染出来（新版 Greenhouse、Ashby 等是客户端渲染的）
+  // attached 而不是默认的 visible：Breezy 的文件框藏着、文本框不在 <form> 里
+  const ready = waitFor ?? 'input[type="file"], form input:not([type="hidden"])';
   try {
-    // attached 而不是默认的 visible：Breezy 的文件框藏着、文本框不在 <form> 里
-    await target.waitForSelector('input[type="file"], form input:not([type="hidden"])', { state: 'attached', timeout: 30_000 });
+    await target.waitForSelector(ready, { state: 'attached', timeout: 30_000 });
   } catch {
-    throw new Error(`no form found in ${target.url()}. Frames:\n${frameList()}`);
+    throw new Error(`${waitFor ? `"${waitFor}"` : 'no form'} not found in ${target.url()}. Frames:\n${frameList()}`);
   }
   await page.waitForTimeout(1500);
 
