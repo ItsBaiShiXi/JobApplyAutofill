@@ -18,7 +18,7 @@ const CONFIRMATION_HTML =
   '<!doctype html><html lang="en"><title>Thank you for applying</title><h1>Thank you for applying</h1><p>Your application has been received.</p></html>';
 
 /**
- * job-boards.greenhouse.io 上的页面都换成 harness 里的文件（/acme/jobs/1 是申请页，…/confirmation 是确认页）；
+ * job-boards.greenhouse.io 上的页面都换成 harness 里的文件（/acme/jobs/<数字> 都是同一个申请页，…/confirmation 是确认页）；
  * 别的网站一律拦掉
  */
 export async function routeHarness(context: BrowserContext): Promise<void> {
@@ -29,7 +29,7 @@ export async function routeHarness(context: BrowserContext): Promise<void> {
   await context.route(/^https?:\/\//, (route) => {
     const url = new URL(route.request().url());
     if (url.host !== 'job-boards.greenhouse.io') return route.abort();
-    if (url.pathname === '/acme/jobs/1') return route.fulfill({ path: join(HARNESS_DIR, 'apply.html') });
+    if (/^\/acme\/jobs\/\d+$/.test(url.pathname)) return route.fulfill({ path: join(HARNESS_DIR, 'apply.html') });
     if (url.pathname.endsWith('/confirmation')) return route.fulfill({ contentType: 'text/html', body: CONFIRMATION_HTML });
     return route.fulfill({ path: join(HARNESS_DIR, url.pathname) });
   });

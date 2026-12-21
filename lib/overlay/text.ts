@@ -1,6 +1,8 @@
 // 浮层上显示的文字（纯函数，单元测试直接测）。
 
 import type { ResumeChoice } from '@/lib/docs/pickResume';
+import { SAME_COMPANY_DAYS, SAME_COMPANY_LIMIT } from '@/lib/queue/sameCompany';
+import type { CompanyHistory } from '@/utils/messages';
 import type { FieldResult, FillReport, ResumeResult } from '@/lib/fill/fillForm';
 import type { HighlightState } from './highlight';
 
@@ -20,6 +22,31 @@ export function resumeHint(choice: ResumeChoice | undefined, resumeCount: number
     case 'only':
       return { text: 'Your only resume.', warn: false };
   }
+}
+
+/** 浮层上关于这家公司的提醒：这个岗位已经交过；最近同一家公司投得太多（列出来是哪几个） */
+export type CompanyNotes = {
+  submitted?: string;
+  recent?: { heading: string; items: string[]; hint: string };
+};
+
+/** 没什么要提醒的返回 undefined。日期按英文写（浮层是英文的） */
+export function companyNotes(company: string, history: CompanyHistory | undefined): CompanyNotes | undefined {
+  if (!history) return undefined;
+  const day = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+  const notes: CompanyNotes = {};
+  if (history.submittedAt !== undefined) notes.submitted = `You already submitted this job on ${day.format(history.submittedAt)}.`;
+  const n = history.others.length;
+  if (n >= SAME_COMPANY_LIMIT) {
+    notes.recent = {
+      heading: `You filled or submitted ${n} other jobs at ${company} in the last ${SAME_COMPANY_DAYS} days:`,
+      items: history.others.map((o) =>
+        o.status === 'submitted' ? `${o.title} · submitted ${day.format(o.at)}` : `${o.title} · filled ${day.format(o.at)}, not submitted`,
+      ),
+      hint: 'Some companies limit how many applications they accept: apply to the ones that fit best.',
+    };
+  }
+  return notes.submitted || notes.recent ? notes : undefined;
 }
 
 export function fillSummary(report: FillReport): string {

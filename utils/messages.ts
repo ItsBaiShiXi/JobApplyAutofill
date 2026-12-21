@@ -44,6 +44,8 @@ export const MessageSchema = z.discriminatedUnion('type', [
    * background 自己再认一遍网址，这个岗位经 Fill 填过才标成 submitted
    */
   z.object({ type: z.literal('confirmationPage'), url: z.url() }),
+  /** 浮层：这家公司最近投了几个、这个岗位是不是已经交过（投递记录在扩展的 IndexedDB 里） */
+  z.object({ type: z.literal('companyHistory'), url: z.url(), company: z.string().max(300) }),
   /** Review 里我确认过、写进页面的答案存进答案库（profile.answers）；url 是岗位页面，按它核对发送方 */
   z.object({
     type: z.literal('saveAnswers'),
@@ -69,9 +71,20 @@ export type Message = z.infer<typeof MessageSchema>;
  */
 export type PageOutcome = 'mounted' | 'supported' | 'no-form';
 
-/** resumeId：queuedResume 的答案，队列里没指定就没有。submitted：confirmationPage 这次把投递记录标成了 submitted */
+/** companyHistory 的答案（lib/queue/companyHistory.ts） */
+export type CompanyHistory = {
+  /** 这个岗位自己已经交过：交的时间 */
+  submittedAt?: number;
+  /** 最近 30 天里同一家公司别的岗位（不算这个），新的在前；at 是交的时间，没交的是第一次 Fill 的时间 */
+  others: { title: string; status: 'filled' | 'submitted'; at: number }[];
+};
+
+/**
+ * resumeId：queuedResume 的答案，队列里没指定就没有。submitted：confirmationPage 这次把投递记录标成了 submitted。
+ * history：companyHistory 的答案
+ */
 export type Reply =
-  | { ok: true; page?: PageOutcome; resumeId?: string; submitted?: boolean }
+  | { ok: true; page?: PageOutcome; resumeId?: string; submitted?: boolean; history?: CompanyHistory }
   | { ok: false; error: string };
 
 // ---------- background → content script（快捷键 Alt+Shift+F，lib/background/commands.ts）----------

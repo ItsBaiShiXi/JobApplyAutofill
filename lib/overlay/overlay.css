@@ -242,6 +242,31 @@ ul {
   display: none !important;
 }
 
+/* ---------- 这个岗位交过 / 同一家公司最近投得多 ---------- */
+
+.company {
+  font-size: 13px;
+}
+
+.company > * {
+  margin: 0;
+}
+
+.company > * + * {
+  margin-top: 6px;
+}
+
+/* 一项折成两行时分得清 */
+.company ul {
+  list-style: disc;
+  padding-inline-start: 18px;
+  gap: 2px;
+}
+
+.company li {
+  overflow-wrap: anywhere;
+}
+
 /* ---------- 仲裁协议：我读过、点了才同意 ---------- */
 
 .agreements {

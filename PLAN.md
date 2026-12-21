@@ -283,7 +283,7 @@ type ApplicationRecord = {
   submittedAt?: number;
   status: "filled" | "submitted";
 };
-// IndexedDB 索引：[companyKey, createdAt]（查 30 天内同公司投递数）、status
+// IndexedDB 索引：[companyKey, createdAt]（按公司查投递记录，浮层提醒 30 天内同公司投了几个）、status
 ```
 
 `unfilledLabels` 是改进 adapter 最主要的数据来源：每周把出现最多的未匹配 label 加进规则表。
@@ -891,7 +891,12 @@ priority 1–3，1 最高。
   - Alt+Shift+J 打开队列里的下一个（和 Open next 一样）。原计划 Alt+Shift+N，但 Chrome 不分配给扩展（不报错，按键是空的）；试过 Alt+Shift+ 各字母，N / R / X / B / C / D / P / W / Z 都不行，J（next Job）可以
   - side panel 和 popup 显示现在的按键（`commands.getAll`；我在 chrome://extensions/shortcuts 改了就跟着变，没分配就不显示）
   - e2e 按不到浏览器快捷键：command → 动作在单元测试里；e2e 从 background 给标签页发 pressFill，测内嵌 iframe 的面板打开并填好、没有浮层的页面谁都不回答（Chrome 给 undefined）
-- [ ] 同公司 30 天内投递数超过 3 个时警告
+- [x] 同公司 30 天内投递数超过 3 个时警告（2026-12-20 完成）
+  - 浮层打开时经 background 问（`companyHistory`，只回答岗位所在页面自己的；`lib/queue/companyHistory.ts`）：按 companyKey 找这家公司的投递记录，不算这个岗位，30 天里已经有 3 个（加上这个就超过 3 个）就在浮层顶上列出来，最近的在前，最多 20 个
+  - 填了没交的也算（交了的按交的时间、没交的按第一次 Fill 的时间算 30 天），列表里分开写 “submitted Dec 12” / “filled Dec 15, not submitted”；只提醒，不拦着 Fill
+  - 顺带：这个岗位已经交过的话，浮层说 “You already submitted this job on …”（不管多久以前）
+  - 公司名认不出来（空的，或只剩 Inc. 这种后缀）不查，免得把所有没公司名的记录当成同一家
+  - 界限（30 天、3 个）在 `lib/queue/sameCompany.ts`，background 和浮层共用；浮层在 content script 里，不能把 IndexedDB 的代码打包进去
 
 **Phase 5 · Workday（可选）**
 

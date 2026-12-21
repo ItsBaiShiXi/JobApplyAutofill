@@ -12,13 +12,13 @@ import { agreeTo, fillForm, type FieldResult, type FillReport } from '@/lib/fill
 import { toFillRecord, type LlmAnswerRecord } from '@/lib/fill/record';
 import type { AskOptions } from '@/lib/llm/ask';
 import { matchField } from '@/lib/mapping/fieldMatcher';
-import type { AnswerReply, AnswerRequest, Message, Reply } from '@/utils/messages';
+import type { AnswerReply, AnswerRequest, CompanyHistory, Message, Reply } from '@/utils/messages';
 import type { Profile } from '@/utils/profile';
 import type { DocMeta } from '@/utils/storage';
 import { createH, onTrustedClick, type OverlayEnv } from './dom';
 import { createHighlighter, highlightTarget, type HighlightEntry } from './highlight';
 import { createReview, type AppliedAnswer } from './review';
-import { fieldTip, fillSummary, resultSections, resumeHint, resumeNote, type Note } from './text';
+import { companyNotes, fieldTip, fillSummary, resultSections, resumeHint, resumeNote, type Note } from './text';
 
 export type { OverlayEnv };
 
@@ -67,6 +67,8 @@ type State = {
   libraryError: string | undefined;
   /** 这一页写进去的 Claude 答案（按题目），记进投递记录；再点 Fill 也保留 */
   llmAnswers: Map<string, LlmAnswerRecord>;
+  /** 投递记录里这个岗位交过没有、同一家公司最近投了哪些（经 background 查）；问不到 = undefined */
+  history: CompanyHistory | undefined;
 };
 
 export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay {
@@ -85,6 +87,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     recordError: undefined,
     libraryError: undefined,
     llmAnswers: new Map(),
+    history: undefined,
   };
 
   const h = createH(ui);
@@ -97,6 +100,8 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   const titleId = 'apply-autofill-title';
   const close = h('button', { type: 'button', class: 'icon', 'aria-label': 'Close Autofill panel' }, '✕');
   const job = h('p', { class: 'job' });
+  // 这个岗位已经交过 / 同一家公司最近投得太多（lib/queue/companyHistory.ts）
+  const companyWarn = h('div', { class: 'warn company', hidden: '' });
   const resumeSelect = h('select', { id: 'apply-autofill-resume' });
   const resumeHintEl = h('p', { class: 'hint', id: 'apply-autofill-resume-hint' });
   resumeSelect.setAttribute('aria-describedby', resumeHintEl.id);
@@ -125,6 +130,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     { class: 'panel', popover: 'manual', 'aria-labelledby': titleId },
     h('header', {}, h('h2', { id: titleId }, 'Apply Autofill'), close),
     job,
+    companyWarn,
     h('div', { class: 'field' }, h('label', { for: resumeSelect.id }, 'Resume'), resumeSelect, resumeHintEl),
     profileWarn,
     h('div', { class: 'actions' }, fillButton, h('label', { class: 'check' }, highlightBox, 'Highlight fields')),
@@ -168,6 +174,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   function render(): void {
     const { title, company } = state.job;
     job.replaceChildren(h('strong', {}, title || 'Untitled job'), company ? ` at ${company}` : '');
+    renderCompanyWarn();
 
     const profile = state.profile;
     profileWarn.hidden = profile === undefined || profile.ok;
@@ -190,6 +197,21 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     );
     lists.replaceChildren(...(report ? resultLists(report) : []));
     renderAgreements(report);
+  }
+
+  function renderCompanyWarn(): void {
+    const company = companyNotes(state.job.company, state.history);
+    companyWarn.hidden = company === undefined;
+    companyWarn.replaceChildren(
+      ...(company?.submitted ? [h('p', {}, company.submitted)] : []),
+      ...(company?.recent
+        ? [
+            h('p', {}, company.recent.heading),
+            h('ul', {}, ...company.recent.items.map((item) => h('li', {}, item))),
+            h('p', { class: 'hint' }, company.recent.hint),
+          ]
+        : []),
+    );
   }
 
   /** 还没同意的仲裁协议：可以点过去读原文，再一键同意 */
@@ -308,10 +330,17 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
 
   async function refresh(): Promise<void> {
     if (state.busy) return;
-    const [profile, docs, queuedResume] = await Promise.all([deps.loadProfile(), deps.listResumes(), queuedResumeId()]);
+    const { company } = adapter.getJobMeta(doc);
+    const [profile, docs, queuedResume, history] = await Promise.all([
+      deps.loadProfile(),
+      deps.listResumes(),
+      queuedResumeId(),
+      companyHistory(company),
+    ]);
     if (env.signal.aborted || state.busy) return;
     state.job = adapter.getJobMeta(doc);
     state.profile = profile;
+    state.history = history;
     state.resumes = docs.filter((d) => d.kind === 'resume');
     state.choice = pickResume(state.resumes, { title: state.job.title, ...(queuedResume ? { resumeId: queuedResume } : {}) });
     renderResumes();
@@ -323,6 +352,16 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     try {
       const reply = await deps.send({ type: 'queuedResume', url: doc.location.href });
       return reply.ok ? reply.resumeId : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 这个岗位交过没有、同一家公司最近投了几个（经 background 查投递记录）；问不到就不提醒 */
+  async function companyHistory(company: string): Promise<CompanyHistory | undefined> {
+    try {
+      const reply = await deps.send({ type: 'companyHistory', url: doc.location.href, company: company.slice(0, 300) });
+      return reply.ok ? reply.history : undefined;
     } catch {
       return undefined;
     }
