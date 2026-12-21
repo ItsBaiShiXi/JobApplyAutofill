@@ -3,6 +3,44 @@
 每天收工时补一段：做了什么、定了什么、测试状态、下次从哪里接着做。
 设计和每一步的细节在 PLAN.md，代码改动看 git log；这里只记每天的进度。
 
+## 2026-12-20（做到 12-21 凌晨）
+
+### 做完的
+
+- **Phase 4：投递队列**（全部做完）
+  - 第 1 步（735d92f）：Side panel 队列。导入 JSON 岗位列表、按状态筛选、Open next；Fill 之后队列里那一行变成 filled；浮层用队列给这个岗位指定的简历。popup 里加了 "Open job queue" 按钮。
+  - 第 2 步（2adf172）：识别提交后的确认页（Greenhouse 的 /confirmation、Lever 的 /thanks，只看网址），把投递记录标成 submitted。Side panel 里可以手动 "Mark submitted"，标错了可以 "Undo submitted"。
+  - 第 3 步（53d452a）：导出 `applications.csv`；快捷键 Alt+Shift+F（Fill）、Alt+Shift+J（Open next）。
+  - 第 4 步（d77251c）：同一家公司 30 天内已经有 3 个以上投递（填过或提交过）时，浮层里列出来提醒；这个岗位已经提交过也会提示。
+  - e2e 补了一个漏洞：扩展自己打开的新标签页，第一个请求 Playwright 拦不住，测试碰到过一次真实的 Greenhouse（只是 GET）。现在测试浏览器把所有域名都解析到不存在的地址。
+- **Phase 5：Workday 第 1 步**（a1f2842）
+  - 无头浏览器打开 Workday 的申请页是 Cloudflare 人机验证页；连着打开几次以后，岗位页和公开的搜索接口也被拦了（429）。不绕过，停止一切自动访问。
+  - 改成我在自己的浏览器里登录后手动存：`scripts/save-page.js` 在 Console 里运行，下载当前页面（去掉脚本和扩展浮层）。
+  - `scripts/scrub-fixture.ts`：把页面里能认出我的值换成假资料；还有值的输入框列出来人工核对，认出来的再用 `--also` 换掉；有残留就不写文件。
+  - Adobe 的 6 步全部存好，7 个样本进了 `fixtures/workday/`。答过的工作授权题、选过的 EEO、Review 页只留在本地。
+
+### 定下的事
+
+- 导入队列时已经投过的岗位标成 filled / submitted，不跳过。
+- Open next 的快捷键从 Alt+Shift+N 改成 J：Chrome 不把 Alt+Shift+N 分配给扩展。
+- 同公司提醒：30 天、3 个；提交过的按提交时间算，填过没提交的按填表时间算。
+- Workday 样本由我手动存，不让无头浏览器去碰；带答案的敏感页面不进仓库（仓库是公开的）。
+- Workday 的公司名从哪里读，等写 adapter 时再定：岗位页上是法人名（比如 "2100 NVIDIA USA"）和页头的 "CAREERS AT …"，和队列里的公司名对不上。
+
+### 测试状态
+
+tsc 无错误；单元测试 1195 个（39 个文件）、e2e 61 个，全部通过。Workday 第 1 步只加了样本和脚本，还没有新测试。
+
+### 下次接着做
+
+- **Phase 5 第 2 步**：`lib/adapters/workday.ts` + `onStepChange`（每进入一步重新认题，Next 由我点）；定下公司名从哪里读。
+- **第 3 步**：经历 / 教育的 Add 循环；分段日期输入（月、年分开的输入框）。
+- 还没做的小事：
+  - 在真实 Chrome 里按一下 Alt+Shift+F / Alt+Shift+J 试试。
+  - 扩展还没装进日常用的 Chrome。
+  - 200 词上限还没用真实 API 验证过。
+  - 可以再存一家有 Self Identify（残障自愿披露）那一步的 Workday 公司，Adobe 没有这一步。
+
 ## 2026-12-19（做到 12-20 凌晨）
 
 ### 做完的
