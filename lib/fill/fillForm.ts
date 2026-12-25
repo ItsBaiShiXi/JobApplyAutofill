@@ -13,6 +13,7 @@ import { setChecked } from '@/lib/engine/choice';
 import { chooseAriaOption, chooseListedOption, isAriaCombobox, isSelectOnly } from '@/lib/engine/combobox';
 import { pressKey } from '@/lib/engine/events';
 import { FillError } from '@/lib/engine/fillError';
+import { chooseFromListbox, isListboxButton, listboxButtonValue } from '@/lib/engine/listbox';
 import { isPlaceholderOption, normText } from '@/lib/engine/pickOption';
 import {
   chooseNativeOption,
@@ -22,6 +23,7 @@ import {
   reactSelectValues,
   readReactSelectOptions,
 } from '@/lib/engine/select';
+import { isSelectInput, selectInputValues } from '@/lib/engine/selectInput';
 import { setText } from '@/lib/engine/setValue';
 import { chooseSuggestion } from '@/lib/engine/suggest';
 import { pressedIndex, pressToggle } from '@/lib/engine/toggle';
@@ -86,7 +88,7 @@ const STILL_READING = 'the page is still reading the resume: press Fill again';
 export async function fillForm(adapter: AtsAdapter, doc: Document, options: FillOptions): Promise<FillReport> {
   const wait: WaitOptions = options.signal ? { signal: options.signal } : {};
   const resumeInput = adapter.resumeInput(doc);
-  const resume = await attachResume(resumeInput, options.resume, wait, adapter.trustFileInput === true);
+  const resume = await attachResume(resumeInput, options.resume, wait, adapter.trustFileInput === true, adapter.attachedResume?.(doc));
 
   // 页面还在读简历时等它读完；超时返回 false。一次 Fill 只等一回，超时以后只看当下
   let waitedForResume = false;
@@ -162,16 +164,19 @@ function byPagePosition(a: FieldResult, b: FieldResult): number {
 
 /**
  * 上传简历，等页面在上传框所在的组里显示出文件名；已经有了就不重复上传。
- * trustFileInput（Generic 兜底）：页面不一定显示文件名（原生文件框自己显示），文件框里有这个文件就算传上了
+ * trustFileInput（Generic 兜底）：页面不一定显示文件名（原生文件框自己显示），文件框里有这个文件就算传上了。
+ * attached：页面上已经传好的文件（adapter.attachedResume，Workday 会留着上次传的），有就不再传
  */
 async function attachResume(
   input: HTMLInputElement | null,
   file: File | undefined,
   wait: WaitOptions,
   trustFileInput: boolean,
+  attached?: string,
 ): Promise<ResumeResult> {
   if (!file) return { status: 'none' };
   if (!input) return { status: 'no-input' };
+  if (attached) return { status: 'kept', fileName: attached };
   const area = input.closest('[role=group], fieldset') ?? input.parentElement ?? input;
   const shown = () =>
     (area.textContent ?? '').includes(file.name) || (trustFileInput && input.files?.[0]?.name === file.name);
@@ -230,6 +235,11 @@ export function currentValue(field: FieldDescriptor): string | undefined {
   }
   if (el instanceof HTMLInputElement && isReactSelectInput(el)) {
     const values = reactSelectValues(el);
+    return values.length > 0 ? values.join(', ') : undefined;
+  }
+  if (isListboxButton(el)) return listboxButtonValue(el);
+  if (isSelectInput(el)) {
+    const values = selectInputValues(el);
     return values.length > 0 ? values.join(', ') : undefined;
   }
   if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
@@ -348,6 +358,8 @@ async function write(field: FieldDescriptor, match: FieldMatch, wait: WaitOption
     case 'date':
       return el instanceof HTMLInputElement ? writeDate(field, el, match) : undefined;
     case 'select': {
+      // 按钮形式的下拉框（Workday）：点开读全部选项来挑
+      if (isListboxButton(el)) return chooseFromListbox(el, (texts) => chooseOptionIndex(match, texts), wait);
       if (!(el instanceof HTMLSelectElement)) return undefined;
       const options = nativeSelectOptions(el);
       const index = chooseOptionIndex(match, options);
@@ -356,6 +368,7 @@ async function write(field: FieldDescriptor, match: FieldMatch, wait: WaitOption
     }
     case 'combobox':
       if (el instanceof HTMLInputElement && isReactSelectInput(el)) return chooseCombobox(el, match, wait);
+      if (isSelectInput(el)) throw new FillError(field.label, 'Workday search box: not supported yet, choose it yourself');
       if (isAriaCombobox(el)) return chooseAriaCombobox(el, match, wait);
       return undefined;
     case 'radio': {

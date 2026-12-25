@@ -9,8 +9,9 @@ export type SensitiveCategory = 'work_auth' | 'eeo' | 'background' | 'salary' | 
 
 const SENSITIVE: [RegExp, SensitiveCategory][] = [
   [
-    // 短信 / 职位提醒 / 人才库这类订阅也是要我点头的（Breezy："By providing your phone number you agree to receive … text messages … opt out"）
-    /\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand|confirm|hereby)|you agree|terms (and )?conditions|privacy (policy|notice|statement)|ai (policy|guidelines?)|opt (in|out)|text messages?|sms|job alerts?|newsletters?|talent (pool|community|network))\b/,
+    // 短信 / 职位提醒 / 人才库这类订阅也是要我点头的（Breezy："By providing your phone number you agree to receive … text messages … opt out"）。
+    // Workday 的条款勾选框只写 "Check this box to confirm the statement above."，声明在上面（description）
+    /\b(arbitrat\w*|acknowledg\w*|consent|attest|certify|i (have read|agree|understand|confirm|hereby)|you agree|terms (and )?conditions|privacy (policy|notice|statement)|ai (policy|guidelines?)|opt (in|out)|text messages?|sms|job alerts?|newsletters?|talent (pool|community|network)|check this box to (confirm|acknowledge|agree|accept|certify)|confirm the (statement|terms|information) above)\b/,
     'consent',
   ],
   [/\b(salary|compensation|pay range|expected pay|desired pay)\b/, 'salary'],

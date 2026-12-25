@@ -103,7 +103,8 @@ export const RULES: readonly Rule[] = [
     kinds: CHOICE,
   },
   {
-    re: /\b(legally )?authori[sz]ed to work\b|\beligible to work\b|^(u ?s )?work authori[sz]ation$/,
+    // "can you provide documentation establishing your identity and right to work in the country where this position will be based?"（Workday 上的 Adobe，I-9）
+    re: /\b(legally )?authori[sz]ed to work\b|\beligible to work\b|^(u ?s )?work authori[sz]ation$|\bright to work\b/,
     key: 'workAuth.authorizedUS',
     kinds: CHOICE,
     unless: NON_US,

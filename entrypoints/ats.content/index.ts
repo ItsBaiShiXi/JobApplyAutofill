@@ -4,11 +4,17 @@ import { detectAdapter } from '@/lib/adapters';
 import { waitFor } from '@/lib/engine/waitFor';
 import { reportConfirmation } from '@/lib/fill/submitted';
 import { createOverlayUi, keepAttached, listenForShortcut } from '@/lib/overlay/attach';
+import { jobKey } from '@/utils/ids';
 
 // 检测 ATS → 等申请表出来 → 挂 Shadow DOM 浮层 → 等我点 Fill（PLAN「填表主流程」）。
 // 提交后跳到确认页（Greenhouse 的 /confirmation、Lever 的 /thanks）：报告给 background，岗位标成 submitted。
 // allFrames：公司官网内嵌的 Greenhouse iframe 里也跑；浮层只挂在有申请表的那个 frame 里。
+// 多步表单（Workday，各步网址不变）：adapter.onStepChange 说换了一步就重新挂浮层；这个岗位在这一页上点过 Fill 的，
+// 新的一步出来后自动再填一次。Next 永远由我点。
 // 别的网站不自动挂，由我点工具栏里的 “Fill this page” 按需注入 generic.content。
+/** 换到下一步后等这么久再自动填 */
+const STEP_SETTLE_MS = 800;
+
 export default defineContentScript({
   matches: ATS_MATCHES,
   allFrames: true,
@@ -28,14 +34,20 @@ export default defineContentScript({
     const adapter = detectAdapter(url, document);
     if (!adapter) return;
 
-    const ui = await createOverlayUi(ctx, adapter);
+    // 在哪个岗位上点过 Fill（多步表单换到下一步时自动再填；换了岗位就不算）
+    let filledJob: string | undefined;
+    const ui = await createOverlayUi(ctx, adapter, {
+      onFill: () => {
+        filledJob = jobKey(location.href);
+      },
+    });
 
     // 表单是 React 渲染的，document_idle 时可能还没出来；从岗位列表点进岗位是站内跳转、页面不重新加载，
     // 所以网址一变就拿掉旧浮层，等新页面的申请表出来再挂（上一个岗位的结果不能留在新岗位上）。
     // 站内跳转时 WXT 在 Navigation API 的 navigate 事件里通知，那时 location.href 还是旧网址：用事件给的新网址
     let round = 0;
     let mounted = false;
-    const mountWhenFormAppears = async (href: string) => {
+    const mountWhenFormAppears = async (href: string, autoFill = false) => {
       const mine = ++round;
       mounted = false;
       ui.remove();
@@ -52,11 +64,25 @@ export default defineContentScript({
       if (mine !== round) return;
       ui.mount();
       mounted = true;
+      if (!autoFill) return;
+      // 新的一步是一块一块画出来的：等它画完再填（Fill 自己也会再扫几遍后来才出现的题）
+      await new Promise<void>((resolve) => ctx.setTimeout(() => resolve(), STEP_SETTLE_MS));
+      if (mine !== round || !mounted) return;
+      console.log('[autofill] next step: filling it too');
+      await ui.mounted?.pressFill();
     };
 
     keepAttached(ctx, ui, () => mounted);
     listenForShortcut(ctx, ui, () => mounted); // Alt+Shift+F
     ctx.addEventListener(window, 'wxt:locationchange', (event) => void mountWhenFormAppears(event.newUrl.href));
+    if (adapter.onStepChange) {
+      const stop = adapter.onStepChange(document, () => {
+        const sameJob = filledJob !== undefined && filledJob === jobKey(location.href);
+        console.log(`[autofill] step changed (fill again: ${sameJob ? 'yes' : 'no'})`);
+        void mountWhenFormAppears(location.href, sameJob);
+      });
+      ctx.onInvalidated(stop);
+    }
     await mountWhenFormAppears(location.href);
   },
 });

@@ -10,7 +10,7 @@ import { expect, test } from './fixtures';
 
 const HARNESS_DIR = fileURLToPath(new URL('../../.output/e2e-harness', import.meta.url));
 
-type Ats = 'greenhouse' | 'lever' | 'ashby' | 'generic';
+type Ats = 'greenhouse' | 'lever' | 'ashby' | 'generic' | 'workday';
 // [ATS, fixture, 页面上 display:none、选了别的题才出现的字段]
 const FIXTURES: [Ats, string, string[]][] = [
   ['greenhouse', 'anthropic', []],
@@ -76,25 +76,30 @@ test('lever.resumeParsing in Chromium follows the "working" note', async ({ cont
   expect(states).toEqual([false, true, false]);
 });
 
+/** collectFields 跑两遍：用浏览器的 checkVisibility，和假装没有它（单元测试里 jsdom 的情况） */
+function collectTwice(page: Page, ats: Ats): Promise<{ withVisibility: string[]; without: string[] }> {
+  return page.evaluate((ats) => {
+    // Greenhouse、Workday 的字段按 id 认，Lever 的按 name 认，Ashby 的按外层的 data-field-path 认
+    const key = (f: { el: Element; inputs?: HTMLInputElement[] }) =>
+      ats === 'ashby'
+        ? f.el.closest('[data-field-path]')?.getAttribute('data-field-path')
+        : (f.inputs?.[0]?.name ?? (f.el.id || f.el.getAttribute('name')));
+    const names = () =>
+      window.adapters[ats].collectFields(document).map((f) => `${key(f)} ${f.kind}${f.required ? ' *' : ''}`);
+    const withVisibility = names();
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'checkVisibility');
+    Object.defineProperty(Element.prototype, 'checkVisibility', { value: undefined, configurable: true });
+    const without = names();
+    if (original) Object.defineProperty(Element.prototype, 'checkVisibility', original);
+    return { withVisibility, without };
+  }, ats);
+}
+
 for (const [ats, name, hiddenUntilShown] of FIXTURES) {
   test(`${ats}.collectFields in Chromium: ${name}`, async ({ context, page }) => {
     await openFixture({ context, page }, ats, name);
 
-    const { withVisibility, without } = await page.evaluate((ats) => {
-      // Greenhouse 的字段按 id 认，Lever 的按 name 认，Ashby 的按外层的 data-field-path 认
-      const key = (f: { el: Element; inputs?: HTMLInputElement[] }) =>
-        ats === 'ashby'
-          ? f.el.closest('[data-field-path]')?.getAttribute('data-field-path')
-          : (f.inputs?.[0]?.name ?? (f.el.id || f.el.getAttribute('name')));
-      const names = () =>
-        window.adapters[ats].collectFields(document).map((f) => `${key(f)} ${f.kind}${f.required ? ' *' : ''}`);
-      const withVisibility = names();
-      const original = Object.getOwnPropertyDescriptor(Element.prototype, 'checkVisibility');
-      Object.defineProperty(Element.prototype, 'checkVisibility', { value: undefined, configurable: true });
-      const without = names();
-      if (original) Object.defineProperty(Element.prototype, 'checkVisibility', original);
-      return { withVisibility, without };
-    }, ats);
+    const { withVisibility, without } = await collectTwice(page, ats);
     expect(withVisibility).toEqual(without.filter((f) => !hiddenUntilShown.includes(f)));
     expect(without).toEqual(expect.arrayContaining(hiddenUntilShown));
     expect(withVisibility.length).toBeGreaterThanOrEqual(10); // 最短的是 Breezy：10 道题
@@ -105,5 +110,23 @@ for (const [ats, name, hiddenUntilShown] of FIXTURES) {
     } else {
       expect(withVisibility.some((f) => /^(resume(-upload-input)?|_systemfield_resume) file/.test(f))).toBe(true);
     }
+  });
+}
+
+// Workday：每一步一个 fixture，题数和单元测试（tests/workday.test.ts）对照过的一样。
+// Workday 的样式在 CDN 上、被拦掉了：下拉框旁边存选中项 id 的那个框这里看得见，adapter 本来就不收它
+const WORKDAY: [string, number][] = [
+  ['adobe-my-information', 15],
+  ['adobe-my-experience', 3],
+  ['adobe-questions-1', 6],
+  ['adobe-questions-2', 5],
+  ['adobe-disclosures', 4],
+];
+for (const [name, count] of WORKDAY) {
+  test(`workday.collectFields in Chromium: ${name}`, async ({ context, page }) => {
+    await openFixture({ context, page }, 'workday', name);
+    const { withVisibility, without } = await collectTwice(page, 'workday');
+    expect(withVisibility).toEqual(without);
+    expect(withVisibility).toHaveLength(count);
   });
 }

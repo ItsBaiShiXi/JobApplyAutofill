@@ -95,7 +95,8 @@ export function resultSections(report: FillReport): ResultSection[] {
   return sections.filter((s) => s.results.length > 0);
 }
 
-export function resumeNote(resume: ResumeResult): Note {
+/** multiStep：表单分好几步（Workday），简历框只在其中一步，别的步骤没有是正常的，不提 */
+export function resumeNote(resume: ResumeResult, multiStep = false): Note | undefined {
   switch (resume.status) {
     case 'uploaded':
       return { text: `Resume uploaded: ${resume.fileName}`, warn: false };
@@ -104,7 +105,7 @@ export function resumeNote(resume: ResumeResult): Note {
     case 'none':
       return { text: 'No resume chosen: nothing uploaded.', warn: true };
     case 'no-input':
-      return { text: 'No resume upload box found on this page.', warn: true };
+      return multiStep ? undefined : { text: 'No resume upload box found on this page.', warn: true };
     case 'unconfirmed':
     case 'error':
       return { text: `Resume ${resume.fileName}: ${resume.reason}`, warn: true };

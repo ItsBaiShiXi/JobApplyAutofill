@@ -1,5 +1,5 @@
 // 规则里的 key → profile 里的值。值缺失（''、null、没有这一条）时返回 undefined，规则就不填。
-// 有几个是派生的：全名、"城市, 州"、毕业年月、U.S. person、“无需 sponsorship 即可工作”；没有别名时用名字。
+// 有几个是派生的：全名、不带国家区号的电话、"城市, 州"、毕业年月、U.S. person、“无需 sponsorship 即可工作”；没有别名时用名字。
 // meta.today 不来自 profile：今天的日期（残障自我认定表的签名日期）。
 
 import type { Profile } from '@/utils/profile';
@@ -24,6 +24,8 @@ export type ProfileKey =
   | 'personal.preferredName'
   | 'personal.email'
   | 'personal.phone'
+  /** 不带国家区号的电话：表单另有一栏“国家区号”时用（Workday） */
+  | 'personal.phoneNational'
   | 'personal.location.city'
   | 'personal.location.state'
   | 'personal.location.cityState'
@@ -244,6 +246,21 @@ function cityStateAlternatives(city: string, state: string, country: string): st
   return [...new Set(forms)].filter((f) => f && f !== `${city}, ${state}`.trim());
 }
 
+/**
+ * 去掉开头的国家区号："+1 415 555 0100" → "415 555 0100"。只认两种写法：
+ * "+区号" 后面跟空格、横线或点；"+1" 后面正好 10 位（北美）。别的 "+..." 连写分不清区号几位，返回 undefined（不填）。
+ * 没有 "+" 的原样返回：本来就不带区号
+ */
+export function nationalPhone(phone: string): string | undefined {
+  const p = phone.trim();
+  if (p === '') return undefined;
+  if (!p.startsWith('+')) return p;
+  const separated = /^\+\d{1,3}[\s.-]+(\S.*)$/.exec(p);
+  if (separated) return separated[1];
+  const digits = p.replace(/\D/g, '');
+  return digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : undefined;
+}
+
 export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | undefined {
   const { personal, links, workAuth: w, preferences, eeo } = profile;
   const loc = personal.location;
@@ -263,6 +280,10 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
       return text(personal.email);
     case 'personal.phone':
       return text(personal.phone);
+    case 'personal.phoneNational': {
+      const national = nationalPhone(personal.phone);
+      return national === undefined ? undefined : text(national);
+    }
     case 'personal.location.city':
       return exactText(loc.city);
     case 'personal.location.state':

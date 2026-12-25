@@ -4,8 +4,9 @@ import { ashby } from '@/lib/adapters/ashby';
 import { generic } from '@/lib/adapters/generic';
 import { greenhouse } from '@/lib/adapters/greenhouse';
 import { lever } from '@/lib/adapters/lever';
+import { workday } from '@/lib/adapters/workday';
 
-const adapters = { greenhouse, lever, ashby, generic };
+const adapters = { greenhouse, lever, ashby, generic, workday };
 
 declare global {
   interface Window {

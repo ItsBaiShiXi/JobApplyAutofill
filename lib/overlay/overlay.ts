@@ -40,6 +40,8 @@ export type OverlayDeps = {
   ask(request: AnswerRequest, options: AskOptions): Promise<AnswerReply>;
   /** 设置里的“自动同意”：必答的确认类同意题（AI 政策、隐私声明）由 Fill 选“同意”；仲裁协议不算 */
   autoAgree(): Promise<boolean>;
+  /** 开始填了（我点 Fill、快捷键）：多步表单（Workday）靠它决定下一步要不要自动再填 */
+  onFill?(): void;
 };
 
 export type Overlay = {
@@ -190,8 +192,9 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     status.classList.toggle('warn-text', state.error !== undefined);
 
     const report = state.busy ? undefined : state.report;
+    const resume = report && resumeNote(report.resume, adapter.onStepChange !== undefined);
     notes.replaceChildren(
-      ...(report ? [noteEl(resumeNote(report.resume))] : []),
+      ...(resume ? [noteEl(resume)] : []),
       ...(state.recordError ? [noteEl({ text: `Not recorded: ${state.recordError}`, warn: true })] : []),
       ...(state.libraryError ? [noteEl({ text: `Answers not saved for next time: ${state.libraryError}`, warn: true })] : []),
     );
@@ -372,6 +375,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
 
   async function fill(): Promise<void> {
     if (state.busy) return;
+    deps.onFill?.();
     state.busy = true;
     state.error = undefined;
     state.recordError = undefined;

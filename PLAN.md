@@ -906,7 +906,15 @@ priority 1–3，1 最高。
   - 2026-12-20 Adobe（2027 University Graduate – Software Engineer，Apply Manually，6 步）：`adobe-jd`、`adobe-my-information`、`adobe-my-experience`（Work Experience 和 Education 各 Add 了一块，还没填）、`adobe-my-experience-filled`（填过、传了简历：日期分段输入、已选学位、已上传文件的样子）、`adobe-questions-1`（Application Questions 1 of 2，还没答）、`adobe-questions-2`（2 of 2，答过：毕业日期换成了假的）、`adobe-disclosures`（还没选）
   - 没进仓库、只留在 `private/workday-raw/`：答过的 Questions 1（工作授权、sponsorship、背景调查的答案）、选过的 Voluntary Disclosures（EEO）、Review（所有填过的内容都以文字显示）
   - 以后可以再补一家：很多公司还有一步 Self Identify（残障自愿披露，CC-305 表），Adobe 没有
-- [ ] `adapters/workday.ts` + `onStepChange`
+- [x] `adapters/workday.ts` + `onStepChange`（读题、换步自动再填、下拉按钮的写入）
+  - 每道题是 `formField-<名字>`，题目取第一个 label / legend，必填看 `<abbr>*</abbr>`；按控件分：下拉按钮（`button[aria-haspopup="listbox"]`，当 select）、搜索框（`selectinput`，当 combobox）、一组没有 name 的复选框（当多选）、其余照 Greenhouse 的办法收。经历 / 教育块（`workExperience-5--jobTitle` 这种 id）和分段日期先不收，第 3 项再做
+  - 认得出的题按名字映射到 profile（姓名、邮箱、电话、地址、来源、LinkedIn、性别、种族、退伍军人）；电话填不带国家区号的号码（`personal.phoneNational`），因为国家区号是单独一栏；分不清区号几位就不填
+  - 换步：URL 不变，靠步骤容器的 automation id + 进度条上的步骤名判断（MutationObserver）。换到下一步时，这个岗位我点过 Fill 才自动再填（等 0.8 秒让页面渲染完），没点过只出面板；自动再填也不碰 Next
+  - 下拉按钮的写入在 `lib/engine/listbox.ts`：点开，等列表出来（优先 aria-controls，否则找点之前不在的 `[role=listbox]`），点选项，等按钮上的字变成选的那项；没有合适的选项就按 Esc 关掉，不选
+  - 公司名：页眉（去掉 "Careers at"）→ ld+json 的 hiringOrganization（去掉前面的数字编号）→ 网址里的租户名。jobKey 去掉语言、地点段、`/apply...` 和查询串，JD 页和申请表的每一步算同一个岗位
+  - 已经传过简历（`file-upload-item-name`）就不再传；简历框只在一步里，别的步骤没有简历框不提示
+  - 顺带改了规则：“check this box to confirm the statement above” 算确认类（说明里提到背景调查就留给我）；“right to work” 算工作授权
+- [ ] Workday 搜索框（`selectinput`：How Did You Hear、Skills、Field of Study）的写入：打字、回车、有下一级的分类、核对选中的小方块。要先存几页打开着下拉的页面（`save-page.js` 现在等 5 秒再存，文件名带 `-open`）；现在 Fill 遇到它报 “not supported yet”
 - [ ] 经历 / 教育的 Add 循环；分段日期输入
 
 ## 测试与调试

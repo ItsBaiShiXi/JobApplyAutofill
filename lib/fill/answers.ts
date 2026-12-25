@@ -11,6 +11,7 @@ import { setChecked } from '@/lib/engine/choice';
 import { chooseAriaOption, chooseListedOption, isAriaCombobox, isSelectOnly } from '@/lib/engine/combobox';
 import { pressKey } from '@/lib/engine/events';
 import { FillError } from '@/lib/engine/fillError';
+import { chooseFromListbox, isListboxButton, readListboxOptions } from '@/lib/engine/listbox';
 import { isPlaceholderOption, normText, pickOptionIndex } from '@/lib/engine/pickOption';
 import { chooseNativeOption, chooseReactSelect, isReactSelectInput, nativeSelectOptions, readReactSelectOptions } from '@/lib/engine/select';
 import { setText } from '@/lib/engine/setValue';
@@ -58,6 +59,7 @@ async function readChoices(field: FieldDescriptor, wait: WaitOptions): Promise<s
     else if (el instanceof HTMLSelectElement) options = nativeSelectOptions(el);
     else if (field.kind === 'checkbox') options = CHECKBOX_OPTIONS;
     else if (el instanceof HTMLInputElement && isReactSelectInput(el)) options = await readReactSelectOptions(el, wait);
+    else if (isListboxButton(el)) options = await readListboxOptions(el, wait);
     else if (isAriaCombobox(el) && isSelectOnly(el)) {
       await chooseListedOption(
         el,
@@ -161,6 +163,10 @@ export async function writeAnswer(field: FieldDescriptor, answer: string, wait: 
       return written;
     }
     case 'select':
+      if (isListboxButton(el)) {
+        const picked = await chooseFromListbox(el, (texts) => optionIndex(texts, value), wait);
+        return picked ?? fail(`no option is "${value}"`);
+      }
       if (!(el instanceof HTMLSelectElement)) return fail('not a dropdown');
       return chooseNativeOption(el, [value], 'strict');
     case 'radio': {

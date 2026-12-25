@@ -4,6 +4,7 @@ export { chooseAriaOption, chooseListedOption, isAriaCombobox, isSelectOnly, typ
 export { mouseDown, pressKey, realClick } from './events';
 export { FillError } from './fillError';
 export { cleanLabel, labelFor, visibleText } from './labelFor';
+export { chooseFromListbox, isListboxButton, listboxButtonValue, readListboxOptions } from './listbox';
 export { normText, pickOption, pickOptionIndex, type PickMode } from './pickOption';
 export {
   chooseNativeOption,

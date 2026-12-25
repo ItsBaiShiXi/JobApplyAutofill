@@ -13,7 +13,10 @@ export type FieldKind = 'text' | 'textarea' | 'select' | 'combobox' | 'radio' | 
 export type DateFormat = 'MM/DD/YYYY';
 
 export interface FieldDescriptor {
-  /** 要写的元素：输入框 / 原生 select / react-select 的输入框；单选组和多选组是外层的 fieldset，按钮组是放按钮的容器 */
+  /**
+   * 要写的元素：输入框 / 原生 select / react-select 的输入框 / 按钮形式的下拉框（Workday 的 button[aria-haspopup=listbox]，kind 是 select）/
+   * Workday 的搜索选择框（selectinput，kind 是 combobox）；单选组和多选组是外层的 fieldset，按钮组是放按钮的容器
+   */
   el: Element;
   label: string; // labelFor(el) 的结果，已去掉末尾的必填星号
   description?: string; // 题目下方的说明文字，只给 LLM 和 Review 看，规则不用
@@ -60,6 +63,8 @@ export interface AtsAdapter {
   getJobMeta(doc: Document): JobMeta;
   resumeInput(doc: Document): HTMLInputElement | null;
   coverLetterInput?(doc: Document): HTMLInputElement | null;
+  /** 页面上已经传好的简历的文件名（Workday 的上传框能传好几个文件，上次传的会留着）：有就不再传，免得传两份 */
+  attachedResume?(doc: Document): string | undefined;
   /** 申请表里所有可见的题（包括文件框），给 fieldMatcher、LLM 和 FillReport 用 */
   collectFields(doc: Document): FieldDescriptor[];
   /** 页面还在读刚上传的简历（Lever 的简历解析）：afterResumeParse 的题要等它变成 false */
@@ -69,6 +74,9 @@ export interface AtsAdapter {
    * 原生文件框的文件名是浏览器自己画的，不在 DOM 文字里）。各家专门的 adapter 不设，要看到页面收下
    */
   trustFileInput?: true;
-  /** 多步表单（Workday）：切到下一步时回调，返回取消监听的函数 */
-  onStepChange?(cb: () => void): () => void;
+  /**
+   * 多步表单（Workday，各步之间网址不变）：切到另一步时回调（同一步里页面重画不算），返回取消监听的函数。
+   * content script 收到后重新挂浮层；这一页上点过 Fill 的，新的一步自动再填（Next 永远由我点）
+   */
+  onStepChange?(doc: Document, cb: () => void): () => void;
 }

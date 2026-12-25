@@ -22,6 +22,26 @@ describe('jobKey', () => {
     expect(jobKey(url)).toBe('https://job-boards.greenhouse.io/discord/jobs/8948573002');
   });
 
+  it.each([
+    ['JD page', 'https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/job/San-Jose/XMLNAME-2027-University-Graduate---Software-Engineer_R172083'],
+    ['apply page', 'https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/job/San-Jose/XMLNAME-2027-University-Graduate---Software-Engineer_R172083/apply'],
+    ['apply manually', 'https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/job/San-Jose/XMLNAME-2027-University-Graduate---Software-Engineer_R172083/apply/applyManually'],
+    ['canonical link (no location)', 'https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/job/XMLNAME-2027-University-Graduate---Software-Engineer_R172083'],
+    ['link without a language', 'https://Adobe.wd5.myworkdayjobs.com/external_experienced/job/San-Jose/XMLNAME-2027-University-Graduate---Software-Engineer_R172083?source=LinkedIn'],
+    ['details link', 'https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/details/XMLNAME-2027-University-Graduate---Software-Engineer_R172083/'],
+  ])('maps a Workday %s to one key', (_name, url) => {
+    expect(jobKey(url)).toBe(
+      'https://adobe.wd5.myworkdayjobs.com/external_experienced/job/XMLNAME-2027-University-Graduate---Software-Engineer_R172083',
+    );
+  });
+
+  it('keeps different Workday jobs and sites apart, and leaves other Workday pages alone', () => {
+    const job = (site: string, slug: string) => jobKey(`https://visa.wd5.myworkdayjobs.com/en-US/${site}/job/${slug}`);
+    expect(job('Visa', 'Software-Engineer_REF088586W')).not.toBe(job('Visa', 'Software-Engineer_REF088530W-2'));
+    expect(job('Visa', 'Software-Engineer_REF088586W')).not.toBe(job('Visa_Early_Careers', 'Software-Engineer_REF088586W'));
+    expect(jobKey('https://visa.wd5.myworkdayjobs.com/en-US/Visa')).toBe('https://visa.wd5.myworkdayjobs.com/en-US/Visa');
+  });
+
   it('leaves Greenhouse pages that are not a job alone', () => {
     expect(jobKey('https://job-boards.greenhouse.io/discord')).toBe('https://job-boards.greenhouse.io/discord');
     expect(jobKey('https://job-boards.greenhouse.io/embed/job_app?for=discord')).toBe(

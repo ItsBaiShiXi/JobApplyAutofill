@@ -14,6 +14,7 @@ describe('consentKind', () => {
     ['I hereby certify that I have not knowingly withheld any information that might adversely affect my chances for employment', ''],
     ['I have read and agree to the privacy policy', ''],
     ['I acknowledge the Terms and Conditions', ''],
+    ['Check this box to confirm the statement above.', 'I understand that the information I provide will be used in accordance with the Privacy Policy.'],
   ])('acknowledge: %s', (label, description) => {
     expect(kind(label, description)).toBe('acknowledge');
   });
@@ -55,6 +56,10 @@ describe('consentKind', () => {
   it('a screening or recording mentioned only in the description also counts', () => {
     expect(kind('I consent', 'We will run a background check before an offer.')).toBeUndefined();
     expect(kind('I acknowledge', 'Interviews may be recorded.')).toBe('choice');
+    // Workday 上 Adobe 的条款：隐私声明里说资料会给第三方“做背景调查”
+    expect(
+      kind('Check this box to confirm the statement above.', 'Adobe may share information collected from me with trusted third parties … (such as conducting background checks and for fraud prevention and detection purposes).'),
+    ).toBeUndefined();
   });
 });
 

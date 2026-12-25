@@ -18,9 +18,14 @@ export type OverlayUi = ShadowRootContentScriptUi<Overlay>;
 /**
  * 建浮层（Shadow DOM，还没挂上；调 ui.mount() 才出现）。
  * css：样式文字。ats.content 用 cssInjectionMode 'ui'，WXT 自己读 CSS 文件，不用传；
- * generic.content 是按需注入的，没有固定的网址，WXT 没法把 CSS 文件开放给任意网站读，只能把样式打进脚本里传进来
+ * generic.content 是按需注入的，没有固定的网址，WXT 没法把 CSS 文件开放给任意网站读，只能把样式打进脚本里传进来。
+ * onFill：开始填了（多步表单记下来，下一步自动再填）
  */
-export function createOverlayUi(ctx: ContentScriptContext, adapter: AtsAdapter, css?: string): Promise<OverlayUi> {
+export function createOverlayUi(
+  ctx: ContentScriptContext,
+  adapter: AtsAdapter,
+  { css, onFill }: { css?: string; onFill?: () => void } = {},
+): Promise<OverlayUi> {
   return createShadowRootUi<Overlay>(ctx, {
     name: 'apply-autofill',
     position: 'inline',
@@ -43,6 +48,7 @@ export function createOverlayUi(ctx: ContentScriptContext, adapter: AtsAdapter, 
         send: sendMessage,
         ask: askForAnswers,
         autoAgree: () => autoAgreeItem.getValue(),
+        ...(onFill ? { onFill } : {}),
       }),
     onRemove: (overlay) => overlay?.remove(),
   });

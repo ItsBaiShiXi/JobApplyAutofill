@@ -18,7 +18,7 @@ const SCREENING = /\b(background (check|screening|investigation)s?|criminal|cred
 const CHOICE =
   /\b(text messages?|sms|opt (in|out)|marketing|newsletters?|job alerts?|future (jobs?|roles?|positions?|openings?|opportunit\w*)|talent (pool|community|network)|record\w*|transcri\w*|note ?tak\w*|retain\w*|contact me)\b/;
 const ACKNOWLEDGE =
-  /\b(acknowledg\w*|consent|attest|certify|i (have read|understand|agree|confirm)|i hereby|you agree|terms (and )?conditions|privacy (policy|notice|statement)|ai (policy|guidelines?))\b/;
+  /\b(acknowledg\w*|consent|attest|certify|i (have read|understand|agree|confirm)|i hereby|you agree|terms (and )?conditions|privacy (policy|notice|statement)|ai (policy|guidelines?)|check this box to (confirm|acknowledge|agree|accept|certify)|confirm the (statement|terms|information) above)\b/;
 
 /** 说明文字里提到仲裁、背景调查、录音这类，也按它算（宁可留给我） */
 export function consentKind(label: string, description = ''): ConsentKind | undefined {

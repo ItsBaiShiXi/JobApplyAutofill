@@ -79,6 +79,10 @@ describe('RULES: positive examples', () => {
     ['Are you a U.S. person as defined by ITAR?', 'workAuth.usPerson'],
     ['Are you legally authorized to work in the United States?', 'workAuth.authorizedUS'],
     ['Are you eligible to work in the U.S.?', 'workAuth.authorizedUS'],
+    [
+      'If you are offered employment by Adobe, can you provide documentation establishing your identity and right to work in the country where this position will be based?',
+      'workAuth.authorizedUS',
+    ],
     ['U.S. WORK AUTHORIZATION', 'workAuth.authorizedUS'],
     ['Are you authorized to work in the U.S. without the need for visa sponsorship?', 'workAuth.authorizedWithoutSponsorship'],
     ['Do you currently require sponsorship?', 'workAuth.needsSponsorshipNow'],
@@ -147,6 +151,7 @@ describe('RULES: negative examples (nothing gets filled)', () => {
     ['How did you learn about distributed systems?', 'textarea'],
     ['Do you have a sponsor at the company?', 'combobox'],
     ['Are you authorized to work in Canada?', 'combobox'],
+    ['Do you have the right to work in the UK?', 'combobox'],
     ['Will you require sponsorship to work in the UK?', 'combobox'],
     ['Do you need any accommodations for a disability during the interview process?', 'combobox'],
     ['Are you authorized to work in the US, or will you require sponsorship?', 'combobox'],

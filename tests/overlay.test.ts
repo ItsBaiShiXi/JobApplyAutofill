@@ -134,7 +134,11 @@ describe('overlay text', () => {
       text: 'Resume uploaded: ada.pdf',
       warn: false,
     });
-    expect(resumeNote({ status: 'unconfirmed', fileName: 'ada.pdf', reason: 'not shown' }).warn).toBe(true);
+    expect(resumeNote({ status: 'unconfirmed', fileName: 'ada.pdf', reason: 'not shown' })?.warn).toBe(true);
+    expect(resumeNote({ status: 'no-input' })?.warn).toBe(true);
+    // 多步表单（Workday）：简历框只在其中一步，这一步没有不算问题
+    expect(resumeNote({ status: 'no-input' }, true)).toBeUndefined();
+    expect(resumeNote({ status: 'none' }, true)?.warn).toBe(true);
   });
 
   it('lists what was not filled, what the page changed and we wrote back, and sensitive answers', () => {

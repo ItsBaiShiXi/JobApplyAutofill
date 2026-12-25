@@ -19,7 +19,7 @@ export default defineContentScript({
     if (!generic.isApplicationForm(document)) return { status: 'no-form' };
 
     console.log('[autofill] generic form', { frame: window === window.top ? 'top' : 'iframe', url: location.href });
-    const ui = await createOverlayUi(ctx, generic, overlayCss);
+    const ui = await createOverlayUi(ctx, generic, { css: overlayCss });
     ui.mount();
     keepAttached(ctx, ui, () => true);
     listenForShortcut(ctx, ui, () => true); // Alt+Shift+F

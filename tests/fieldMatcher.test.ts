@@ -10,7 +10,7 @@ import {
   textFor,
   type FieldMatch,
 } from '@/lib/mapping/fieldMatcher';
-import { degreeAlternatives, profileValue, raceAlternatives } from '@/lib/mapping/profileValue';
+import { degreeAlternatives, nationalPhone, profileValue, raceAlternatives } from '@/lib/mapping/profileValue';
 import { normLabel } from '@/lib/mapping/rules';
 import { otherSensitiveCategory, sensitiveCategory } from '@/lib/mapping/sensitive';
 import { testProfile } from './testProfile';
@@ -68,6 +68,8 @@ describe('sensitiveCategory', () => {
     ['please review our privacy statement', 'consent'],
     ['sign up for job alerts', 'consent'],
     ['would you like to join our talent community', 'consent'],
+    // Workday 的条款勾选框（Adobe），声明写在上面
+    ['check this box to confirm the statement above', 'consent'],
   ])('%s → %s', (label, category) => {
     expect(sensitiveCategory(label)).toBe(category);
   });
@@ -114,6 +116,24 @@ describe('agreeing to a consent question', () => {
 });
 
 describe('profileValue', () => {
+  it('drops the country code from a phone only when it can tell where the code ends', () => {
+    expect(nationalPhone('+1 415 555 0100')).toBe('415 555 0100');
+    expect(nationalPhone('+1-415-555-0100')).toBe('415-555-0100');
+    expect(nationalPhone('+1 (415) 555-0100')).toBe('(415) 555-0100');
+    expect(nationalPhone('+44 20 7946 0958')).toBe('20 7946 0958');
+    expect(nationalPhone('+14155550100')).toBe('4155550100');
+    expect(nationalPhone('+1(415)555-0100')).toBe('4155550100');
+    expect(nationalPhone(' (415) 555-0100 ')).toBe('(415) 555-0100');
+    expect(nationalPhone('+442079460958')).toBeUndefined(); // 区号 44 还是 442？分不清，不填
+    expect(nationalPhone('+1 ')).toBeUndefined();
+    expect(nationalPhone('')).toBeUndefined();
+    const p = testProfile();
+    expect(profileValue(p, 'personal.phone')).toEqual({ type: 'text', text: '+1 415 555 0100' });
+    expect(profileValue(p, 'personal.phoneNational')).toEqual({ type: 'text', text: '415 555 0100' });
+    p.personal.phone = '+442079460958';
+    expect(profileValue(p, 'personal.phoneNational')).toBeUndefined();
+  });
+
   it('derives full name, "City, State" and graduation year', () => {
     const p = testProfile();
     expect(profileValue(p, 'personal.fullName')).toEqual({ type: 'text', text: 'Ada Lovelace' });
