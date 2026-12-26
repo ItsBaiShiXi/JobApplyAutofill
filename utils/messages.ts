@@ -24,6 +24,8 @@ const FillRecordSchema = z.object({
   title: z.string().max(300),
   ats: z.string().max(40),
   resumeId: z.string().max(100),
+  /** 多步表单（Workday）里这是哪一步：投递记录按步分开存 */
+  step: z.string().min(1).max(300).optional(),
   filledFields: z.number().int().min(0),
   unfilledLabels: z.array(z.string().max(2000)).max(500),
   llmAnswers: z.array(LlmAnswerSchema).max(200),

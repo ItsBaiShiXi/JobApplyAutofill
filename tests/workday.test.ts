@@ -401,6 +401,19 @@ describe('fixtures/workday/adobe-disclosures', () => {
   });
 });
 
+describe('workday.stepName', () => {
+  it.each([
+    // 进度条上只有 "current step 1 of 6"：用这一步的标题
+    ['adobe-my-information', 'My Information'],
+    ['adobe-my-experience', 'My Experience'],
+    ['adobe-questions-1', 'Application Questions 1 of 2'],
+    ['adobe-questions-2', 'Application Questions 2 of 2'],
+    ['adobe-disclosures', 'Voluntary Disclosures'],
+  ])('%s → %s', (name, step) => {
+    expect(workday.stepName?.(load(name))).toBe(step);
+  });
+});
+
 describe('workday.onStepChange', () => {
   it('calls back when the wizard moves to another step, not when the same step re-renders', async () => {
     const doc = load('adobe-my-information');

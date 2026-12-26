@@ -243,6 +243,16 @@ function activeStep(doc: Document): string {
   return squash(labels[labels.length - 1]?.textContent ?? doc.querySelector(ACTIVE_STEP)?.textContent ?? '');
 }
 
+/**
+ * 这一步叫什么（"My Experience"），投递记录按它分开存每一步：进度条上的名字；
+ * 进度条上只有 "current step 1 of 6" 的时候（My Information）用这一步的标题
+ */
+function stepName(doc: Document): string | undefined {
+  const named = activeStep(doc);
+  if (named && !/^current step\b/i.test(named)) return named;
+  return squash(doc.querySelector(`${PAGE} h3`)?.textContent ?? '') || undefined;
+}
+
 /** 这一步的容器（applyFlowMyInfoPage……）+ 进度条上的名字：变了就是换了一步 */
 function stepKey(doc: Document): string {
   const page = doc.querySelector(`${PAGE} [data-automation-id^="applyFlow"][data-automation-id$="Page"]`);
@@ -329,5 +339,6 @@ export const workday: AtsAdapter = {
     squash(doc.querySelector(`${PAGE} [data-automation-id="file-upload-item-name"]`)?.textContent ?? '') || undefined,
   collectFields: collect,
   onStepChange,
+  stepName,
   entrySections,
 };

@@ -887,6 +887,7 @@ priority 1–3，1 最高。
   - 第一次真的在 Greenhouse / Lever 上提交时，看一眼 side panel 里那一条有没有自己变成 Submitted
 - [x] 导出 `applications.csv`；快捷键 `Alt+Shift+F` / `Alt+Shift+J`（2026-12-20 完成）
   - side panel 的 “Export applications.csv”（`lib/queue/exportCsv.ts`）：列是 company, title, url, ats, resume, status, filledAt, submittedAt, unfilled_count（比原计划多了 filledAt：只填了没交的也知道是哪天）。url 用 jobKey（去掉跟踪参数和内嵌 iframe 的 token），和队列去重同一个 key；时间是本地 “YYYY-MM-DD HH:MM”；RFC 4180 转义、CRLF、开头 BOM（Excel 按 UTF-8 读）；以 = + - @ 开头的格前面加 '（防 CSV 公式注入，公司名和职位来自招聘页面）
+  - 2026-12-25 加了 unfilled 列：没填上的是哪几题，用 " | " 隔开（多步表单每题前面带步名），投递一阵以后拿来看 adapter 哪里要改
   - 快捷键在 `lib/background/commands.ts`。Alt+Shift+F：background 给标签页发 `pressFill`，挂着浮层的 frame（也可能是公司官网里的 iframe）打开面板、读好资料、按 Fill（和点 Fill 同一段代码，剩下的题照样问 Claude）；没有 frame 回答时，认得的 ATS 就不动（JD 页、还没加载出来），别的网站像 “Fill this page” 一样先挂 Generic 兜底再按（按快捷键 Chrome 也给 activeTab）。页面发不了扩展消息，浮层把 `pressFill` 当成我点的
   - Alt+Shift+J 打开队列里的下一个（和 Open next 一样）。原计划 Alt+Shift+N，但 Chrome 不分配给扩展（不报错，按键是空的）；试过 Alt+Shift+ 各字母，N / R / X / B / C / D / P / W / Z 都不行，J（next Job）可以
   - side panel 和 popup 显示现在的按键（`commands.getAll`；我在 chrome://extensions/shortcuts 改了就跟着变，没分配就不显示）
@@ -913,6 +914,7 @@ priority 1–3，1 最高。
   - 下拉按钮的写入在 `lib/engine/listbox.ts`：点开，等列表出来（优先 aria-controls，否则找点之前不在的 `[role=listbox]`），点选项，等按钮上的字变成选的那项；没有合适的选项就按 Esc 关掉，不选
   - 公司名：页眉（去掉 "Careers at"）→ ld+json 的 hiringOrganization（去掉前面的数字编号）→ 网址里的租户名。jobKey 去掉语言、地点段、`/apply...` 和查询串，JD 页和申请表的每一步算同一个岗位
   - 已经传过简历（`file-upload-item-name`）就不再传；简历框只在一步里，别的步骤没有简历框不提示
+  - 投递记录按步分开存（2026-12-25 补）：以前每一步的 Fill 都把整条记录换掉，最后只剩最后一步的结果。现在 adapter 给步名（`stepName`：进度条上的名字，My Information 那一步进度条上没有名字，用这一步的标题），记录里存 `steps`，同一步再 Fill 只换掉这一步；填上的题数相加，没填的题前面带步名（"My Experience: Skills"），Claude 的答案接在一起
   - 顺带改了规则：“check this box to confirm the statement above” 算确认类（说明里提到背景调查就留给我）；“right to work” 算工作授权
 - [ ] Workday 搜索框（`selectinput`：How Did You Hear、Skills、Field of Study）的写入：打字、回车、有下一级的分类、核对选中的小方块。要先存几页打开着下拉的页面（`save-page.js` 现在等 5 秒再存，文件名带 `-open`）；现在 Fill 遇到它报 “not supported yet”
 - [x] 经历 / 教育的 Add 循环；分段日期输入（2026-12-25，只在 fixture 和假的页面脚本上测过，真实页面还没试）

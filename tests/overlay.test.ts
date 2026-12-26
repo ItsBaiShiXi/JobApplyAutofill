@@ -247,6 +247,14 @@ describe('toFillRecord', () => {
     expect(MessageSchema.safeParse({ type: 'recordFill', record }).success).toBe(true);
   });
 
+  it('says which step of a multi-step form it was', () => {
+    const job = { url: 'https://acme.wd5.myworkdayjobs.com/careers/job/SWE_R1', ats: 'workday', meta: { company: 'Acme', title: 'SWE' }, resumeId: '' };
+    const record = toFillRecord(report([{ status: 'filled' }]), { ...job, step: 'My Experience' });
+    expect(record.step).toBe('My Experience');
+    expect(MessageSchema.safeParse({ type: 'recordFill', record }).success).toBe(true);
+    expect(toFillRecord(report([{ status: 'filled' }]), job)).not.toHaveProperty('step');
+  });
+
 
   it('keeps the Claude answers I applied, with confidence as a number', () => {
     const record = toFillRecord(

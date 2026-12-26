@@ -55,11 +55,11 @@ describe('applicationsCsv', () => {
     expect(csv.endsWith('\r\n')).toBe(true);
     expect(lines(csv)).toEqual([
       CSV_COLUMNS.join(','),
-      'Acme,Robotics Software Engineer,https://job-boards.greenhouse.io/acme/jobs/1,greenhouse,resume-robotics,filled,2026-12-20 09:05,,2',
-      'Zoox,Perception Engineer,https://jobs.lever.co/zoox/6efb15a8-ebe0-4ffc-bcc6-1d8f8375dbee,lever,resume-robotics,submitted,2026-12-21 14:30,2026-12-21 15:02,0',
+      'Acme,Robotics Software Engineer,https://job-boards.greenhouse.io/acme/jobs/1,greenhouse,resume-robotics,filled,2026-12-20 09:05,,2,Salary expectations | Why Acme?',
+      'Zoox,Perception Engineer,https://jobs.lever.co/zoox/6efb15a8-ebe0-4ffc-bcc6-1d8f8375dbee,lever,resume-robotics,submitted,2026-12-21 14:30,2026-12-21 15:02,0,',
       '',
     ]);
-    expect(CSV_COLUMNS).toEqual(['company', 'title', 'url', 'ats', 'resume', 'status', 'filledAt', 'submittedAt', 'unfilled_count']);
+    expect(CSV_COLUMNS).toEqual(['company', 'title', 'url', 'ats', 'resume', 'status', 'filledAt', 'submittedAt', 'unfilled_count', 'unfilled']);
   });
 
   it('uses the job key, not the page address (no tracking parameters or embed tokens)', () => {
@@ -70,7 +70,7 @@ describe('applicationsCsv', () => {
     const csv = applicationsCsv([record({ company: 'Acme, Inc.', title: 'Engineer, "Robotics"\nBay Area' })]);
     // 引号里的换行原样留着（按 CRLF 切行时它还在这一行里）
     expect(lines(csv)[1]).toBe(
-      '"Acme, Inc.","Engineer, ""Robotics""\nBay Area",https://job-boards.greenhouse.io/acme/jobs/1,greenhouse,resume-robotics,filled,2026-12-20 09:05,,2',
+      '"Acme, Inc.","Engineer, ""Robotics""\nBay Area",https://job-boards.greenhouse.io/acme/jobs/1,greenhouse,resume-robotics,filled,2026-12-20 09:05,,2,Salary expectations | Why Acme?',
     );
   });
 
@@ -82,6 +82,11 @@ describe('applicationsCsv', () => {
     }
     // 中间的符号没事
     expect(lines(applicationsCsv([record({ title: 'C++ / Go Engineer - Infra' })]))[1]).toContain(',C++ / Go Engineer - Infra,');
+  });
+
+  it('the unfilled questions are escaped like any other cell (a label comes from the job page)', () => {
+    const row = lines(applicationsCsv([record({ unfilledLabels: ['=cmd()', 'Pay, "base"'] })]))[1] ?? '';
+    expect(row.endsWith(',2,"\'=cmd() | Pay, ""base"""')).toBe(true);
   });
 
   it('writes just the header when there is nothing', () => {

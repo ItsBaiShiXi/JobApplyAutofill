@@ -2,6 +2,7 @@
 // 一行一个经 Fill 填过的岗位，按第一次 Fill 的时间排。
 // url 用 jobKey（归一化后的岗位链接：去掉跟踪参数、内嵌 iframe 每次都变的 token），和队列导入去重是同一个 key。
 // 时间是本地时间 "YYYY-MM-DD HH:MM"，表格软件直接认成日期时间。
+// unfilled 是没填上的题，用 " | " 隔开；多步表单（Workday）每题前面带步名，用来找 adapter 哪里要改。
 // 公司名、职位来自招聘页面：以 = + - @ 开头的格前面加 '，表格软件不会把它当公式执行（CSV 注入）。
 
 import type { ApplicationRecord } from '@/utils/db';
@@ -18,6 +19,7 @@ export const CSV_COLUMNS = [
   'filledAt',
   'submittedAt',
   'unfilled_count',
+  'unfilled',
 ] as const;
 
 /** 本地时间 "YYYY-MM-DD HH:MM" */
@@ -44,6 +46,7 @@ function row(record: ApplicationRecord): string[] {
     localDateTime(record.createdAt),
     record.submittedAt === undefined ? '' : localDateTime(record.submittedAt),
     String(record.unfilledLabels.length),
+    record.unfilledLabels.join(' | '),
   ];
 }
 

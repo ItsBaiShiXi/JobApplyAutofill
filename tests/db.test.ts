@@ -77,6 +77,37 @@ describe('applications', () => {
     expect(after.submittedAt).toBe(1000);
   });
 
+  it('keeps each step of a multi-step form apart: filling a step again replaces only that step', async () => {
+    const answer = { question: 'Why Acme?', answer: 'Robots.', type: 'why_company' as const, confidence: 0.6, edited: false };
+    const workday = (step: string, filledFields: number, unfilledLabels: string[], llmAnswers: ApplicationInput['llmAnswers'] = []) =>
+      application({ url: 'https://acme.wd5.myworkdayjobs.com/en-US/careers/job/SWE_R1/apply', ats: 'workday', step, filledFields, unfilledLabels, llmAnswers });
+
+    await upsertApplication(workday('My Information', 8, ['State']), 1000);
+    await upsertApplication(workday('My Experience', 5, ['Education 1: Field of Study', 'Skills']), 2000);
+    await upsertApplication(workday('Application Questions 1 of 2', 3, [], [answer]), 3000);
+    // 回到 My Information 再 Fill 一次：State 这次填上了
+    const after = await upsertApplication(workday('My Information', 9, []), 4000);
+
+    expect(after.steps?.map((s) => [s.step, s.filledFields])).toEqual([
+      ['My Information', 9],
+      ['My Experience', 5],
+      ['Application Questions 1 of 2', 3],
+    ]);
+    expect(after.filledFields).toBe(17);
+    expect(after.unfilledLabels).toEqual(['My Experience: Education 1: Field of Study', 'My Experience: Skills']);
+    expect(after.llmAnswers).toEqual([answer]);
+    expect(after.createdAt).toBe(1000);
+    expect(after).not.toHaveProperty('step');
+  });
+
+  it('a one-page form (no step) replaces the whole record, as before', async () => {
+    await upsertApplication(application({ unfilledLabels: ['Salary'] }), 1000);
+    const after = await upsertApplication(application({ filledFields: 11, unfilledLabels: [] }), 2000);
+    expect(after.unfilledLabels).toEqual([]);
+    expect(after.filledFields).toBe(11);
+    expect(after.steps).toBeUndefined();
+  });
+
   it('keeps the queueId from an earlier fill', async () => {
     await upsertApplication(application({ queueId: 'q1' }), 1000);
     expect((await upsertApplication(application(), 2000)).queueId).toBe('q1');

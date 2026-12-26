@@ -14,7 +14,7 @@ const CONFIDENCE: Record<AnswerConfidence, number> = { high: 0.9, medium: 0.6, l
 
 export function toFillRecord(
   report: FillReport,
-  job: { url: string; ats: string; meta: JobMeta; resumeId: string },
+  job: { url: string; ats: string; meta: JobMeta; resumeId: string; step?: string | undefined },
   llmAnswers: readonly LlmAnswerRecord[] = [],
 ): FillRecord {
   return {
@@ -23,6 +23,7 @@ export function toFillRecord(
     title: job.meta.title.slice(0, MAX_LABEL),
     ats: job.ats,
     resumeId: job.resumeId,
+    ...(job.step ? { step: job.step.slice(0, MAX_LABEL) } : {}),
     // 填完之后有值的题：这次填的 + 页面上本来就有的（再点一次 Fill，上次填的都算 kept）
     filledFields: report.fields.filter((r) => r.status !== 'unfilled').length,
     unfilledLabels: report.fields.filter((r) => r.status === 'unfilled').map((r) => r.field.label.slice(0, MAX_LABEL)),

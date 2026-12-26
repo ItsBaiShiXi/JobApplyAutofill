@@ -114,12 +114,16 @@ test('Export writes applications.csv from the records', async ({ context, extens
   await expect(panel.getByRole('status')).toHaveText('Exported 1 application (0 submitted) to applications.csv.');
   const csv = await readFile(await download.path(), 'utf8');
   const [header, row, end] = csv.replace(/^\uFEFF/, '').split('\r\n');
-  expect(header).toBe('company,title,url,ats,resume,status,filledAt,submittedAt,unfilled_count');
+  expect(header).toBe('company,title,url,ats,resume,status,filledAt,submittedAt,unfilled_count,unfilled');
+  // harness 上有几题本来就不填（薪资、仲裁……）：最后两格是个数和题目
+  const unfilled = (record?.unfilledLabels as string[] | undefined) ?? [];
+  expect(unfilled.length).toBeGreaterThan(0);
   expect(row).toMatch(
     new RegExp(
-      `^${String(record?.company)},${String(record?.title)},${JOB_URL},greenhouse,${String(record?.resumeId)},filled,\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2},,\\d+$`,
+      `^${String(record?.company)},${String(record?.title)},${JOB_URL},greenhouse,${String(record?.resumeId)},filled,\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2},,${unfilled.length},.+$`,
     ),
   );
+  expect(row).toContain(unfilled[0]);
   expect(end).toBe('');
   expect(csv.startsWith('\uFEFF')).toBe(true);
 });

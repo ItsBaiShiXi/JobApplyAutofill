@@ -495,7 +495,11 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     state.job = adapter.getJobMeta(doc);
     const message: Message = {
       type: 'recordFill',
-      record: toFillRecord(report, { url: doc.location.href, ats: adapter.id, meta: state.job, resumeId }, [...state.llmAnswers.values()]),
+      record: toFillRecord(
+        report,
+        { url: doc.location.href, ats: adapter.id, meta: state.job, resumeId, step: adapter.stepName?.(doc) },
+        [...state.llmAnswers.values()],
+      ),
     };
     try {
       const reply = await deps.send(message);

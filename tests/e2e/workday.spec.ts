@@ -139,6 +139,11 @@ test('Workday: Fill fills My Information; the next step is filled on its own; Ne
   await expect(panel).toBeVisible();
   await expect(panel.getByText(/^Resume uploaded: Ada_Lovelace_Resume\.pdf/)).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { footerClicks: number }).footerClicks)).toBe(0);
+  // 投递记录按步分开存：My Experience 没把 My Information 的结果盖掉
+  await expect
+    .poll(async () => ((await applicationRecord(context, KEY))?.steps as { step: string }[] | undefined)?.map((s) => s.step))
+    .toEqual(['My Information', 'My Experience']);
+  expect((await applicationRecord(context, KEY))?.unfilledLabels).toContain('My Information: State');
 });
 
 test('Workday: without a Fill on this job, the next step only gets the panel', async ({ page }) => {

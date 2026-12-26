@@ -104,6 +104,8 @@ export interface AtsAdapter {
    * content script 收到后重新挂浮层；这一页上点过 Fill 的，新的一步自动再填（Next 永远由我点）
    */
   onStepChange?(doc: Document, cb: () => void): () => void;
+  /** 多步表单现在是哪一步（"My Experience"）：投递记录按步分开存，这一步再 Fill 只换掉这一步的结果 */
+  stepName?(doc: Document): string | undefined;
   /** 要点 Add 才出现输入块的经历 / 教育（Workday）：Fill 按 profile 的条数补够块再填 */
   entrySections?(doc: Document): EntrySection[];
 }

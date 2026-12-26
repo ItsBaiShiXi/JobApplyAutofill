@@ -51,10 +51,26 @@ export type ApplicationRecord = {
   }[];
   submittedAt?: number;
   status: ApplicationStatus;
+  /**
+   * 多步表单（Workday，各步网址不变）每一步的结果，按填的先后排；同一步再 Fill 只换掉这一步。
+   * 有它的时候，上面的 filledFields / llmAnswers 是各步合起来的，unfilledLabels 每题前面带步名（"My Experience: Degree"）
+   */
+  steps?: StepResult[];
 };
 
-/** upsertApplication 的输入：id、companyKey、时间戳由这里算 */
-export type ApplicationInput = Omit<ApplicationRecord, 'id' | 'companyKey' | 'createdAt' | 'updatedAt'>;
+/** 多步表单里一步的 Fill 结果（unfilledLabels 不带步名） */
+export type StepResult = { step: string } & Pick<ApplicationRecord, 'filledFields' | 'unfilledLabels' | 'llmAnswers'>;
+
+/** 一条投递记录最多存几步：页面每换一个步名就多一步，不让它无限长 */
+const MAX_STEPS = 20;
+
+/**
+ * upsertApplication 的输入：id、companyKey、时间戳由这里算。
+ * step：多步表单里这是哪一步，各步的结果合进 steps；没有 step 就整条换掉（一页的表单）
+ */
+export type ApplicationInput = Omit<ApplicationRecord, 'id' | 'companyKey' | 'createdAt' | 'updatedAt' | 'steps'> & {
+  step?: string;
+};
 
 interface AutofillDB extends DBSchema {
   secrets: { key: string; value: string };
@@ -209,23 +225,34 @@ export async function importQueue(items: readonly QueueItem[]): Promise<QueueImp
  * 这个岗位在队列里：记录记上 queueId，队列那一条的状态跟着变成 filled / submitted（submitted 不降回去）
  */
 export async function upsertApplication(input: ApplicationInput, now: number = Date.now()): Promise<ApplicationRecord> {
-  const id = jobKey(input.url); // URL 不合法会在开事务之前就抛错
+  const { step, ...fields } = input;
+  const id = jobKey(fields.url); // URL 不合法会在开事务之前就抛错
   const db = await getDb();
   const tx = db.transaction(['applications', 'queue'], 'readwrite');
   const applications = tx.objectStore('applications');
   const queue = tx.objectStore('queue');
   const existing = await applications.get(id);
   const queued = await queue.get(id);
-  const submitted = existing?.status === 'submitted' || input.status === 'submitted';
+  const submitted = existing?.status === 'submitted' || fields.status === 'submitted';
+  const steps =
+    step === undefined
+      ? undefined
+      : withStep(existing?.steps ?? [], {
+          step,
+          filledFields: fields.filledFields,
+          unfilledLabels: fields.unfilledLabels,
+          llmAnswers: fields.llmAnswers,
+        });
   const record: ApplicationRecord = {
-    ...input,
+    ...fields,
+    ...(steps ? { ...combineSteps(steps), steps } : {}),
     id,
-    companyKey: companyKey(input.company),
-    queueId: queued?.id ?? input.queueId ?? existing?.queueId,
+    companyKey: companyKey(fields.company),
+    queueId: queued?.id ?? fields.queueId ?? existing?.queueId,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
     status: submitted ? 'submitted' : 'filled',
-    submittedAt: submitted ? (existing?.submittedAt ?? input.submittedAt ?? now) : undefined,
+    submittedAt: submitted ? (existing?.submittedAt ?? fields.submittedAt ?? now) : undefined,
   };
   await applications.put(record);
   if (queued && queued.status !== 'submitted' && queued.status !== record.status) {
@@ -233,6 +260,22 @@ export async function upsertApplication(input: ApplicationInput, now: number = D
   }
   await tx.done;
   return record;
+}
+
+/** 换掉同名的那一步（这一步又 Fill 了一次），没有就加在后面 */
+function withStep(steps: readonly StepResult[], result: StepResult): StepResult[] {
+  const at = steps.findIndex((s) => s.step === result.step);
+  const next = at < 0 ? [...steps, result] : steps.map((s, i) => (i === at ? result : s));
+  return next.slice(-MAX_STEPS);
+}
+
+/** 各步合起来：填上的题数相加，没填的题前面带步名，Claude 的答案接在一起 */
+function combineSteps(steps: readonly StepResult[]): Pick<ApplicationRecord, 'filledFields' | 'unfilledLabels' | 'llmAnswers'> {
+  return {
+    filledFields: steps.reduce((n, s) => n + s.filledFields, 0),
+    unfilledLabels: steps.flatMap((s) => s.unfilledLabels.map((label) => `${s.step}: ${label}`)),
+    llmAnswers: steps.flatMap((s) => s.llmAnswers),
+  };
 }
 
 /** markSubmitted 这次改了哪边（本来就是 submitted 的不算） */
