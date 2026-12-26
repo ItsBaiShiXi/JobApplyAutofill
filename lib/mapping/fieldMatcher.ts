@@ -115,6 +115,24 @@ export function matchField(field: MatchableField, profile: Profile): FieldMatch 
   return undefined;
 }
 
+/**
+ * Fill 遇到这道题会不会查答案库（matchField 的第 4 步）：认不出的题、规则认出来但 profile 里没有值的题会查；
+ * adapter / autocomplete 认出来的、规则有值的不查（存进答案库也用不上）；同意类、薪资、多选、上传、勾选框不查
+ */
+export function consultsAnswers(field: MatchableField, profile: Profile): boolean {
+  if (field.kind === 'file' || field.multiple || !fits({ type: 'text', text: '' }, field.kind)) return false;
+  const label = normLabel(field.label);
+  if (!label) return false;
+  const sensitive = sensitiveCategory(label);
+  if (sensitive === 'consent' || sensitive === 'salary') return false;
+  const known = recognize(field, label);
+  if (known === null) return false;
+  if (!known) return true;
+  if (known.source !== 'rule') return false;
+  const value = profileValue(profile, known.key);
+  return !value || !fits(value, field.kind);
+}
+
 /** 年月在下拉里的常见写法，按优先级 */
 function monthCandidates(ym: string): string[] {
   const [year = '', mm = ''] = ym.split('-');

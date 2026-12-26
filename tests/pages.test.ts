@@ -12,6 +12,7 @@ import { refreshPagesBadge } from '@/lib/capture/badge';
 import { buildPagesExport, gzipJson, pagesFileName, PAGES_FORMAT } from '@/lib/capture/exportPages';
 import type { PageProblem } from '@/lib/capture/problems';
 import { reminderFor, reminderText, REMIND_AFTER, summarize } from '@/lib/capture/summary';
+import { CORRECTED_REASON } from '@/lib/learn/learn';
 import {
   getApplication,
   getDb,
@@ -170,6 +171,28 @@ describe('summarize / reminderFor', () => {
     expect(reminderFor([on(1, 'a', unmatched), on(2, 'b', unmatched), on(3, 'c', unmatched)])).toBeUndefined();
     expect(reminderFor([on(1, 'a', hear), on(2, 'b', hear), page(3, { job: 'c', problems: [hear], exportedAt: 1 })])).toBeUndefined();
   });
+
+  it('groups answers I corrected without their values, between failures and unmatched, and reminds after 3', () => {
+    const fixed = (id: number, job: string, wrote: string): SavedPage =>
+      page(id, { job, problems: [{ label: 'City', reason: CORRECTED_REASON, kind: 'corrected', detail: `Fill wrote "${wrote}"` }] });
+    const pronouns: PageProblem = { label: 'Pronouns', reason: 'r', kind: 'unmatched' };
+    const summary = summarize([
+      fixed(1, 'a', 'SF'),
+      fixed(2, 'b', 'San Francisco'),
+      page(3, { job: 'a', problems: [failed('State'), pronouns] }),
+      page(4, { job: 'b', problems: [failed('State'), pronouns] }),
+    ]);
+    expect(summary.map((s) => [s.kind, s.label, s.jobs])).toEqual([
+      ['failed', 'State', 2],
+      ['corrected', 'City', 2],
+      ['unmatched', 'Pronouns', 2],
+    ]);
+    expect(summary[1]).not.toHaveProperty('detail');
+    const due = reminderFor([fixed(1, 'a', 'SF'), fixed(2, 'b', 'SF'), fixed(3, 'c', 'SF')]);
+    expect(due && reminderText(due)).toBe(
+      `“City” went wrong on 3 applications (${CORRECTED_REASON}). Export the saved pages so it can be fixed.`,
+    );
+  });
 });
 
 describe('export file', () => {
@@ -234,7 +257,7 @@ describe('handleMessage: savePage', () => {
 });
 
 describe('database upgrade', () => {
-  it('adds the page stores to a version 1 database and keeps the records', async () => {
+  it('adds the newer stores to a version 1 database and keeps the records', async () => {
     const v1 = await openDB('apply-autofill', 1, {
       upgrade(db) {
         db.createObjectStore('secrets');
@@ -249,6 +272,6 @@ describe('database upgrade', () => {
 
     expect(await getApplication(JOB)).toMatchObject({ company: 'Acme' });
     expect(await savePage(input('a'))).toBe('saved');
-    expect((await getDb()).version).toBe(2);
+    expect((await getDb()).version).toBe(3);
   });
 });

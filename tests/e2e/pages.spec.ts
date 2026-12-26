@@ -1,6 +1,7 @@
 // 自动存页面在真实 Chromium 里跑一遍（lib/capture/）：harness 申请页上 Fill 填完、我点开一个下拉、我点 Submit，各存一份；
 // side panel 里 Export saved pages 下载一个 .json.gz，里面是这几份页面（带我填的值）；攒够 100 份时工具栏图标上有 “!”、
 // side panel 里有提示，导出以后都没了；设置里关掉就不存。扩展自己从不点 Submit（我点之前 harness 的 submitted 一直没变）。
+// 我点 Submit 时自己填的答案记下来（lib/learn/）：side panel 里勾上存进答案库，下次 Fill 直接用；Fill 照 profile 填、我改掉的跟着页面存成问题。
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
@@ -14,6 +15,7 @@ import {
   reactState,
   routeHarness,
   savedPages,
+  savedProfile,
   seedPages,
   seedStorage,
 } from './seed';
@@ -106,6 +108,62 @@ test('after 100 new pages the toolbar shows “!” and the panel asks for an ex
   await Promise.all([panel.waitForEvent('download'), panel.getByRole('button', { name: 'Export saved pages' }).click()]);
   await expect(reminder).toHaveCount(0);
   expect(await badgeText(context)).toBe('');
+});
+
+test('answers I type wait in the side panel until I save them; a profile answer I change is saved as a problem', async ({
+  context,
+  page,
+  extensionId,
+}) => {
+  await page.goto(JOB_URL);
+  await fill(page);
+  expect(await reactState(page)).not.toHaveProperty('question_7');
+
+  // Fill 不知道的办公室我自己选；Fill 照 profile 填的名字我改掉；和这家公司有关的、敏感题、薪资我也填了
+  await page.locator('#question_7').click();
+  await page.getByRole('option', { name: 'Oakland' }).click();
+  await page.locator('#first_name').fill('Addie');
+  await page.locator('#question_6').fill('I like robots.');
+  await page.locator('#question_8').click();
+  await page.getByRole('option', { name: 'No', exact: true }).click();
+  await page.locator('#question_4').fill('150000');
+  await page.getByRole('button', { name: 'Submit application' }).click();
+
+  await expect.poll(async () => (await savedPages(context)).find((p) => p.trigger === 'advance')?.problems).toContainEqual({
+    label: 'First Name',
+    reason: 'you changed what Fill wrote from a rule or the profile',
+    kind: 'corrected',
+    detail: 'Fill wrote "Ada"; you changed it to "Addie"',
+  });
+
+  const panel = await context.newPage();
+  await openQueue(panel, extensionId);
+  const learned = panel.getByRole('region', { name: 'Answers you typed (1)' });
+  await expect(learned).toBeVisible();
+  const office = learned.getByRole('checkbox', { name: 'Which office would you prefer?' });
+  await expect(office).toHaveAccessibleDescription('Oakland');
+  await expect(office).not.toBeChecked(); // 只在一次申请里填过：默认不勾
+  await expect(learned).toContainText('Acme · 1 application');
+  await expect(learned).not.toContainText('robots'); // 和这家公司有关的不记
+  await expect(learned).not.toContainText('felony');
+  await expect(learned).not.toContainText('150000');
+
+  await learned.getByRole('button', { name: 'Save ticked to my answers' }).click();
+  await expect(panel.getByRole('status')).toHaveText('Tick the answers to save first.');
+  await office.check();
+  await learned.getByRole('button', { name: 'Save ticked to my answers' }).click();
+  await expect(panel.getByRole('status')).toHaveText(
+    'Saved 1 answer. Fill uses them from now on; change them in Settings → Saved answers.',
+  );
+  await expect(learned).toHaveCount(0);
+  expect((await savedProfile(context))?.answers).toEqual({
+    'which office would you prefer most teams sit in new york or oakland': 'Oakland',
+  });
+
+  // 下次 Fill 直接用
+  await page.reload();
+  await fill(page);
+  expect((await reactState(page)).question_7).toBe('Oakland');
 });
 
 test('with saving turned off in Settings, nothing is saved', async ({ context, page, extensionId }) => {

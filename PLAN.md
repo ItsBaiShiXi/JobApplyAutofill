@@ -106,12 +106,13 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   ├── fillForm.ts           # 点 Fill 之后的流程：上传简历 → 找题 → 定值 → 写入，最多扫 3 遍
 │   │   └── record.ts             # FillReport → 投递记录
 │   ├── capture/                  # 自动存页面：什么时候存（watch）、存什么（serialize）、要修的问题、汇总和提醒、导出
+│   ├── learn/                    # 点 Next / Submit 时记下我自己填、改过的答案，等我在 side panel 里确认
 │   └── overlay/                  # 浮层 UI（原生 DOM）：Fill / Review / Mark submitted；highlight.ts 是 debug 高亮
 │                                 # attach.ts 挂浮层（两个 content script 共用），overlay.css 只作用于 Shadow DOM 内
 ├── utils/                        # WXT 会自动导入这里的导出
 │   ├── storage.ts                # storage.defineItem：profile、文档
 │   ├── profile.ts                # Profile 类型 + zod schema
-│   ├── db.ts                     # 扩展自己的 IndexedDB（idb）：队列、投递记录、API key、自动存下来的页面
+│   ├── db.ts                     # 扩展自己的 IndexedDB（idb）：队列、投递记录、API key、自动存下来的页面、等我确认的答案
 │   └── messages.ts               # content / popup ↔ background 消息类型
 ├── fixtures/                     # 保存下来的各 ATS 表单 HTML
 └── tests/
@@ -298,11 +299,28 @@ type SavedPage = {
   ats: string; company: string; title: string; step?: string;
   trigger: "list" | "advance" | "fill";   // 我打开了列表 / 我点了 Next 或 Submit / Fill 刚填完
   fingerprint: string;        // 页面“样子”的指纹，一样的不再存
-  problems: { label: string; reason: string; kind: "failed" | "unmatched" }[];
+  problems: { label: string; reason: string; kind: "failed" | "corrected" | "unmatched"; detail?: string }[];
   savedAt: number;
   exportedAt: number;         // 0 = 还没导出
 };
 // IndexedDB 索引：fingerprint
+```
+
+**Learned answer**（IndexedDB store `learned`，2026-12-25 数据库升到第 3 版）：我在申请页上自己填、改过的答案，等我在 side panel 里确认（见「字段映射与 LLM 答题 → 记下我自己填的答案」）。
+
+```ts
+type LearnedAnswer = {
+  key: string;                // answerKey(题目, 说明)，和答案库同一个 key；一道题一条
+  label: string; description?: string;
+  answer: string;
+  how: "typed" | "corrected"; // Fill 没填、我填的 / 答案库或 Claude 的答案我改掉了
+  was?: string;               // corrected：原来的答案
+  seen: number;               // 同样的答案出现在几次申请里（同一个岗位只算一次；换了答案从 1 算起）
+  jobs: string[];             // jobKey，最近 20 个
+  companies: string[];        // 最近 5 家
+  updatedAt: number;
+};
+// 最多 200 条，多了删最久没出现的
 ```
 
 ## 核心填表引擎
@@ -627,7 +645,7 @@ export interface AtsAdapter {
 - 规则可以限定字段类型（`kinds`），`fieldMatcher` 再统一做**类型兼容检查**：布尔字段只能写进 Yes/No 一类的选择题，字符串字段只能写进 text / textarea / select / combobox。比如 "Do you have a bachelor's degree?" 是 Yes/No 题，不会被填成学位名称
 - 选项匹配（`pickOption` / `pickBoolean`）有歧义就放弃，不猜
 - 单元测试除了正例，还要有一组“不该命中”的反例，例如 "Describe your open source contributions"、"How do you embrace feedback?"、"Do you have a bachelor's degree?"、"Would you like to receive emails about future roles?"、"Will you require relocation assistance?"
-- 闭环：Review 里确认过的答案进答案库，下次同一题直接复用；每周把出现最多的 `unfilledLabels` 补进规则
+- 闭环：Review 里确认过的答案进答案库，下次同一题直接复用；我自己填的答案在 side panel 里确认后也进答案库（见下面的“记下我自己填的答案”）；每周把出现最多的 `unfilledLabels` 补进规则
 
 **匹配顺序（`mapping/fieldMatcher.ts`）**：按可靠程度依次试，前一层认出来就不再往下：
 
@@ -741,6 +759,12 @@ export const sensitiveCategory = (label: string): SensitiveCategory | undefined 
 - 答案库（`lib/background/answerLibrary.ts`，2026-12-19 完成）：Review 里 Apply 写进页面的答案（我确认或修改过的），由 content script 发 `saveAnswers` 给 background，写回 `profile.answers[answerKey]`：归一化的题目，有说明文字时连说明一起（只有标题、真正的问题写在说明里的题，说明不一样就不算同一道题）。和投递记录一样，只收发送页面自己这个岗位的（`speaksForJob`）；同意类、薪资题在 background 再挡一次，不存。下次 Fill 遇到同样文字的题，`fieldMatcher` 在规则之后查答案库直接填，浮层里单独列在 “From your saved answers”
 - 不进答案库的（`whyNotSaved`，Review 里每题写完会说存没存、为什么）：题型是 why_company / why_role，或题目、说明里有这家公司名、岗位名（整词）；勾选框；同意类、薪资。这些下次照样问 Claude（同一岗位同一题有请求缓存，不重复花钱）
 - 敏感题确认过的答案也进答案库；复用时选项用 strict 模式匹配，填上了列在 “Sensitive answers: check them”，匹配不上就没填，照样交给下一层
+- 记下我自己填的答案（`lib/learn/`，2026-12-25 完成）：我点 Next / Submit 的那一下（和自动存页面同一个时机，只听不点），浮层把页面上每道题现在的值和这一页最近一次 Fill 的结果比一比：
+  - Fill 没填、我自己填的（没点 Fill 全是我填的也算）：只记 Fill 下次会查答案库的题（`consultsAnswers`：认不出的题、规则认得但 profile 里没有值的题），记成 typed
+  - 答案库或 Claude 的答案，我改掉了（没点 Fill、我填的和答案库里的不一样也算）：记成 corrected，带上原来的答案
+  - Fill 照规则 / profile 填的，我改掉了：答案库管不到（规则有值时不查答案库），不记答案，记成要修的问题（`corrected`），跟着这一页存下来（见「测试与调试 → 自动存页面」）
+  - 不记：敏感题（工作授权、EEO、背景调查：只按 profile 里的事实答，比 Review 还严，确认了也不进答案库）、同意类、薪资、和这家公司 / 岗位有关的、上传、勾选框、多选、经历 / 教育块、页面本来就有而我没动的值。background 收到后（`learnAnswers`，只收这个岗位自己页面发来的）再挡一遍敏感题，答案库里已经是这个答案的不记
+  - side panel 顶上 “Answers you typed (N)”：每条有题目、我的答案、原来的答案（corrected）、哪几家公司 · 几次申请；勾上的点 “Save ticked to my answers” 存进答案库（和 Review 存的一样，下次 Fill 直接填），“Discard ticked” 丢掉。同样的答案在 2 次以上申请里填过的默认勾上。没有待确认的就不显示
 - 设置页 “Saved answers”：按题目列出每条答案，可以改、可以删，点 Save changes 才存（存的时候重新读一遍 profile，只换 answers）；Discard changes 换回存着的。profile 在别处变了（申请页上存了新答案、上面的 JSON 编辑器存了）：没有未保存的修改就跟着刷新，有就提示，不偷偷覆盖。Profile 的 JSON 编辑器同样跟着 storage 刷新，免得拿旧内容盖掉新存的答案
 
 **Review 面板**（`lib/overlay/review.ts`，2026-12-19 完成）：LLM 答案不会直接写进页面，而是先在浮层的 “Answers from Claude” 里列出来，我点 "Apply answers" 之后才写入页面。
@@ -885,6 +909,8 @@ priority 1–3，1 最高。
 - [x] `mapping/sensitive.ts`（识别部分 Phase 1 已写好）；敏感题交给 LLM 时只附 `<facts>`、强制进 Review，这条逻辑要有测试覆盖；同意 / 确认类题不交给 LLM（只附 `<facts>`、同意类和薪资不交给 LLM、敏感答案只能经 Review 由我勾选后写入：已完成并有测试）
 - [x] 同意类题“自动同意，仲裁除外”（2026-12-20 完成，规则见上面的敏感题一节）：`mapping/consent.ts` 分类和挑“同意”选项，Fill 自动同意必答的确认类，浮层的 “Arbitration agreements” 一键同意仲裁，设置页可以关掉自动同意。单元测试用真实页面上的题（Anthropic、OpenAI、Discord、Palantir、Breezy）；e2e 的申请页加了仲裁题和选填的短信框，断言确认题自动勾上、仲裁题等我点、页面脚本点不了 “Agree”、短信框没动、关掉开关后确认题也不动
 
+- [x] 记下我自己填、改过的答案（2026-12-25 完成，规则见上面的“记下我自己填的答案”）：点 Next / Submit 时比对，typed / corrected 的答案经 background 存进 IndexedDB 的 `learned`，side panel 里勾上存进答案库；规则 / profile 的值被我改掉的跟着页面存成 `corrected` 问题。e2e：harness 上我自己选了办公室、改了名字、填了 Why Acme / 重罪 / 薪资，点 Submit → side panel 里只有办公室一条（默认不勾），勾上存进答案库，重新打开页面 Fill 直接填上；存下来的页面上有 First Name 的 corrected 问题
+
 **Phase 4 · 队列 + Side panel**
 
 - [x] side panel：队列列表、导入 JSON、Open next、按状态筛选（2026-12-20 完成）
@@ -953,11 +979,11 @@ priority 1–3，1 最高。
 
 - 什么时候存：不定时，看事件。我点开一个下拉 / 搜索列表（或在里面打字让选项变了），列表停下来 0.7 秒后存；我点 Next / Continue / Submit 的那一下（只听，不点），页面换走之前存；Fill 填完存一份，连同这次要修的问题。Fill、Review 读选项、写答案时浮层自己点开的列表不算（只认我按键、点鼠标之后 3 秒内出现的，而且浮层这时没在点页面）；我点 Next 不管浮层忙不忙都存
 - 存什么：和 `save-page.js` 一样的 HTML（去掉 `<script>`、本扩展的浮层），输入框里现在的值写进属性（勾选、选中项、文字框），密码框的值永远不存。另记 ATS、公司、职位、哪一步、为什么存
-- 要修的问题：`failed` = 知道填什么、写的时候出错（列表没打开、页面不认、简历没传上：多半是 adapter / 引擎要改）；`unmatched` = 规则不认得、profile 里没有、选项对不上。留给我答的题（同意类、薪资、多选、上传文件）不算
+- 要修的问题：`failed` = 知道填什么、写的时候出错（列表没打开、页面不认、简历没传上：多半是 adapter / 引擎要改）；`corrected` = Fill 照规则 / profile 填的，我点 Next / Submit 之前改掉了（规则认错了题，或者 profile 的值不合这一页；Fill 写的和我改的放在 `detail` 里，汇总不按它分组）；`unmatched` = 规则不认得、profile 里没有、选项对不上。留给我答的题（同意类、薪资、多选、上传文件）不算
 - 去重：按“样子”算指纹（控件、现在的值、勾没勾、展开的列表里的选项，加上哪一步和为什么存；class、随机 id 变了不算），跟已经存着的哪一份一样就不存
-- 存在扩展自己的 IndexedDB（数据库第 2 版：`pages` 放说明，`pageHtml` 放 HTML），经 background 写，content script 不碰 IndexedDB
+- 存在扩展自己的 IndexedDB（数据库第 2 版起：`pages` 放说明，`pageHtml` 放 HTML），经 background 写，content script 不碰 IndexedDB
 - 存几份：导出过的只留最近的，总数不超过 100；没导出的不删，攒到 200 份还没导出才删最旧的（提醒以后几天没空导出也不丢）
-- 提醒：上次导出以后又存了 100 份，或者同一个 `failed` 问题在 3 次不同的申请里都出现了，工具栏图标上显示 “!”（鼠标放上去说为什么），side panel 的 Export 里也写着。不弹系统通知。规则不认得的题很常见（Claude 会答），不提前提醒
+- 提醒：上次导出以后又存了 100 份，或者同一个 `failed` / `corrected` 问题在 3 次不同的申请里都出现了，工具栏图标上显示 “!”（鼠标放上去说为什么），side panel 的 Export 里也写着。不弹系统通知。规则不认得的题很常见（Claude 会答），不提前提醒
 - 导出：side panel → Export saved pages，下载 `apply-autofill-pages-<日期>-<时分>.json.gz`（问题汇总 + 每一份页面），导出以后提醒清掉。文件里有我填的真实信息：放进 `private/`，`node scripts/unpack-pages.ts <文件>` 拆到 `private/pages/<文件名>/`（每份一个 .html、`summary.md` 按出现在几次申请里排、`pages.json`），做成 fixture 之前照常用 `scrub-fixture.ts` 换成假数据
 - 设置 → Saved pages 可以关（默认开）
 

@@ -6,6 +6,7 @@ import { openNext, openQueueItem } from '@/lib/queue/open';
 import { STATUSES, STATUS_LABEL, exportSummary, importErrorLines, importSummary, jobName } from '@/lib/queue/text';
 import { Button, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
 import { downloadText } from '@/lib/ui/download';
+import { LearnedAnswers } from '@/lib/ui/LearnedAnswers';
 import { SavedPagesExport } from '@/lib/ui/SavedPagesExport';
 import { Keys, useShortcut } from '@/lib/ui/shortcuts';
 import {
@@ -22,7 +23,8 @@ import {
 } from '@/utils/db';
 
 // side panel：岗位队列。导入 Duet 的 JSON、按状态筛选、Open next（按优先级打开下一个，快捷键 Alt+Shift+J）、
-// 单条打开 / 跳过 / 移除 / 标成已提交（可撤回）、导出投递记录 applications.csv、导出自动存下来的页面。
+// 单条打开 / 跳过 / 移除 / 标成已提交（可撤回）、导出投递记录 applications.csv、导出自动存下来的页面、
+// 确认我在申请页上自己填的答案（有待确认的才显示）。
 // 在各个标签页之间一直开着；Fill 记下投递、别处打开岗位、确认页自动标 submitted 时，
 // 经 BroadcastChannel 收到通知重新读（lib/queue/changes.ts）。
 
@@ -136,6 +138,8 @@ export default function App() {
           </p>
         )}
       </section>
+
+      <LearnedAnswers busy={busy} run={run} />
 
       <section className="space-y-2" aria-labelledby="import-heading">
         <h2 id="import-heading" className="font-medium">

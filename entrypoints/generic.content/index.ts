@@ -25,7 +25,7 @@ export default defineContentScript({
     const ui = await createOverlayUi(ctx, generic, { css: overlayCss, onReport: (report) => void savePage('fill', problemsOf(report)) });
     ui.mount();
     keepAttached(ctx, ui, () => true);
-    watchForPages(ctx, ui, savePage, () => true);
+    watchForPages(ctx, ui, savePage, () => true, generic);
     listenForShortcut(ctx, ui, () => true); // Alt+Shift+F
     return { status: 'mounted', origin: location.origin };
   },

@@ -1,5 +1,5 @@
 // 存下来的页面里的问题汇总，和什么时候提醒我导出（background 设工具栏角标、side panel 显示提示都用这里）。
-// 提醒两种：上次导出以后又存了 REMIND_AFTER 份；或者同一个“写的时候出错”的问题在 REPEAT_JOBS 次不同的申请里都出现了。
+// 提醒两种：上次导出以后又存了 REMIND_AFTER 份；或者同一个“写的时候出错”或“填了被我改掉”的问题在 REPEAT_JOBS 次不同的申请里都出现了。
 
 import { normLabel } from '@/lib/mapping/rules';
 import type { SavedPage } from '@/utils/db';
@@ -19,7 +19,7 @@ export type ProblemSummary = {
   companies: string[];
 };
 
-/** 按 ATS + 题目 + 原因归在一起；出现在越多申请里的越前面，一样多时写错的排在规则不认得的前面 */
+/** 按 ATS + 题目 + 原因归在一起；出现在越多申请里的越前面，一样多时写错的、被我改掉的排在规则不认得的前面 */
 export function summarize(pages: readonly SavedPage[]): ProblemSummary[] {
   const groups = new Map<string, { first: ProblemSummary; jobs: Set<string>; companies: Set<string> }>();
   for (const page of pages) {
@@ -27,7 +27,8 @@ export function summarize(pages: readonly SavedPage[]): ProblemSummary[] {
       const key = [page.ats, problem.kind, normLabel(problem.label), problem.reason].join('\u0000');
       let group = groups.get(key);
       if (!group) {
-        group = { first: { ats: page.ats, ...problem, jobs: 0, companies: [] }, jobs: new Set(), companies: new Set() };
+        const { label, reason, kind } = problem; // detail（具体的值）每次不一样，不进汇总
+        group = { first: { ats: page.ats, label, reason, kind, jobs: 0, companies: [] }, jobs: new Set(), companies: new Set() };
         groups.set(key, group);
       }
       group.jobs.add(page.job);
@@ -39,8 +40,10 @@ export function summarize(pages: readonly SavedPage[]): ProblemSummary[] {
     .sort((a, b) => b.jobs - a.jobs || kindOrder(a.kind) - kindOrder(b.kind));
 }
 
+const KIND_ORDER: Record<ProblemKind, number> = { failed: 0, corrected: 1, unmatched: 2 };
+
 function kindOrder(kind: ProblemKind): number {
-  return kind === 'failed' ? 0 : 1;
+  return KIND_ORDER[kind];
 }
 
 export type PagesReminder = { reason: 'count'; pages: number } | { reason: 'repeat'; problem: ProblemSummary };
@@ -49,7 +52,7 @@ export type PagesReminder = { reason: 'count'; pages: number } | { reason: 'repe
 export function reminderFor(pages: readonly SavedPage[]): PagesReminder | undefined {
   const pending = pages.filter((p) => p.exportedAt === 0);
   if (pending.length >= REMIND_AFTER) return { reason: 'count', pages: pending.length };
-  const repeated = summarize(pending).find((s) => s.kind === 'failed' && s.jobs >= REPEAT_JOBS);
+  const repeated = summarize(pending).find((s) => s.kind !== 'unmatched' && s.jobs >= REPEAT_JOBS);
   return repeated ? { reason: 'repeat', problem: repeated } : undefined;
 }
 

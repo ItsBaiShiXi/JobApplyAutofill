@@ -10,6 +10,7 @@ import type { AtsAdapter, FieldDescriptor, JobMeta } from '@/lib/adapters/types'
 import { pickResume, type ResumeChoice } from '@/lib/docs/pickResume';
 import { agreeTo, fillForm, type FieldResult, type FillReport } from '@/lib/fill/fillForm';
 import { toFillRecord, type LlmAnswerRecord } from '@/lib/fill/record';
+import { answersToLearn, type LearnResult } from '@/lib/learn/learn';
 import type { AskOptions } from '@/lib/llm/ask';
 import { matchField } from '@/lib/mapping/fieldMatcher';
 import type { AnswerReply, AnswerRequest, CompanyHistory, Message, Reply } from '@/utils/messages';
@@ -57,6 +58,8 @@ export type Overlay = {
   reattached(): void;
   /** 正在填、正在点开下拉读选项、或者正在写 Claude 的答案：这时页面上展开的列表不是我点开的 */
   busy(): boolean;
+  /** 我点 Next / Submit 的当下：我自己填了、改了哪些题（lib/learn/learn.ts）；profile 还没读好返回 undefined */
+  answersToLearn(): LearnResult | undefined;
 };
 
 type State = {
@@ -567,6 +570,11 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       container.replaceChildren();
     },
     busy: () => state.busy || review.busy(),
+    answersToLearn() {
+      const profile = state.profile;
+      if (!profile?.ok) return undefined;
+      return answersToLearn({ fields: adapter.collectFields(doc), report: state.report, profile: profile.profile, job: state.job });
+    },
     reattached() {
       if (!keepClosed && panel.isConnected && !panel.matches(':popover-open')) openWithoutFocus();
     },

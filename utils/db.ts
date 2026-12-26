@@ -2,9 +2,10 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { KnownAts } from '@/lib/adapters/ats';
 import type { PageProblem } from '@/lib/capture/problems';
 import type { PageTrigger } from '@/lib/capture/save';
+import type { LearnedHow } from '@/lib/learn/learn';
 import { companyKey, jobKey } from './ids';
 
-// 扩展自己的 IndexedDB：API key、岗位队列、投递记录、自动存下来的页面。
+// 扩展自己的 IndexedDB：API key、岗位队列、投递记录、自动存下来的页面、记下来等我确认的答案。
 // 只能在 background 和扩展页面（options / side panel / popup）里用。
 // content script 里打开的 IndexedDB 属于招聘网站，所以这里在 http(s) 页面上直接拒绝。
 
@@ -101,6 +102,30 @@ export type SavedPageInput = Omit<SavedPage, 'id' | 'job' | 'savedAt' | 'exporte
  */
 export const PAGE_LIMITS = { keep: 100, keepUnexported: 200 } as const;
 
+/**
+ * 我自己填的答案，等我在 side panel 里确认后存进答案库（lib/learn/）。一道题一条（key = answerKey），
+ * 同样的答案再出现一次 seen + 1；换了答案就从头算
+ */
+export type LearnedAnswer = {
+  key: string;
+  label: string;
+  description?: string;
+  answer: string;
+  how: LearnedHow;
+  /** corrected：Fill 原来写的 */
+  was?: string;
+  /** 这个答案出现在几次申请里 */
+  seen: number;
+  /** 在哪几个岗位上（jobKey，最近 20 个），同一个岗位只算一次 */
+  jobs: string[];
+  /** 哪几家公司（最近 5 家） */
+  companies: string[];
+  updatedAt: number;
+};
+
+/** 待确认的答案最多留几条：多了删最久没出现的 */
+export const MAX_LEARNED_ANSWERS = 200;
+
 interface AutofillDB extends DBSchema {
   secrets: { key: string; value: string };
   queue: { key: string; value: QueueItem; indexes: { status: QueueStatus } };
@@ -112,10 +137,11 @@ interface AutofillDB extends DBSchema {
   pages: { key: number; value: SavedPage; indexes: { fingerprint: string } };
   /** key 是 SavedPage.id */
   pageHtml: { key: number; value: string };
+  learned: { key: string; value: LearnedAnswer };
 }
 
 const DB_NAME = 'apply-autofill';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const API_KEY = 'anthropicApiKey';
 
 // 缓存的是连接，不是状态：service worker 被回收后重新打开即可
@@ -146,7 +172,11 @@ export function getDb(): Promise<IDBPDatabase<AutofillDB>> {
         pages.createIndex('fingerprint', 'fingerprint');
         db.createObjectStore('pageHtml'); // key 由调用方给（页面的 id）
       }
-      // 以后改结构：DB_VERSION + 1，在这里加 if (oldVersion < 3) { ... }
+      if (oldVersion < 3) {
+        // 2026-12-25：记下我自己填的答案
+        db.createObjectStore('learned', { keyPath: 'key' });
+      }
+      // 以后改结构：DB_VERSION + 1，在这里加 if (oldVersion < 4) { ... }
     },
   }).catch((e: unknown) => {
     dbPromise = null; // 打开失败不缓存，下次重试
@@ -493,5 +523,58 @@ export async function markPagesExported(ids: readonly number[], now: number = Da
     const page = await tx.store.get(id);
     if (page && page.exportedAt === 0) await tx.store.put({ ...page, exportedAt: now });
   }
+  await tx.done;
+}
+
+// ---- 记下来等我确认的答案 ----
+
+export type LearnedEntry = Pick<LearnedAnswer, 'key' | 'label' | 'description' | 'answer' | 'how' | 'was'>;
+
+/**
+ * 记下一个岗位上我自己填的答案（key 由调用方按 answerKey 算好）。同一道题同样的答案：这个岗位第一次见才 seen + 1；
+ * 答案变了：换成新的，从 1 算起。返回这次新记下或变了的条数
+ */
+export async function putLearned(
+  entries: readonly LearnedEntry[],
+  job: { url: string; company: string },
+  now: number = Date.now(),
+): Promise<number> {
+  const where = jobKey(job.url);
+  const tx = (await getDb()).transaction('learned', 'readwrite');
+  let changed = 0;
+  for (const entry of entries) {
+    const existing = await tx.store.get(entry.key);
+    const sameAnswer = existing?.answer === entry.answer;
+    if (sameAnswer && existing.jobs.includes(where)) continue;
+    const base = sameAnswer ? existing : { ...entry, seen: 0, jobs: [], companies: [] };
+    await tx.store.put({
+      ...base,
+      label: entry.label,
+      ...(entry.description ? { description: entry.description } : {}),
+      seen: base.seen + 1,
+      jobs: [...base.jobs.filter((j) => j !== where), where].slice(-20),
+      companies: job.company ? [...base.companies.filter((c) => c !== job.company), job.company].slice(-5) : base.companies,
+      updatedAt: now,
+    });
+    changed++;
+  }
+  const all = await tx.store.getAll();
+  const extra = all.length - MAX_LEARNED_ANSWERS;
+  if (extra > 0) {
+    for (const old of all.toSorted((a, b) => a.updatedAt - b.updatedAt).slice(0, extra)) await tx.store.delete(old.key);
+  }
+  await tx.done;
+  return changed;
+}
+
+/** 等我确认的答案，最近见到的在前 */
+export async function listLearned(): Promise<LearnedAnswer[]> {
+  return (await (await getDb()).getAll('learned')).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** 存进答案库了、或者我不要的：从待确认里拿掉 */
+export async function deleteLearned(keys: readonly string[]): Promise<void> {
+  const tx = (await getDb()).transaction('learned', 'readwrite');
+  for (const key of keys) await tx.store.delete(key);
   await tx.done;
 }

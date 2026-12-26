@@ -47,7 +47,14 @@ const SavedPageSchema = z.object({
   trigger: z.enum(['list', 'advance', 'fill']),
   fingerprint: z.string().min(1).max(100),
   problems: z
-    .array(z.object({ label: z.string().max(300), reason: z.string().max(500), kind: z.enum(['failed', 'unmatched']) }))
+    .array(
+      z.object({
+        label: z.string().max(300),
+        reason: z.string().max(500),
+        kind: z.enum(['failed', 'unmatched', 'corrected']),
+        detail: z.string().max(1000).optional(),
+      }),
+    )
     .max(300),
   html: z.string().min(1).max(MAX_PAGE_HTML),
 });
@@ -58,6 +65,27 @@ export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('recordFill'), record: FillRecordSchema }),
   /** 自动存页面（设置里能关）：跟已经存着的一样就不存 */
   z.object({ type: z.literal('savePage'), page: SavedPageSchema }),
+  /**
+   * 我点 Next / Submit 时自己填了、改了的答案（lib/learn/learn.ts）：记下来，等我在 side panel 里确认后存进答案库。
+   * url 是岗位页面，按它核对发送方
+   */
+  z.object({
+    type: z.literal('learnAnswers'),
+    url: z.url(),
+    company: z.string().max(300),
+    answers: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(2000),
+          description: z.string().max(4000).optional(),
+          answer: z.string().min(1).max(20_000),
+          how: z.enum(['typed', 'corrected']),
+          was: z.string().max(20_000).optional(),
+        }),
+      )
+      .min(1)
+      .max(60),
+  }),
   z.object({ type: z.literal('openOptions') }),
   /** popup：在这个标签页上挂 Generic 兜底的浮层（只收扩展自己页面发来的） */
   z.object({ type: z.literal('fillPage'), tabId: z.number().int().nonnegative() }),

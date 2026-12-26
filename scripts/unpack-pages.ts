@@ -59,7 +59,7 @@ await writeFile(join(out, 'pages.json'), `${JSON.stringify(meta, null, 2)}\n`);
 const lines = [
   `# Saved pages exported ${data.exportedAt}`,
   '',
-  `${data.pages.length} pages. Problems, most applications first (failed = Fill knew the answer but writing it went wrong; unmatched = no rule or no profile value).`,
+  `${data.pages.length} pages. Problems, most applications first (failed = Fill knew the answer but writing it went wrong; corrected = Fill wrote it from a rule or the profile and I changed it; unmatched = no rule or no profile value).`,
   '',
   '| ATS | Kind | Question | Reason | Applications | Companies |',
   '| --- | --- | --- | --- | --- | --- |',

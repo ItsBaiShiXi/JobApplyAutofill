@@ -78,7 +78,7 @@ export default defineContentScript({
     };
 
     keepAttached(ctx, ui, () => mounted);
-    watchForPages(ctx, ui, savePage, () => mounted);
+    watchForPages(ctx, ui, savePage, () => mounted, adapter);
     listenForShortcut(ctx, ui, () => mounted); // Alt+Shift+F
     ctx.addEventListener(window, 'wxt:locationchange', (event) => void mountWhenFormAppears(event.newUrl.href));
     if (adapter.onStepChange) {
