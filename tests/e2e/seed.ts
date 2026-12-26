@@ -6,6 +6,7 @@ import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { ApplicationRecord } from '@/utils/db';
 import { expect } from './fixtures';
 import { samplePdf } from './samplePdf';
 
@@ -119,6 +120,35 @@ export async function savedProfile(context: BrowserContext): Promise<Record<stri
     const { chrome } = globalThis as unknown as { chrome: { storage: { local: StorageLocal } } };
     return (await chrome.storage.local.get('profile')).profile as Record<string, unknown> | undefined;
   });
+}
+
+/**
+ * 直接往扩展的 IndexedDB 里写投递记录，不经 Fill。库由扩展自己建（结构在 utils/db.ts）：
+ * 先打开一个岗位页（浮层会查同公司记录，扩展这时建库）。库还没建好就等一会儿再试，绝不替扩展建一个空库
+ */
+export async function seedApplications(context: BrowserContext, records: ApplicationRecord[]): Promise<void> {
+  const worker = await backgroundWorker(context);
+  const put = () =>
+    worker.evaluate(
+      (rows) =>
+        new Promise<'written' | 'no database yet'>((resolve, reject) => {
+          const open = indexedDB.open('apply-autofill');
+          open.onupgradeneeded = () => open.transaction?.abort(); // 库还不存在
+          open.onerror = () => resolve('no database yet');
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction('applications', 'readwrite');
+            for (const row of rows) tx.objectStore('applications').put(row);
+            tx.oncomplete = () => {
+              db.close();
+              resolve('written');
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      records,
+    );
+  await expect.poll(put, { message: 'the extension creates its IndexedDB' }).toBe('written');
 }
 
 /** 扩展自己的 IndexedDB 里这个岗位的投递记录 */

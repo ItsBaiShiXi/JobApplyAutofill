@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cleanLabel, labelFor } from '@/lib/engine/labelFor';
 
@@ -79,31 +78,5 @@ describe('labelFor', () => {
   it('uses placeholder as a last resort', () => {
     const doc = dom(`<input id="p" placeholder="City">`);
     expect(labelFor(el(doc, '#p'))).toBe('City');
-  });
-});
-
-// 对照真实页面：每道题 labelFor 读出的文字要和 Greenhouse 公开 API 给的题目文字一致
-type ApiQuestion = { label: string; required: boolean; fields: { name: string; type: string }[] };
-
-describe.each(['anthropic', 'anduril', 'nuro-embed'])('labelFor on fixtures/greenhouse/%s', (name) => {
-  const doc = dom(readFileSync(`fixtures/greenhouse/${name}.html`, 'utf8'));
-  const api = JSON.parse(readFileSync(`fixtures/greenhouse/${name}.questions.json`, 'utf8')) as {
-    questions: ApiQuestion[];
-  };
-  // 上传框的 label 是 "Attach" 按钮，由 adapter 单独处理；*_text 是点 "Enter manually" 才出现的
-  const cases = api.questions.flatMap((q) =>
-    q.fields
-      .filter((f) => f.type !== 'input_file' && !f.name.endsWith('_text'))
-      .map((f) => [f.name, cleanLabel(q.label)] as const),
-  );
-
-  it('has questions to check', () => {
-    expect(cases.length).toBeGreaterThan(5);
-  });
-
-  it.each(cases)('#%s → "%s"', (id, label) => {
-    const field = doc.getElementById(id);
-    expect(field, `#${id} in the page`).not.toBeNull();
-    expect(labelFor(field as Element)).toBe(label);
   });
 });

@@ -123,7 +123,7 @@ describe('chooseAriaOption', () => {
 
   it('the page does not take the click: clears the box', async () => {
     const page = ashbyLocation(() => SF, { takeClicks: false });
-    const result = chooseAriaOption(page.input, WANTED, { search: 'San Francisco, CA', mode: 'strict' });
+    const result = chooseAriaOption(page.input, WANTED, { search: 'San Francisco, CA', mode: 'strict', timeout: 300 });
     await expect(result).rejects.toThrow(/the page did not take the option "San Francisco, California, United States"/);
     expect(page.input.value).toBe('');
   });
@@ -252,7 +252,7 @@ describe('chooseListedOption (select-only combobox)', () => {
 
   it('the page does not take the click: FillError, list closed', async () => {
     const page = workableSelect(['Yes', 'No'], { takeClicks: false });
-    await expect(chooseListedOption(page.input, () => 0)).rejects.toThrow(/the page did not take the option "Yes"/);
+    await expect(chooseListedOption(page.input, () => 0, { timeout: 300 })).rejects.toThrow(/the page did not take the option "Yes"/);
     expect(page.expanded()).toBe(false);
   });
 

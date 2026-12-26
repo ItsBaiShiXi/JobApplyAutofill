@@ -114,7 +114,7 @@ describe('chooseFromListbox', () => {
     await expect(chooseFromListbox(closed.button, () => 0, { timeout: 50 })).rejects.toThrow(/did not open/);
 
     const stubborn = widget({ takes: false });
-    const failure = chooseFromListbox(stubborn.button, () => 1);
+    const failure = chooseFromListbox(stubborn.button, () => 1, { timeout: 300 });
     await expect(failure).rejects.toThrow(/did not take the option "No"/);
     expect(stubborn.escapes()).toBe(1);
   });

@@ -23,6 +23,21 @@ type Fixture = (typeof FIXTURES)[number];
 
 const load = (name: Fixture) =>
   new DOMParser().parseFromString(readFileSync(`fixtures/ashby/${name}.html`, 'utf8'), 'text/html');
+
+// 存档页有几百 KB 到 2 MB，jsdom 解析一次、收集一次都要几百毫秒：只读的测试共用同一份。
+// 要改页面的测试用 load() 拿一份新的
+const parsed = new Map<Fixture, Document>();
+const page = (name: Fixture): Document => {
+  let doc = parsed.get(name);
+  if (!doc) parsed.set(name, (doc = load(name)));
+  return doc;
+};
+const collected = new Map<Fixture, ReturnType<typeof ashby.collectFields>>();
+const fieldsOf = (name: Fixture) => {
+  let fields = collected.get(name);
+  if (!fields) collected.set(name, (fields = ashby.collectFields(page(name))));
+  return fields;
+};
 const questions = (name: Fixture) =>
   JSON.parse(readFileSync(`fixtures/ashby/${name}.questions.json`, 'utf8')) as Questions;
 const entries = (q: Questions) =>
@@ -102,8 +117,8 @@ describe('ashby.detect', () => {
 });
 
 describe.each(FIXTURES)('fixtures/ashby/%s', (name) => {
-  const doc = load(name);
-  const fields = ashby.collectFields(doc);
+  const doc = page(name);
+  const fields = fieldsOf(name);
   const byPath = new Map(fields.map((f) => [pathOf(f), f]));
   const defined = entries(questions(name));
 
@@ -210,7 +225,7 @@ const EXPECTED: Record<Fixture, Record<string, string | null>> = {
 };
 
 describe.each(FIXTURES)('fixtures/ashby/%s: adapter + fieldMatcher', (name) => {
-  const fields = ashby.collectFields(load(name)).filter((f) => f.kind !== 'file');
+  const fields = fieldsOf(name).filter((f) => f.kind !== 'file');
   const expected = EXPECTED[name];
   const profile = testProfile();
 
@@ -227,7 +242,7 @@ describe.each(FIXTURES)('fixtures/ashby/%s: adapter + fieldMatcher', (name) => {
 
 /** 一道选择题按 profile 挑中的选项 */
 function picked(name: Fixture, path: string, profile: Profile): string | undefined {
-  const field = ashby.collectFields(load(name)).find((f) => pathOf(f) === path);
+  const field = fieldsOf(name).find((f) => pathOf(f) === path);
   const match = field && matchField(field, profile);
   if (!field?.options || !match) return undefined;
   const index = chooseOptionIndex(match, field.options);
@@ -251,7 +266,7 @@ describe('Ashby questions pick the right option', () => {
   });
 
   it('the start date is written as MM/DD/YYYY only when the profile has a full date', () => {
-    const field = ashby.collectFields(load('openai')).find((f) => f.kind === 'date');
+    const field = fieldsOf('openai').find((f) => f.kind === 'date');
     expect(field?.dateFormat).toBe('MM/DD/YYYY');
     if (!field?.dateFormat) return;
     const month = matchField(field, testProfile()); // 'June 2026'：没有日，不猜
@@ -281,7 +296,7 @@ describe('Ashby with my own answers', () => {
   });
 
   it('"How did you find out about Skydio?" is a text box: the first source', () => {
-    const field = ashby.collectFields(load('skydio')).find((f) => pathOf(f) === 'question_21157027003');
+    const field = fieldsOf('skydio').find((f) => pathOf(f) === 'question_21157027003');
     const match = field && matchField(field, profile);
     expect(match?.value).toMatchObject({ type: 'text', text: 'Company website' });
   });

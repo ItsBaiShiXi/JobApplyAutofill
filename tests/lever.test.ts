@@ -21,6 +21,21 @@ type Fixture = (typeof FIXTURES)[number];
 const load = (name: Fixture) =>
   new DOMParser().parseFromString(readFileSync(`fixtures/lever/${name}.html`, 'utf8'), 'text/html');
 
+// 存档页有几百 KB 到 2 MB，jsdom 解析一次、收集一次都要几百毫秒：只读的测试共用同一份。
+// 要改页面的测试用 load() 拿一份新的
+const parsed = new Map<Fixture, Document>();
+const page = (name: Fixture): Document => {
+  let doc = parsed.get(name);
+  if (!doc) parsed.set(name, (doc = load(name)));
+  return doc;
+};
+const collected = new Map<Fixture, ReturnType<typeof lever.collectFields>>();
+const fieldsOf = (name: Fixture) => {
+  let fields = collected.get(name);
+  if (!fields) collected.set(name, (fields = lever.collectFields(page(name))));
+  return fields;
+};
+
 /** 每张卡片的题目定义：cards[<uuid>][baseTemplate] 隐藏框里的 JSON；返回 [卡片前缀, 定义] */
 function templates(doc: Document): [string, Template][] {
   return Array.from(doc.querySelectorAll<HTMLInputElement>('input[type=hidden][name$="[baseTemplate]"]'), (input) => [
@@ -112,8 +127,8 @@ describe('lever.detect', () => {
 });
 
 describe.each(FIXTURES)('fixtures/lever/%s', (name) => {
-  const doc = load(name);
-  const fields = lever.collectFields(doc);
+  const doc = page(name);
+  const fields = fieldsOf(name);
   const byName = new Map(fields.map((f) => [fieldName(f), f]));
 
   it('is an application form', () => {
@@ -254,7 +269,7 @@ const EXPECTED: Record<Fixture, Record<string, string | null>> = {
 };
 
 describe.each(FIXTURES)('fixtures/lever/%s: adapter + fieldMatcher', (name) => {
-  const fields = lever.collectFields(load(name)).filter((f) => f.kind !== 'file');
+  const fields = fieldsOf(name).filter((f) => f.kind !== 'file');
   const expected = EXPECTED[name];
   const profile = testProfile();
 
@@ -272,7 +287,7 @@ describe.each(FIXTURES)('fixtures/lever/%s: adapter + fieldMatcher', (name) => {
 describe('Lever questions pick the right option', () => {
   const profile = testProfile();
   const pick = (name: Fixture, id: string) => {
-    const field = lever.collectFields(load(name)).find((f) => fieldName(f) === id);
+    const field = fieldsOf(name).find((f) => fieldName(f) === id);
     const match = field && matchField(field, profile);
     expect(match, id).toBeDefined();
     if (!field?.options || !match) return undefined;
@@ -306,7 +321,7 @@ describe('Lever questions pick the right option', () => {
 describe('Lever resume parse', () => {
   it('only Current location waits for the resume parse (it rewrites the hidden selectedLocation)', () => {
     for (const name of FIXTURES) {
-      const waiting = lever.collectFields(load(name)).filter((f) => f.afterResumeParse);
+      const waiting = fieldsOf(name).filter((f) => f.afterResumeParse);
       expect(waiting.map(fieldName), name).toEqual(['location']);
     }
   });
@@ -329,7 +344,7 @@ describe('Lever disability-form signature', () => {
   });
 
   const signature = (id: string) => {
-    const field = lever.collectFields(load('palantir')).find((f) => fieldName(f) === id);
+    const field = fieldsOf('palantir').find((f) => fieldName(f) === id);
     return { field, match: field && matchField(field, testProfile()) };
   };
 
@@ -355,7 +370,7 @@ describe('Lever with my own answers', () => {
     p.preferences = { ...p.preferences, howDidYouHear: ['Company website', 'LinkedIn', 'Indeed', 'Job board', 'Other'] };
   });
   const pick = (name: Fixture, id: string) => {
-    const field = lever.collectFields(load(name)).find((f) => fieldName(f) === id);
+    const field = fieldsOf(name).find((f) => fieldName(f) === id);
     const match = field && matchField(field, profile);
     if (!field?.options || !match) return undefined;
     const index = chooseOptionIndex(match, field.options);
