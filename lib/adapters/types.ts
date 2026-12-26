@@ -2,12 +2,34 @@
 // adapter 只管定位和读题（collectFields 等），写值一律走 lib/engine/。
 
 import type { Suggestions } from '@/lib/engine/suggest';
-import type { ProfileKey } from '@/lib/mapping/profileValue';
+import type { EducationSlot, ExperienceSlot, ProfileKey } from '@/lib/mapping/profileValue';
 import type { KnownAts } from './ats';
 
 export type AtsId = KnownAts | 'generic';
 
 export type FieldKind = 'text' | 'textarea' | 'select' | 'combobox' | 'radio' | 'checkbox' | 'file' | 'date';
+
+/** 要点 Add 才出现输入块的那几类（Workday 的 Work Experience、Education） */
+export type EntryList = 'experience' | 'education';
+
+/**
+ * 经历 / 教育块里的一项：哪一类、哪一块（块的元素）、块里的哪一项。块对的是 profile 里的哪一条由 Fill 定
+ * （lib/fill/entries.ts），adapter 不知道 profile
+ */
+export type EntrySlot =
+  | { list: 'experience'; block: Element; slot: ExperienceSlot }
+  | { list: 'education'; block: Element; slot: EducationSlot };
+
+/** 页面上的一类块：已有的块，和加一块的按钮 */
+export interface EntrySection {
+  list: EntryList;
+  /** 页面上的名字（"Work Experience"），浮层里说明用 */
+  name: string;
+  /** 已有的块，按页面顺序 */
+  blocks: Element[];
+  /** Add / Add Another；没有就加不了 */
+  add: HTMLElement | null;
+}
 
 /** 文本框形式的日期选择器要的格式（<input type=date> 自己就是 YYYY-MM-DD，不用写） */
 export type DateFormat = 'MM/DD/YYYY';
@@ -15,7 +37,8 @@ export type DateFormat = 'MM/DD/YYYY';
 export interface FieldDescriptor {
   /**
    * 要写的元素：输入框 / 原生 select / react-select 的输入框 / 按钮形式的下拉框（Workday 的 button[aria-haspopup=listbox]，kind 是 select）/
-   * Workday 的搜索选择框（selectinput，kind 是 combobox）；单选组和多选组是外层的 fieldset，按钮组是放按钮的容器
+   * Workday 的搜索选择框（selectinput，kind 是 combobox）/ Workday 的分段日期（role=group，kind 是 date）；
+   * 单选组和多选组是外层的 fieldset，按钮组是放按钮的容器
    */
   el: Element;
   label: string; // labelFor(el) 的结果，已去掉末尾的必填星号
@@ -46,6 +69,8 @@ export interface FieldDescriptor {
    * 读完时这道题已经有值（解析出来的）就保留
    */
   afterResumeParse?: true;
+  /** 经历 / 教育块里的题（Workday）：profileKey 由 Fill 按块对上的那一条定；不交给规则和 Claude */
+  entry?: EntrySlot;
 }
 
 export interface JobMeta {
@@ -79,4 +104,6 @@ export interface AtsAdapter {
    * content script 收到后重新挂浮层；这一页上点过 Fill 的，新的一步自动再填（Next 永远由我点）
    */
   onStepChange?(doc: Document, cb: () => void): () => void;
+  /** 要点 Add 才出现输入块的经历 / 教育（Workday）：Fill 按 profile 的条数补够块再填 */
+  entrySections?(doc: Document): EntrySection[];
 }

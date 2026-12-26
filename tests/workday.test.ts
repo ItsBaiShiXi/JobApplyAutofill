@@ -11,6 +11,7 @@ import { currentValue, fillForm } from '@/lib/fill/fillForm';
 import { matchField } from '@/lib/mapping/fieldMatcher';
 import { profileValue } from '@/lib/mapping/profileValue';
 import { testProfile } from './testProfile';
+import { fakeAddButtons, fakeListboxes } from './workdayFakes';
 
 const load = (name: string) =>
   new DOMParser().parseFromString(readFileSync(`fixtures/workday/${name}.html`, 'utf8'), 'text/html');
@@ -125,21 +126,178 @@ describe('fixtures/workday/adobe-my-information', () => {
 });
 
 describe('fixtures/workday/adobe-my-experience', () => {
-  it('work experience and education blocks (step 3) and split dates are not collected yet', () => {
-    for (const name of ['adobe-my-experience', 'adobe-my-experience-filled']) {
-      const fields = workday.collectFields(load(name));
-      expect(fields.map(summary), name).toEqual([
-        ['combobox[]', 'Type to Add Skills', false, ''],
-        ['file', 'Upload a file (5MB max)', true, ''],
-        ['text', 'Share your LinkedIn Profile site', false, 'links.linkedin'],
-      ]);
-    }
+  /** [题型, 题目, 必填, 块里的哪一项] */
+  const blockSummary = (f: FieldDescriptor) => [`${f.kind}${f.multiple ? '[]' : ''}`, f.label, f.required, f.entry ? `${f.entry.list}.${f.entry.slot}` : f.profileKey ?? ''];
+
+  it('collects the work experience and education blocks: each question knows its block and what it is', () => {
+    const doc = load('adobe-my-experience');
+    const fields = workday.collectFields(doc);
+    expect(fields.map(blockSummary)).toEqual([
+      ['text', 'Work Experience 1: Job Title', true, 'experience.title'],
+      ['text', 'Work Experience 1: Company', true, 'experience.company'],
+      ['text', 'Work Experience 1: Location', false, 'experience.location'],
+      ['checkbox', 'Work Experience 1: I currently work here', false, 'experience.current'],
+      ['date', 'Work Experience 1: From', true, 'experience.start'],
+      ['date', 'Work Experience 1: To', true, 'experience.end'],
+      ['textarea', 'Work Experience 1: Role Description', false, 'experience.description'],
+      ['text', 'Education 1: School or University', true, 'education.school'],
+      ['select', 'Education 1: Degree', true, 'education.degree'],
+      ['combobox', 'Education 1: Field of Study', false, 'education.major'],
+      ['text', 'Education 1: Overall Result (GPA)', false, 'education.gpa'],
+      ['date', 'Education 1: From', false, 'education.start'],
+      ['date', 'Education 1: To (Actual or Expected)', false, 'education.end'],
+      ['combobox[]', 'Type to Add Skills', false, ''],
+      ['file', 'Upload a file (5MB max)', true, ''],
+      ['text', 'Share your LinkedIn Profile site', false, 'links.linkedin'],
+    ]);
+    // 块里的题不带 profileKey（由 Fill 按块对上的那一条定），也不带往上找到的块标题当说明
+    const blockFields = fields.filter((f) => f.entry);
+    expect(blockFields.every((f) => f.profileKey === undefined && f.description === undefined)).toBe(true);
+    const [experience, education] = workday.entrySections?.(doc) ?? [];
+    expect(new Set(blockFields.map((f) => f.entry?.block))).toEqual(new Set([experience?.blocks[0], education?.blocks[0]]));
+    // 分段日期：整个 role=group 算一道题
+    expect(fields.find((f) => f.label === 'Work Experience 1: From')?.el.getAttribute('data-automation-id')).toBe('dateInputWrapper');
+  });
+
+  it('a question in a block it does not know, and blocks of other kinds (Certifications), are not collected', () => {
+    const doc = load('adobe-my-experience');
+    const question = (name: string) =>
+      `<div data-automation-id="formField-${name}"><label for="x-${name}">${name}</label><input type="text" id="x-${name}"></div>`;
+    doc.querySelector('[aria-labelledby="Work-Experience-1-panel"]')?.insertAdjacentHTML('beforeend', question('supervisorName'));
+    doc.querySelector('[aria-labelledby="Certifications-section"]')?.insertAdjacentHTML(
+      'beforeend',
+      `<div role="group" aria-labelledby="Certifications-1-panel"><h5 id="Certifications-1-panel">Certifications 1</h5>${question('certification')}</div>`,
+    );
+    const labels = workday.collectFields(doc).map((f) => f.label);
+    expect(labels).toHaveLength(16);
+    expect(labels.filter((l) => /supervisorName|certification/.test(l))).toEqual([]);
+    expect(workday.entrySections?.(doc).map((s) => s.name)).toEqual(['Work Experience', 'Education']);
+  });
+
+  it('the two kinds of blocks, each with its own Add button; Certifications is not one of them', () => {
+    const sections = workday.entrySections?.(load('adobe-my-experience')) ?? [];
+    expect(sections.map((s) => [s.list, s.name, s.blocks.length, s.add?.textContent])).toEqual([
+      ['experience', 'Work Experience', 1, 'Add Another'],
+      ['education', 'Education', 1, 'Add Another'],
+    ]);
+    expect(workday.entrySections?.(load('adobe-my-information'))).toEqual([]);
+  });
+
+  it('reads what is already there: split dates, the degree, a ticked box hides "To"', () => {
+    const fields = workday.collectFields(load('adobe-my-experience-filled'));
+    const value = (label: string) => {
+      const field = fields.find((f) => f.label === label);
+      return field ? currentValue(field) : 'missing';
+    };
+    expect(value('Work Experience 1: Company')).toBe('Example Company 1');
+    expect(value('Work Experience 1: From')).toBe('09/2025');
+    expect(value('Work Experience 1: To')).toBe('missing'); // I currently work here 勾上了
+    expect(value('Education 1: Degree')).toBe('Bachelors');
+    expect(value('Education 1: Field of Study')).toBe('Computer and Information Science');
+    expect(value('Education 1: From')).toBe('2021');
+    expect(value('Education 1: To (Actual or Expected)')).toBe('2025');
+    expect(currentValue(workday.collectFields(load('adobe-my-experience')).find((f) => f.kind === 'date') ?? fields[0]!)).toBeUndefined();
+  });
+
+  const twoJobs = () =>
+    testProfile((p) => {
+      p.experience = [
+        { company: 'Difference Engines', title: 'Software Engineer', location: 'London', start: '2025-10', current: true, bullets: ['Built the mill', 'Wrote the first program'] },
+        { company: 'Analytical Engines', title: 'Software Engineer Intern', start: '2025-06', end: '2025-09' },
+      ];
+      p.education = [{ school: 'University of California, Berkeley', degree: 'Bachelor of Science', major: 'Computer Science', start: '2022-08', end: '2026-05', gpa: '3.8' }];
+    });
+  const DEGREES = ['High School', 'Associates', 'Bachelors', 'Masters', 'Doctorate'];
+
+  it('Fill adds a block for the second job and fills every block from its own entry; Next is never clicked', async () => {
+    const doc = load('adobe-my-experience');
+    const add = fakeAddButtons(doc, load('adobe-my-experience'));
+    fakeListboxes(doc, () => DEGREES);
+    const next = vi.fn();
+    doc.querySelector('[data-automation-id="pageFooterNextButton"]')?.addEventListener('click', next);
+
+    const report = await fillForm(workday, doc, { profile: twoJobs() });
+    expect(add.clicks()).toBe(1);
+    expect(report.entries).toEqual([{ section: 'Work Experience', added: 1, missing: 0 }]);
+    const got = Object.fromEntries(report.fields.filter((r) => r.field.entry).map((r) => [r.field.label, r.value ?? r.reason]));
+    expect(got).toEqual({
+      'Work Experience 1: Job Title': 'Software Engineer',
+      'Work Experience 1: Company': 'Difference Engines',
+      'Work Experience 1: Location': 'London',
+      'Work Experience 1: I currently work here': 'checked', // 勾上以后 To 没了，报告里也不提
+      'Work Experience 1: From': '10/2025',
+      'Work Experience 1: Role Description': 'Built the mill\nWrote the first program',
+      'Work Experience 2: Job Title': 'Software Engineer Intern',
+      'Work Experience 2: Company': 'Analytical Engines',
+      'Work Experience 2: Location': 'no answer in profile',
+      'Work Experience 2: I currently work here': 'unchecked',
+      'Work Experience 2: From': '06/2025',
+      'Work Experience 2: To': '09/2025',
+      'Work Experience 2: Role Description': 'no answer in profile',
+      'Education 1: School or University': 'University of California, Berkeley',
+      'Education 1: Degree': 'Bachelors',
+      'Education 1: Field of Study': 'Workday search box: not supported yet, choose it yourself',
+      'Education 1: Overall Result (GPA)': '3.8',
+      'Education 1: From': '2022',
+      'Education 1: To (Actual or Expected)': '2026',
+    });
+    expect(report.fields.find((r) => r.field.label === 'Work Experience 2: To')?.match?.key).toBe('experience.1.end');
+    // 月 / 年两格都写了
+    expect(doc.querySelector<HTMLInputElement>('[id$="--startDate-dateSectionMonth-input"]')?.value).toBe('10');
+    expect(doc.querySelector<HTMLInputElement>('[id$="--startDate-dateSectionYear-input"]')?.value).toBe('2025');
+    expect(next).not.toHaveBeenCalled();
+
+    // 再点一次 Fill：块已经够了，不再加；填过的都留着（没勾的框读不出“有值”，照常再写一遍“不勾”）
+    const again = await fillForm(workday, doc, { profile: twoJobs() });
+    expect(add.clicks()).toBe(1);
+    expect(again.entries).toBeUndefined();
+    expect(again.fields.filter((r) => r.field.entry && r.status === 'filled').map((r) => [r.field.label, r.value])).toEqual([
+      ['Work Experience 2: I currently work here', 'unchecked'],
+    ]);
+  });
+
+  it('a block that already holds a job not in my profile is left alone; my job gets a new block', async () => {
+    const doc = load('adobe-my-experience-filled');
+    const add = fakeAddButtons(doc, load('adobe-my-experience'));
+    fakeListboxes(doc, () => DEGREES);
+    const report = await fillForm(workday, doc, { profile: testProfile() });
+    expect(add.clicks()).toBe(2);
+    expect(report.entries).toEqual([
+      { section: 'Work Experience', added: 1, missing: 0 },
+      { section: 'Education', added: 1, missing: 0 },
+    ]);
+    const result = (label: string) => report.fields.find((r) => r.field.label === label);
+    expect(result('Work Experience 1: Company')).toMatchObject({ status: 'kept', value: 'Example Company 1' });
+    expect(result('Work Experience 1: Location')).toMatchObject({
+      status: 'unfilled',
+      reason: 'this block is for "Example Company 1", which is not in your profile: check it yourself',
+    });
+    expect(result('Work Experience 2: Company')).toMatchObject({ status: 'filled', value: 'Analytical Engines' });
+    expect(result('Education 1: Overall Result (GPA)')).toMatchObject({ status: 'kept', value: '3.9' });
+    expect(result('Education 2: School or University')).toMatchObject({ status: 'filled', value: 'University of California, Berkeley' });
+  });
+
+  it('a block with my company (any case, with "Inc.") is mine: its empty questions are filled, no new block', async () => {
+    const doc = load('adobe-my-experience-filled');
+    const add = fakeAddButtons(doc, load('adobe-my-experience'));
+    const profile = testProfile((p) => {
+      p.experience = [{ company: 'example company 1, inc.', title: 'Software Engineer', location: 'Oakland', start: '2025-09', current: true }];
+      p.education = [{ school: 'Example University 2', degree: 'Bachelor of Science', major: 'Computer Science', end: '2025-06' }];
+    });
+    const report = await fillForm(workday, doc, { profile });
+    expect(add.clicks()).toBe(0);
+    expect(report.entries).toBeUndefined();
+    expect(report.fields.find((r) => r.field.label === 'Work Experience 1: Location')).toMatchObject({ status: 'filled', value: 'Oakland' });
   });
 
   it('Fill does not upload a second resume when one is already attached', async () => {
     const doc = load('adobe-my-experience-filled');
     const resume = new File(['%PDF-1.4'], 'Ada_Lovelace_Resume.pdf', { type: 'application/pdf' });
-    const report = await fillForm(workday, doc, { profile: testProfile(), resume });
+    const profile = testProfile((p) => {
+      p.experience = [];
+      p.education = [];
+    });
+    const report = await fillForm(workday, doc, { profile, resume });
     expect(report.resume).toEqual({ status: 'kept', fileName: 'Ada_Lovelace_Resume_VersionA_SWE.pdf' });
     expect(workday.resumeInput(doc)?.files?.length ?? 0).toBe(0);
   });
@@ -232,30 +390,7 @@ describe('fixtures/workday/adobe-disclosures', () => {
 
   it('Fill picks from a dropdown list that opens on click; the terms box stays for me (it mentions background checks)', async () => {
     const doc = load('adobe-disclosures');
-    // 假的展开列表：点按钮在 body 下画出 role=listbox，点选项把按钮上的字换掉，按 Esc 收起
-    doc.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') for (const list of doc.querySelectorAll('body > ul[role=listbox]')) list.remove();
-    });
-    for (const button of doc.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]')) {
-      button.addEventListener('click', () => {
-        const list = doc.createElement('ul');
-        list.setAttribute('role', 'listbox');
-        const options =
-          button.name === 'gender' ? ['Female', 'Male', 'I do not wish to answer'] : ['Option A', 'Option B'];
-        for (const text of options) {
-          const li = doc.createElement('li');
-          li.setAttribute('role', 'option');
-          li.textContent = text;
-          li.addEventListener('click', () => {
-            button.textContent = text;
-            button.value = 'id-of-' + text;
-            list.remove();
-          });
-          list.append(li);
-        }
-        doc.body.append(list);
-      });
-    }
+    fakeListboxes(doc, (button) => (button.name === 'gender' ? ['Female', 'Male', 'I do not wish to answer'] : ['Option A', 'Option B']));
     const report = await fillForm(workday, doc, { profile: testProfile(), autoAgree: true });
     const result = (label: string) => report.fields.find((r) => r.field.label === label);
     expect(result('Please select your gender.')).toMatchObject({ status: 'filled', value: 'Female' });

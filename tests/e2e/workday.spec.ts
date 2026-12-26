@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { applicationRecord, seedStorage } from './seed';
+import { applicationRecord, backgroundWorker, PROFILE, seedStorage } from './seed';
 
 const JOB = 'https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/job/San-Jose/XMLNAME-2027-University-Graduate---Software-Engineer_R172083';
 const APPLY = `${JOB}/apply/applyManually`;
@@ -64,6 +64,47 @@ async function goToMyExperience(page: Page): Promise<void> {
 
 const value = (page: Page, id: string) => page.locator(`[id="${id}"]`).inputValue();
 
+/** 换掉 storage 里的 profile（页面打开之前调：浮层挂上时就读好了） */
+async function setProfile(context: BrowserContext, profile: Record<string, unknown>): Promise<void> {
+  const worker = await backgroundWorker(context);
+  await worker.evaluate((data) => {
+    type StorageLocal = { set(items: Record<string, unknown>): Promise<void> };
+    const { chrome } = globalThis as unknown as { chrome: { storage: { local: StorageLocal } } };
+    return chrome.storage.local.set({ profile: data });
+  }, profile);
+}
+
+/**
+ * 页面自己的脚本（模仿 Workday）：点 Work Experience 的 Add Another，照第一块（还没填的样子）在后面加一块，改序号和 id。
+ * 返回之后 window.addClicks 是点了几次
+ */
+async function fakeWorkExperienceAdd(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { addClicks: number };
+    w.addClicks = 0;
+    const section = document.querySelector('[role="group"][aria-labelledby="Work-Experience-section"]');
+    const first = section?.querySelector('[role="group"][aria-labelledby$="-panel"]');
+    if (!section || !first) throw new Error('no Work Experience block');
+    const template = first.cloneNode(true) as Element;
+    section.querySelector('[data-automation-id="add-button"]')?.addEventListener('click', () => {
+      w.addClicks++;
+      const blocks = section.querySelectorAll('[role="group"][aria-labelledby$="-panel"]');
+      const n = blocks.length + 1;
+      const copy = template.cloneNode(true) as Element;
+      copy.setAttribute('aria-labelledby', `Work-Experience-${n}-panel`);
+      const heading = copy.querySelector('#Work-Experience-1-panel');
+      if (heading) {
+        heading.id = `Work-Experience-${n}-panel`;
+        heading.textContent = `Work Experience ${n}`;
+      }
+      const renumber = (v: string) => v.replace(/^workExperience-\d+--/, `workExperience-${100 + n}--`);
+      for (const el of copy.querySelectorAll('[id]')) el.id = renumber(el.id);
+      for (const el of copy.querySelectorAll('[for]')) el.setAttribute('for', renumber(el.getAttribute('for') ?? ''));
+      blocks[blocks.length - 1]?.after(copy);
+    });
+  });
+}
+
 test.beforeEach(async ({ context }) => {
   await routeWorkday(context);
   await seedStorage(context);
@@ -113,4 +154,36 @@ test('Workday: without a Fill on this job, the next step only gets the panel', a
   await page.waitForTimeout(2000); // 自动填会在 0.8 秒后开始：多等一会儿确认它没开始
   expect(await value(page, 'socialNetworkAccounts--linkedInAccount')).toBe('');
   await expect(panel.getByRole('status').first()).not.toHaveText(/^Filled/);
+});
+
+test('Workday My Experience: Fill clicks Add for my second job and fills both blocks, month / year boxes too; never Next', async ({ context, page }) => {
+  await setProfile(context, {
+    ...PROFILE,
+    experience: [
+      { company: 'Difference Engines', title: 'Software Engineer', location: 'London', start: '2025-10', end: '', current: true, bullets: ['Built the mill'] },
+      { company: 'Analytical Engines', title: 'Software Engineer Intern', location: '', start: '2025-06', end: '2025-09', current: false, bullets: [] },
+    ],
+  });
+  const changed = page.waitForEvent('console', (msg) => msg.text().startsWith('[autofill] step changed'));
+  await page.goto(APPLY);
+  const panel = page.getByRole('dialog', { name: 'Apply Autofill' });
+  await expect(panel).toBeVisible();
+  await goToMyExperience(page);
+  await changed;
+  await countFooterClicks(page);
+  await fakeWorkExperienceAdd(page);
+
+  await panel.getByRole('button', { name: 'Fill', exact: true }).click();
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled \d+/, { timeout: 30_000 });
+  expect(await page.evaluate(() => (window as unknown as { addClicks: number }).addClicks)).toBe(1);
+  await expect(panel.getByText('Work Experience: added 1 block from your profile')).toBeVisible();
+  expect(await value(page, 'workExperience-5--companyName')).toBe('Difference Engines');
+  expect(await value(page, 'workExperience-5--roleDescription')).toBe('Built the mill');
+  expect(await value(page, 'workExperience-5--startDate-dateSectionMonth-input')).toBe('10');
+  expect(await value(page, 'workExperience-5--startDate-dateSectionYear-input')).toBe('2025');
+  expect(await value(page, 'workExperience-102--companyName')).toBe('Analytical Engines');
+  expect(await value(page, 'workExperience-102--jobTitle')).toBe('Software Engineer Intern');
+  expect(await value(page, 'workExperience-102--endDate-dateSectionMonth-input')).toBe('9');
+  expect(await value(page, 'workExperience-102--endDate-dateSectionYear-input')).toBe('2025');
+  expect(await page.evaluate(() => (window as unknown as { footerClicks: number }).footerClicks)).toBe(0);
 });

@@ -7,7 +7,7 @@ import type { FieldDescriptor } from '@/lib/adapters/types';
 import type { FieldResult, FillReport } from '@/lib/fill/fillForm';
 import { toFillRecord } from '@/lib/fill/record';
 import { createHighlighter, highlightTarget } from '@/lib/overlay/highlight';
-import { fieldTip, fillSummary, resultSections, resumeHint, resumeNote } from '@/lib/overlay/text';
+import { entryNotes, fieldTip, fillSummary, resultSections, resumeHint, resumeNote } from '@/lib/overlay/text';
 import { MessageSchema } from '@/utils/messages';
 
 function fields(html: string): Map<string, FieldDescriptor> {
@@ -139,6 +139,25 @@ describe('overlay text', () => {
     // 多步表单（Workday）：简历框只在其中一步，这一步没有不算问题
     expect(resumeNote({ status: 'no-input' }, true)).toBeUndefined();
     expect(resumeNote({ status: 'none' }, true)?.warn).toBe(true);
+  });
+
+  it('says how many work experience / education blocks Fill added, and which entries got none', () => {
+    expect(entryNotes(undefined)).toEqual([]);
+    expect(
+      entryNotes([
+        { section: 'Work Experience', added: 1, missing: 0 },
+        { section: 'Education', added: 2, missing: 0 },
+        { section: 'Work Experience', added: 1, missing: 2, reason: 'the page did not add a block' },
+        { section: 'Education', added: 0, missing: 1, reason: 'no Add button' },
+        { section: 'Education', added: 0, missing: 1 },
+      ]),
+    ).toEqual([
+      { text: 'Work Experience: added 1 block from your profile', warn: false },
+      { text: 'Education: added 2 blocks from your profile', warn: false },
+      { text: 'Work Experience: added 1 block from your profile; 2 more in your profile have no block (the page did not add a block)', warn: true },
+      { text: 'Education: 1 more in your profile has no block (no Add button)', warn: true },
+      { text: 'Education: 1 more in your profile has no block', warn: true },
+    ]);
   });
 
   it('lists what was not filled, what the page changed and we wrote back, and sensitive answers', () => {

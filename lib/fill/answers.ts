@@ -4,6 +4,7 @@
 // - whyNotSaved：写进去的答案哪些存进答案库（lib/background/answerLibrary.ts）
 // 问哪些题（PLAN「填表主流程」第 7 步）：没填上的必填自由文本题（含日期），和没填上的选择题。
 // 同意 / 确认类、薪资、多选题、读不出选项的选择题不发出去（sortQuestions，background 收到后还会再筛一遍）。
+// 经历 / 教育块里的题（Workday）也不发：只照 profile 填，没对上 profile 的块是别的工作，不让 Claude 编。
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
 
 import type { FieldDescriptor } from '@/lib/adapters/types';
@@ -13,12 +14,13 @@ import { pressKey } from '@/lib/engine/events';
 import { FillError } from '@/lib/engine/fillError';
 import { chooseFromListbox, isListboxButton, readListboxOptions } from '@/lib/engine/listbox';
 import { isPlaceholderOption, normText, pickOptionIndex } from '@/lib/engine/pickOption';
+import { isSegmentedDate, setSegmentedDate } from '@/lib/engine/segmentedDate';
 import { chooseNativeOption, chooseReactSelect, isReactSelectInput, nativeSelectOptions, readReactSelectOptions } from '@/lib/engine/select';
 import { setText } from '@/lib/engine/setValue';
 import { pressToggle } from '@/lib/engine/toggle';
 import type { WaitOptions } from '@/lib/engine/waitFor';
 import { sortQuestions } from '@/lib/llm/prompt';
-import { formatDate } from '@/lib/mapping/fieldMatcher';
+import { formatDate, textDateParts } from '@/lib/mapping/fieldMatcher';
 import { answerKey, normLabel } from '@/lib/mapping/rules';
 import { sensitiveCategory } from '@/lib/mapping/sensitive';
 import type { AnswerCandidate, LlmQuestion } from '@/utils/messages';
@@ -41,7 +43,7 @@ const clip = (text: string, max: number) => (text.length > max ? text.slice(0, m
  */
 function worthAsking(result: FieldResult): boolean {
   const { field } = result;
-  if (result.status !== 'unfilled' || field.kind === 'file' || field.multiple) return false;
+  if (result.status !== 'unfilled' || field.kind === 'file' || field.multiple || field.entry) return false;
   const category = sensitiveCategory(normLabel(field.label));
   if (category === 'consent' || category === 'salary') return false;
   return field.required || (CHOICE_KINDS.has(field.kind) && field.kind !== 'checkbox');
@@ -154,6 +156,7 @@ export async function writeAnswer(field: FieldDescriptor, answer: string, wait: 
       if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return fail('not a text box');
       return setText(el, value);
     case 'date': {
+      if (isSegmentedDate(el)) return setSegmentedDate(el, textDateParts(value) ?? fail(`"${value}" is not a date`), field.label);
       if (!(el instanceof HTMLInputElement)) return fail('not a text box');
       const format = field.dateFormat ?? (el.type === 'date' ? 'YYYY-MM-DD' : undefined);
       if (!format) return setText(el, value);

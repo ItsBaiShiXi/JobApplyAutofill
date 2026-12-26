@@ -17,7 +17,15 @@ export type ProfileValue =
   /** 年月，YYYY-MM */
   | { type: 'month'; ym: string };
 
+/** 经历 / 教育的第几条（从 0 起）的哪一项："experience.1.company"、"education.0.end"。Workday 的经历块按块的顺序用 */
+export const EXPERIENCE_SLOTS = ['title', 'company', 'location', 'current', 'start', 'end', 'description'] as const;
+export const EDUCATION_SLOTS = ['school', 'degree', 'major', 'gpa', 'start', 'end', 'startYear', 'startMonth', 'endYear', 'endMonth'] as const;
+export type ExperienceSlot = (typeof EXPERIENCE_SLOTS)[number];
+export type EducationSlot = (typeof EDUCATION_SLOTS)[number];
+export type EntryKey = `experience.${number}.${ExperienceSlot}` | `education.${number}.${EducationSlot}`;
+
 export type ProfileKey =
+  | EntryKey
   | 'personal.firstName'
   | 'personal.lastName'
   | 'personal.fullName'
@@ -37,15 +45,6 @@ export type ProfileKey =
   | 'links.portfolio'
   | 'experience.current.company'
   | 'experience.current.title'
-  | 'education.0.school'
-  | 'education.0.degree'
-  | 'education.0.major'
-  | 'education.0.gpa'
-  | 'education.0.end'
-  | 'education.0.endYear'
-  | 'education.0.endMonth'
-  | 'education.0.startYear'
-  | 'education.0.startMonth'
   | 'workAuth.usCitizen'
   | 'workAuth.usPerson'
   | 'workAuth.authorizedUS'
@@ -101,9 +100,9 @@ function monthName(ym: string): ProfileValue | undefined {
 /** 学位的常见写法，按优先级。"Bachelor of Science" 在 Greenhouse 的选项里叫 "Bachelor's Degree" */
 export function degreeAlternatives(degree: string): string[] {
   const d = normText(degree);
-  if (/^(bachelor|b ?s|b ?a|b ?sc|b ?eng|b ?e)\b/.test(d)) return ["Bachelor's Degree", "Bachelor's", 'Bachelor'];
+  if (/^(bachelor|b ?s|b ?a|b ?sc|b ?eng|b ?e)\b/.test(d)) return ["Bachelor's Degree", "Bachelor's", 'Bachelor', 'Bachelors'];
   if (/^mba\b|business administration/.test(d)) return ['MBA', "Master's Degree", 'Master of Business Administration'];
-  if (/^(master|m ?s|m ?a|m ?sc|m ?eng)\b/.test(d)) return ["Master's Degree", "Master's", 'Master'];
+  if (/^(master|m ?s|m ?a|m ?sc|m ?eng)\b/.test(d)) return ["Master's Degree", "Master's", 'Master', 'Masters'];
   if (/^(ph ?d|doctor)/.test(d)) return ['Doctorate', 'Ph.D.', 'PhD', 'Doctor of Philosophy'];
   if (/^associate/.test(d)) return ["Associate's Degree", "Associate's", 'Associate'];
   return [];
@@ -261,10 +260,74 @@ export function nationalPhone(phone: string): string | undefined {
   return digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : undefined;
 }
 
+const ENTRY_KEY = /^(experience|education)\.(\d+)\.([A-Za-z]+)$/;
+
+const isEntryKey = (key: ProfileKey): key is EntryKey => ENTRY_KEY.test(key);
+const isSlot = <T extends string>(slots: readonly T[], slot: string): slot is T => (slots as readonly string[]).includes(slot);
+
+/** 年月：空的返回 undefined */
+const ym = (value: string): ProfileValue | undefined => (value.trim() === '' ? undefined : { type: 'month', ym: value.trim() });
+
+function experienceValue(job: Profile['experience'][number], slot: ExperienceSlot): ProfileValue | undefined {
+  switch (slot) {
+    case 'title':
+      return text(job.title);
+    case 'company':
+      return text(job.company);
+    case 'location':
+      return text(job.location);
+    case 'current':
+      return bool(job.current);
+    case 'start':
+      return ym(job.start);
+    case 'end':
+      return ym(job.end); // 在职的没有结束时间
+    case 'description':
+      return text(job.bullets.join('\n')); // 一条一行
+  }
+}
+
+function educationValue(edu: Profile['education'][number], slot: EducationSlot): ProfileValue | undefined {
+  switch (slot) {
+    case 'school':
+      return exactText(edu.school, schoolAlternatives(edu.school));
+    case 'degree':
+      return text(edu.degree, degreeAlternatives(edu.degree));
+    case 'major':
+      return text(edu.major);
+    case 'gpa':
+      return text(edu.gpa);
+    case 'start':
+      return ym(edu.start);
+    case 'end':
+      return ym(edu.end);
+    case 'startYear':
+      return year(edu.start);
+    case 'startMonth':
+      return monthName(edu.start);
+    case 'endYear':
+      return year(edu.end);
+    case 'endMonth':
+      return monthName(edu.end);
+  }
+}
+
+/** "experience.1.company" → 第 2 份工作的公司；没有这一条返回 undefined */
+function entryValue(profile: Profile, key: EntryKey): ProfileValue | undefined {
+  const [, list = '', n = '', slot = ''] = ENTRY_KEY.exec(key) ?? [];
+  const index = Number(n);
+  if (list === 'experience') {
+    const job = profile.experience[index];
+    return job && isSlot(EXPERIENCE_SLOTS, slot) ? experienceValue(job, slot) : undefined;
+  }
+  const edu = profile.education[index];
+  return edu && isSlot(EDUCATION_SLOTS, slot) ? educationValue(edu, slot) : undefined;
+}
+
 export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | undefined {
+  if (isEntryKey(key)) return entryValue(profile, key);
   const { personal, links, workAuth: w, preferences, eeo } = profile;
   const loc = personal.location;
-  const edu = profile.education[0];
   const job = profile.experience.find((e) => e.current);
 
   switch (key) {
@@ -306,24 +369,6 @@ export function profileValue(profile: Profile, key: ProfileKey): ProfileValue | 
       return job ? text(job.company) : undefined; // 没有在职的工作就不填，不拿实习凑数
     case 'experience.current.title':
       return job ? text(job.title) : undefined;
-    case 'education.0.school':
-      return edu ? exactText(edu.school, schoolAlternatives(edu.school)) : undefined;
-    case 'education.0.degree':
-      return edu ? text(edu.degree, degreeAlternatives(edu.degree)) : undefined;
-    case 'education.0.major':
-      return edu ? text(edu.major) : undefined;
-    case 'education.0.gpa':
-      return edu ? text(edu.gpa) : undefined;
-    case 'education.0.end':
-      return edu ? { type: 'month', ym: edu.end } : undefined;
-    case 'education.0.endYear':
-      return edu ? year(edu.end) : undefined;
-    case 'education.0.endMonth':
-      return edu ? monthName(edu.end) : undefined;
-    case 'education.0.startYear':
-      return edu ? year(edu.start) : undefined;
-    case 'education.0.startMonth':
-      return edu ? monthName(edu.start) : undefined;
     case 'workAuth.usCitizen':
       return bool(w.usCitizen);
     // ITAR / export control 里的 "U.S. person" 也包括绿卡持有者、难民、庇护者。

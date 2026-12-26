@@ -4,6 +4,7 @@
 //   3. 页面会读上传的简历再回填的（Lever）：填完别的题后等它读完，核对填过的题，被页面改了就改回；
 //      读完简历会改写的题（afterResumeParse，Lever 的地点）最后填
 //   4. 再扫一遍，填后来才出现的题（Hispanic 选了 No 才出现的 race 题），最多扫 3 遍
+// 经历 / 教育块（Workday）：填之前先按 profile 的条数点 Add 补够块，每块的题按这块对上的那一条填（entries.ts）。
 // 同意类题（lib/mapping/consent.ts）：设置里开着“自动同意”时，必答的确认类选“同意”；仲裁协议留给浮层里我点一下（agreeTo）；
 // 真正的选择（短信、录音……）和背景调查授权不填。
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
@@ -23,6 +24,7 @@ import {
   reactSelectValues,
   readReactSelectOptions,
 } from '@/lib/engine/select';
+import { isSegmentedDate, segmentedDateValue, setSegmentedDate } from '@/lib/engine/segmentedDate';
 import { isSelectInput, selectInputValues } from '@/lib/engine/selectInput';
 import { setText } from '@/lib/engine/setValue';
 import { chooseSuggestion } from '@/lib/engine/suggest';
@@ -35,6 +37,7 @@ import {
   checkedFor,
   chooseOptionIndex,
   dateFor,
+  datePartsFor,
   matchField,
   recognizedKey,
   textFor,
@@ -43,6 +46,7 @@ import {
 import { normLabel } from '@/lib/mapping/rules';
 import { sensitiveCategory, type SensitiveCategory } from '@/lib/mapping/sensitive';
 import type { Profile } from '@/utils/profile';
+import { addEntryBlocks, blockOwners, keyEntryField, type EntryNote } from './entries';
 
 export type FieldResult = {
   field: FieldDescriptor;
@@ -67,7 +71,12 @@ export type ResumeResult =
   | { status: 'no-input' } // 页面上没有简历上传框
   | { status: 'unconfirmed' | 'error'; fileName: string; reason: string };
 
-export type FillReport = { resume: ResumeResult; fields: FieldResult[] };
+export type FillReport = {
+  resume: ResumeResult;
+  fields: FieldResult[];
+  /** 经历 / 教育块（Workday）：点 Add 加了几块、还差几条没有块；没有这类块就没有 */
+  entries?: EntryNote[];
+};
 
 export type FillOptions = {
   profile: Profile;
@@ -131,14 +140,25 @@ export async function fillForm(adapter: AtsAdapter, doc: Document, options: Fill
     }
   };
 
+  const entries = adapter.entrySections ? await addEntryBlocks(adapter, doc, options.profile, currentValue, wait) : [];
+
   let checkedResume = false;
   for (let pass = 0; pass < MAX_PASSES; pass++) {
-    const fresh = adapter.collectFields(doc).filter((field) => !results.has(field.el));
+    const collected = adapter.collectFields(doc);
+    const fresh = collected.filter((field) => !results.has(field.el));
     if (fresh.length === 0) break;
+    // 经历 / 教育块是谁的：这一遍开始时按页面上的样子定（填进去的公司 / 学校下一遍还对得上）
+    const owners = blockOwners(adapter.entrySections?.(doc) ?? [], collected, options.profile, currentValue);
+    const fillOne = async (field: FieldDescriptor): Promise<FieldResult> => {
+      if (field.el === resumeInput) return resumeFieldResult(field, resume);
+      if (!field.entry) return fill(field);
+      const keyed = keyEntryField(field, field.entry, owners);
+      if ('field' in keyed) return fill(keyed.field);
+      const kept = currentValue(field);
+      return kept !== undefined ? { field, status: 'kept', value: kept } : { field, status: 'unfilled', reason: keyed.reason };
+    };
     // 报告最后按页面顺序排；这里先填别的题，读完简历会改写的题放到最后
-    for (const field of fresh.filter((f) => !f.afterResumeParse)) {
-      results.set(field.el, field.el === resumeInput ? resumeFieldResult(field, resume) : await fill(field));
-    }
+    for (const field of fresh.filter((f) => !f.afterResumeParse)) results.set(field.el, await fillOne(field));
     // 页面会读简历回填（adapter 有 resumeParsing）：第一遍填完后等它读完，核对填好的题
     if (adapter.resumeParsing && !checkedResume) {
       checkedResume = true;
@@ -152,7 +172,7 @@ export async function fillForm(adapter: AtsAdapter, doc: Document, options: Fill
 
   // 填的过程中被页面拿掉的题（改了前一题的答案）不再报告
   const fields = [...results.values()].filter((r) => r.field.el.isConnected).sort(byPagePosition);
-  return { resume, fields };
+  return { resume, fields, ...(entries.length > 0 ? { entries } : {}) };
 }
 
 function byPagePosition(a: FieldResult, b: FieldResult): number {
@@ -238,6 +258,7 @@ export function currentValue(field: FieldDescriptor): string | undefined {
     return values.length > 0 ? values.join(', ') : undefined;
   }
   if (isListboxButton(el)) return listboxButtonValue(el);
+  if (isSegmentedDate(el)) return segmentedDateValue(el);
   if (isSelectInput(el)) {
     const values = selectInputValues(el);
     return values.length > 0 ? values.join(', ') : undefined;
@@ -312,7 +333,7 @@ export async function fillField(
       : { ...base, status: 'filled', value };
   } catch (err) {
     if (!(err instanceof FillError)) throw err; // 取消（ctx 失效）等其他错误往上抛
-    return { ...base, status: 'unfilled', reason: err.message.replace(/^\[autofill\] [^:]*: /, '') };
+    return { ...base, status: 'unfilled', reason: err.reason };
   }
 }
 
@@ -335,7 +356,7 @@ export async function agreeTo(field: FieldDescriptor, wait: WaitOptions = {}): P
       : { ...base, status: 'filled', value };
   } catch (err) {
     if (!(err instanceof FillError)) throw err;
-    return { ...base, status: 'unfilled', reason: err.message.replace(/^\[autofill\] [^:]*: /, '') };
+    return { ...base, status: 'unfilled', reason: err.reason };
   }
 }
 
@@ -355,8 +376,14 @@ async function write(field: FieldDescriptor, match: FieldMatch, wait: WaitOption
       if (text === undefined) return undefined;
       return setText(el, text); // 页面可能改了格式（电话号码），报告页面上的值
     }
-    case 'date':
+    case 'date': {
+      // 分段日期（Workday 的 月 / 年 两格）：一格一格写
+      if (isSegmentedDate(el)) {
+        const parts = datePartsFor(match);
+        return parts ? setSegmentedDate(el, parts, field.label) : undefined;
+      }
       return el instanceof HTMLInputElement ? writeDate(field, el, match) : undefined;
+    }
     case 'select': {
       // 按钮形式的下拉框（Workday）：点开读全部选项来挑
       if (isListboxButton(el)) return chooseFromListbox(el, (texts) => chooseOptionIndex(match, texts), wait);

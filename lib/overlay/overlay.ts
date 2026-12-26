@@ -18,7 +18,7 @@ import type { DocMeta } from '@/utils/storage';
 import { createH, onTrustedClick, type OverlayEnv } from './dom';
 import { createHighlighter, highlightTarget, type HighlightEntry } from './highlight';
 import { createReview, type AppliedAnswer } from './review';
-import { companyNotes, fieldTip, fillSummary, resultSections, resumeHint, resumeNote, type Note } from './text';
+import { companyNotes, entryNotes, fieldTip, fillSummary, resultSections, resumeHint, resumeNote, type Note } from './text';
 
 export type { OverlayEnv };
 
@@ -195,6 +195,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     const resume = report && resumeNote(report.resume, adapter.onStepChange !== undefined);
     notes.replaceChildren(
       ...(resume ? [noteEl(resume)] : []),
+      ...entryNotes(report?.entries).map(noteEl),
       ...(state.recordError ? [noteEl({ text: `Not recorded: ${state.recordError}`, warn: true })] : []),
       ...(state.libraryError ? [noteEl({ text: `Answers not saved for next time: ${state.libraryError}`, warn: true })] : []),
     );

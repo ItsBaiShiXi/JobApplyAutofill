@@ -3,6 +3,7 @@
 import type { ResumeChoice } from '@/lib/docs/pickResume';
 import { SAME_COMPANY_DAYS, SAME_COMPANY_LIMIT } from '@/lib/queue/sameCompany';
 import type { CompanyHistory } from '@/utils/messages';
+import type { EntryNote } from '@/lib/fill/entries';
 import type { FieldResult, FillReport, ResumeResult } from '@/lib/fill/fillForm';
 import type { HighlightState } from './highlight';
 
@@ -93,6 +94,16 @@ export function resultSections(report: FillReport): ResultSection[] {
     },
   ];
   return sections.filter((s) => s.results.length > 0);
+}
+
+/** 经历 / 教育块（Workday）：Fill 点 Add 加了几块；profile 里还有几条没加上块（为什么） */
+export function entryNotes(entries: readonly EntryNote[] = []): Note[] {
+  return entries.map(({ section, added, missing, reason }) => {
+    const done = added > 0 ? `added ${added} block${added === 1 ? '' : 's'} from your profile` : '';
+    if (missing === 0) return { text: `${section}: ${done}`, warn: false };
+    const left = `${missing} more in your profile ${missing === 1 ? 'has' : 'have'} no block${reason ? ` (${reason})` : ''}`;
+    return { text: `${section}: ${done ? `${done}; ` : ''}${left}`, warn: true };
+  });
 }
 
 /** multiStep：表单分好几步（Workday），简历框只在其中一步，别的步骤没有是正常的，不提 */

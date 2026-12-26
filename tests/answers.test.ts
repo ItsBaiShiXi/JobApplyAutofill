@@ -85,6 +85,15 @@ describe('questionsToAsk', () => {
     expect(await questionsToAsk(unfilled(fields))).toEqual([]);
   });
 
+  it('never asks about a question inside a work experience / education block (Workday): only the profile fills those', async () => {
+    const [field] = form('<label for="t">Job Title</label><input id="t" required>');
+    if (!field) throw new Error('no field');
+    const block = document.createElement('div');
+    const inBlock: FieldDescriptor = { ...field, label: 'Work Experience 2: Job Title', entry: { list: 'experience', block, slot: 'title' } };
+    expect(await questionsToAsk(unfilled([inBlock]))).toEqual([]);
+    expect(await questionsToAsk(unfilled([field]))).toHaveLength(1);
+  });
+
   it('cuts very long labels and option lists to what the background accepts', async () => {
     const options = Array.from({ length: 301 }, (_, i) => `<option>Country ${i}</option>`).join('');
     const fields = form(`
@@ -130,6 +139,15 @@ describe('writeAnswer', () => {
 
     expect(await writeAnswer(byLabel(f, "I hold a valid driver's license"), 'No')).toBe('unchecked');
     expect(el<HTMLInputElement>('license').checked).toBe(false);
+  });
+
+  it('a date in month / year boxes (Workday)', async () => {
+    document.body.innerHTML = `
+      <div role="group" id="grad"><input role="spinbutton" aria-label="Month"><input role="spinbutton" aria-label="Year"></div>`;
+    const field: FieldDescriptor = { el: el('grad'), label: 'Expected graduation', kind: 'date', required: true };
+    expect(await writeAnswer(field, '05/2027')).toBe('05/2027');
+    expect(Array.from(document.querySelectorAll('input'), (i) => i.value)).toEqual(['5', '2027']);
+    await expect(writeAnswer(field, 'next spring')).rejects.toThrow('"next spring" is not a date');
   });
 
   it.each([

@@ -10,6 +10,7 @@
 
 import type { DateFormat, FieldDescriptor, FieldKind } from '@/lib/adapters/types';
 import { pickOptionIndex, type PickMode } from '@/lib/engine/pickOption';
+import type { DateParts } from '@/lib/engine/segmentedDate';
 import type { Profile } from '@/utils/profile';
 import { agreeOptionIndex } from './consent';
 import { pickBoolean } from './pickBoolean';
@@ -211,6 +212,28 @@ export function parseDate(text: string): { year: number; month: number; day: num
 export function dateFor(match: FieldMatch, format: DateFormat | 'YYYY-MM-DD'): string | undefined {
   return match.value.type === 'text' ? formatDate(match.value.text, format) : undefined;
 }
+
+/**
+ * 分段日期框（Workday 的 月 / 年 两格）要的年、月、日：年月值（经历的起止）给年和月；文字给得出几格给几格
+ * （完整日期、"09/2025"、"2021"）。写不出年份返回 undefined
+ */
+export function datePartsFor(match: FieldMatch): DateParts | undefined {
+  if (match.value.type === 'month') return textDateParts(match.value.ym);
+  return match.value.type === 'text' ? textDateParts(match.value.text) : undefined;
+}
+
+/** "2025-09"、"09/2025"、"2021"、完整日期 → 年月日；别的返回 undefined */
+export function textDateParts(text: string): DateParts | undefined {
+  const t = text.trim();
+  let m: RegExpExecArray | null;
+  if ((m = /^(\d{4})-(\d{2})$/.exec(t))) return monthParts(Number(m[1]), Number(m[2]));
+  if ((m = /^(\d{1,2})\/(\d{4})$/.exec(t))) return monthParts(Number(m[2]), Number(m[1]));
+  if (/^\d{4}$/.test(t)) return { year: Number(t) };
+  return parseDate(t);
+}
+
+const monthParts = (year: number, month: number): DateParts | undefined =>
+  month >= 1 && month <= 12 ? { year, month } : undefined;
 
 /** 文字里的完整日期按 format 写出来；不是一个完整的日期返回 undefined */
 export function formatDate(text: string, format: DateFormat | 'YYYY-MM-DD'): string | undefined {

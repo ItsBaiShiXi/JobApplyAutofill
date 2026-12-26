@@ -9,15 +9,18 @@
 // - 下拉框：button[aria-haspopup=listbox]（engine/listbox.ts），旁边一个藏起来的 input 存选中项的 id，不收
 // - 搜索选择框（How Did You Hear、Field of Study、Skills、电话国家代码）：selectinput（engine/selectInput.ts）
 // - 多选组：fieldset 里一串没有 name 的 checkbox，整组算一道题
-// 工作经历、教育这些要点 Add 才出现的块（id 是 workExperience-5--jobTitle 这样的）和分段日期（月 / 年分开的 spinbutton）
-// 是 Phase 5 第 3 步，现在不收。
+// - 分段日期：dateInputWrapper（role=group，月 / 年各一格 spinbutton，engine/segmentedDate.ts），整个算一道 date 题
+// 工作经历、教育要点 Add 才出现输入块：每一类是一个 [role=group][aria-labelledby$="-section"]（标题 "Work Experience"），
+// 每一块是里面的 [role=group][aria-labelledby$="-panel"]（"Work Experience 1"），Add / Add Another 按钮在块的外面。
+// 块里认得出的题带上 entry（哪一类、哪一块、哪一项），题目前面加上块的名字；块对 profile 里哪一条、要不要点 Add
+// 由 Fill 定（lib/fill/entries.ts）。证书、语言这些块，和块里认不出的题不收：不能拿规则或 Claude 去猜。
 
 import { cleanLabel, labelFor, visibleText } from '@/lib/engine/labelFor';
 import { SELECT_INPUT } from '@/lib/engine/selectInput';
-import type { ProfileKey } from '@/lib/mapping/profileValue';
+import type { EducationSlot, ExperienceSlot, ProfileKey } from '@/lib/mapping/profileValue';
 import { atsFromUrl } from './ats';
 import { collectFields, isHiddenField, isRequired } from './collect';
-import type { AtsAdapter, FieldDescriptor, JobMeta } from './types';
+import type { AtsAdapter, EntryList, EntrySection, EntrySlot, FieldDescriptor, JobMeta } from './types';
 
 const PAGE = '[data-automation-id="applyFlowPage"]';
 const FIELD = '[data-automation-id^="formField-"]';
@@ -25,8 +28,33 @@ const LISTBOX_BUTTON = 'button[aria-haspopup="listbox"]';
 const DATE = '[data-automation-id="dateInputWrapper"]';
 const ACTIVE_STEP = '[data-automation-id="progressBarActiveStep"]';
 const RESUME = 'input[type=file][data-automation-id="file-upload-input-ref"]';
-// Add 出来的块：<区块>-<序号>--<题>
-const BLOCK_ID = /^[A-Za-z]+-\d+--/;
+const SECTION = '[role="group"][aria-labelledby$="-section"]';
+const BLOCK = '[role="group"][aria-labelledby$="-panel"]';
+const ADD = '[data-automation-id="add-button"]';
+
+const SECTION_LISTS: readonly [RegExp, EntryList][] = [
+  [/^work experience$/i, 'experience'],
+  [/^education$/i, 'education'],
+];
+
+// 块里的题（formField-<题>）→ profile 里那一条的哪一项
+const EXPERIENCE_FIELDS: ReadonlyMap<string, ExperienceSlot> = new Map<string, ExperienceSlot>([
+  ['jobTitle', 'title'],
+  ['companyName', 'company'],
+  ['location', 'location'],
+  ['currentlyWorkHere', 'current'], // 勾上以后 To 那一格就没了
+  ['startDate', 'start'],
+  ['endDate', 'end'],
+  ['roleDescription', 'description'],
+]);
+const EDUCATION_FIELDS: ReadonlyMap<string, EducationSlot> = new Map<string, EducationSlot>([
+  ['schoolName', 'school'],
+  ['degree', 'degree'],
+  ['fieldOfStudy', 'major'],
+  ['gradeAverage', 'gpa'],
+  ['firstYearAttended', 'start'], // 只有年
+  ['lastYearAttended', 'end'],
+]);
 
 // 按 formField-<题> 直接认得出来的字段（PLAN 里的 knownFields）。Workday 自己的系统字段，各家公司一样；
 // 公司自己加的问卷题是 formField-<一串 id>，靠题目文字的规则匹配。
@@ -97,6 +125,12 @@ function listboxField(field: Element, button: HTMLButtonElement): FieldDescripto
   return { el: button, label: questionText(field), kind: 'select', required: requiredMark(field, button), ...keyed(field) };
 }
 
+/** 分段日期：题目在 legend 里（"From"），整个 role=group 算一道题 */
+function dateField(field: Element, group: HTMLElement): FieldDescriptor {
+  const first = group.querySelector('input[role="spinbutton"]') ?? undefined;
+  return { el: group, label: questionText(field), kind: 'date', required: requiredMark(field, first), ...keyed(field) };
+}
+
 /** 搜索选择框。Skills 可以选好多项，规则不填 */
 function selectInputField(field: Element, input: HTMLInputElement): FieldDescriptor {
   return {
@@ -123,22 +157,77 @@ function checkboxGroupField(field: Element, inputs: HTMLInputElement[]): FieldDe
   };
 }
 
-function fieldsOf(field: Element): FieldDescriptor[] {
-  if (field.querySelector(DATE)) return []; // 分段日期：第 3 步
+function controlsOf(field: Element): FieldDescriptor[] {
+  const date = field.querySelector<HTMLElement>(DATE);
+  if (date) return isHiddenField(date) ? [] : [dateField(field, date)];
   const button = field.querySelector<HTMLButtonElement>(LISTBOX_BUTTON);
-  if (button) return BLOCK_ID.test(button.id) || isHiddenField(button) ? [] : [listboxField(field, button)];
+  if (button) return isHiddenField(button) ? [] : [listboxField(field, button)];
   const select = field.querySelector<HTMLInputElement>(SELECT_INPUT);
-  if (select) return BLOCK_ID.test(select.id) || isHiddenField(select) ? [] : [selectInputField(field, select)];
+  if (select) return isHiddenField(select) ? [] : [selectInputField(field, select)];
   const checkboxes = Array.from(field.querySelectorAll<HTMLInputElement>('input[type=checkbox]')).filter(
     (input) => !input.disabled && !isHiddenField(input),
   );
   if (checkboxes.length > 1) return [checkboxGroupField(field, checkboxes)];
   return collectFields(field, {
-    skip: (el) => BLOCK_ID.test(el.id),
     label: () => questionText(field) || undefined,
     required: () => requiredMark(field),
     description: (el) => (el instanceof HTMLInputElement && el.type === 'checkbox' ? statementAbove(field) : undefined),
     profileKey: () => profileKeyOf(field),
+  });
+}
+
+/** 一个 group 的名字：aria-labelledby 指向的标题（"Work Experience"、"Work Experience 1"） */
+function headingOf(group: Element): string {
+  const id = group.getAttribute('aria-labelledby') ?? '';
+  return squash(group.ownerDocument.getElementById(id)?.textContent ?? '');
+}
+
+function sectionList(section: Element): EntryList | undefined {
+  const name = headingOf(section);
+  return SECTION_LISTS.find(([re]) => re.test(name))?.[1];
+}
+
+/** 块里的这道题是 profile 里那一条的哪一项；不是经历 / 教育的块、或者认不出这道题，返回 undefined */
+function entryOf(field: Element, block: Element): EntrySlot | undefined {
+  const section = block.closest(SECTION);
+  const list = section ? sectionList(section) : undefined;
+  const name = nameOf(field);
+  if (list === 'experience') {
+    const slot = EXPERIENCE_FIELDS.get(name);
+    return slot ? { list, block, slot } : undefined;
+  }
+  if (list === 'education') {
+    const slot = EDUCATION_FIELDS.get(name);
+    return slot ? { list, block, slot } : undefined;
+  }
+  return undefined;
+}
+
+function fieldsOf(field: Element): FieldDescriptor[] {
+  const block = field.closest(BLOCK);
+  if (!block) return controlsOf(field);
+  const entry = entryOf(field, block);
+  if (!entry) return [];
+  // 块里的题：说明文字（往上找到的是块的标题）不要，profile 的 key 由 Fill 定；题目前面加上块的名字，几块之间分得清
+  return controlsOf(field).map(({ description: _description, profileKey: _profileKey, ...rest }) => ({
+    ...rest,
+    label: `${headingOf(block)}: ${rest.label}`,
+    entry,
+  }));
+}
+
+/** 经历 / 教育这两类块，和各自的 Add 按钮（块外面那个，没有藏起来、没有禁用的） */
+function entrySections(doc: Document): EntrySection[] {
+  const page = doc.querySelector(PAGE);
+  if (!page) return [];
+  return Array.from(page.querySelectorAll(SECTION)).flatMap((section) => {
+    const list = sectionList(section);
+    if (!list) return [];
+    const add =
+      Array.from(section.querySelectorAll<HTMLElement>(ADD)).find(
+        (button) => !button.closest(BLOCK) && !isHiddenField(button) && !(button instanceof HTMLButtonElement && button.disabled),
+      ) ?? null;
+    return [{ list, name: headingOf(section), blocks: Array.from(section.querySelectorAll(BLOCK)), add }];
   });
 }
 
@@ -240,4 +329,5 @@ export const workday: AtsAdapter = {
     squash(doc.querySelector(`${PAGE} [data-automation-id="file-upload-item-name"]`)?.textContent ?? '') || undefined,
   collectFields: collect,
   onStepChange,
+  entrySections,
 };

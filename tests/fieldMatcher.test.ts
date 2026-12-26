@@ -5,8 +5,10 @@ import {
   checkedFor,
   chooseOptionIndex,
   dateFor,
+  datePartsFor,
   matchField,
   parseDate,
+  textDateParts,
   textFor,
   type FieldMatch,
 } from '@/lib/mapping/fieldMatcher';
@@ -116,6 +118,35 @@ describe('agreeing to a consent question', () => {
 });
 
 describe('profileValue', () => {
+  it('the Nth job and school (Workday blocks): each part of that entry, or nothing when there is no such entry', () => {
+    const p = testProfile((input) => {
+      input.experience = [
+        { company: 'Difference Engines', title: 'Engineer', location: 'London', start: '2025-10', current: true, bullets: ['Built the mill', 'Wrote a program'] },
+        { company: 'Analytical Engines', title: 'Intern', start: '2025-06', end: '2025-09' },
+      ];
+      input.education = [...(input.education ?? []), { school: 'Example University 2', degree: 'Master of Science', major: 'Robotics', start: '2026-09', end: '2027-06' }];
+    });
+    expect(profileValue(p, 'experience.0.company')).toEqual({ type: 'text', text: 'Difference Engines' });
+    expect(profileValue(p, 'experience.1.title')).toEqual({ type: 'text', text: 'Intern' });
+    expect(profileValue(p, 'experience.0.location')).toEqual({ type: 'text', text: 'London' });
+    expect(profileValue(p, 'experience.1.location')).toBeUndefined();
+    expect(profileValue(p, 'experience.0.current')).toEqual({ type: 'bool', value: true });
+    expect(profileValue(p, 'experience.1.current')).toEqual({ type: 'bool', value: false });
+    expect(profileValue(p, 'experience.0.start')).toEqual({ type: 'month', ym: '2025-10' });
+    expect(profileValue(p, 'experience.0.end')).toBeUndefined(); // 在职
+    expect(profileValue(p, 'experience.1.end')).toEqual({ type: 'month', ym: '2025-09' });
+    expect(profileValue(p, 'experience.0.description')).toEqual({ type: 'text', text: 'Built the mill\nWrote a program' });
+    expect(profileValue(p, 'experience.1.description')).toBeUndefined();
+    expect(profileValue(p, 'experience.2.title')).toBeUndefined();
+    expect(profileValue(p, 'education.1.school')).toMatchObject({ type: 'text', text: 'Example University 2', exact: true });
+    expect(profileValue(p, 'education.1.degree')).toMatchObject({ text: 'Master of Science', alternatives: expect.arrayContaining(['Masters']) });
+    expect(profileValue(p, 'education.1.start')).toEqual({ type: 'month', ym: '2026-09' });
+    expect(profileValue(p, 'education.0.start')).toBeUndefined();
+    expect(profileValue(p, 'education.1.end')).toEqual({ type: 'month', ym: '2027-06' });
+    expect(profileValue(p, 'education.1.endYear')).toEqual({ type: 'text', text: '2027' });
+    expect(profileValue(p, 'education.2.school')).toBeUndefined();
+  });
+
   it('drops the country code from a phone only when it can tell where the code ends', () => {
     expect(nationalPhone('+1 415 555 0100')).toBe('415 555 0100');
     expect(nationalPhone('+1-415-555-0100')).toBe('415-555-0100');
@@ -596,6 +627,15 @@ describe('choosing among real Greenhouse options', () => {
     );
   });
 
+  it('degree on Workday (Adobe): "Bachelors" / "Masters"', () => {
+    const workday = ['High School', 'Associates', 'Bachelors', 'Masters', 'Doctorate'];
+    expect(answer('Degree', workday)).toBe('Bachelors');
+    const ms = testProfile((p) => {
+      p.education = [{ school: 'Example University 2', degree: 'M.S.', major: 'Robotics', end: '2027-06' }];
+    });
+    expect(answer('Degree', workday, ms)).toBe('Masters');
+  });
+
   it('country: United States, not a lookalike', () => {
     expect(answer('Country', ['United States Minor Outlying Islands', 'United States', 'Canada'])).toBe('United States');
     expect(answer('Country', ['United States of America', 'Canada'])).toBe('United States of America');
@@ -650,6 +690,21 @@ describe('dates for date pickers', () => {
     'Summer 1, 2027',
   ])('not a date: %s', (text) => {
     expect(parseDate(text)).toBeUndefined();
+  });
+
+  it('parts for split month / year boxes (Workday): as many parts as the text has', () => {
+    expect(textDateParts('2025-09')).toEqual({ year: 2025, month: 9 });
+    expect(textDateParts('9/2025')).toEqual({ year: 2025, month: 9 });
+    expect(textDateParts(' 2021 ')).toEqual({ year: 2021 });
+    expect(textDateParts('January 4, 2027')).toEqual({ year: 2027, month: 1, day: 4 });
+    expect(textDateParts('2025-13')).toBeUndefined();
+    expect(textDateParts('13/2025')).toBeUndefined();
+    expect(textDateParts('June 2026')).toBeUndefined();
+    expect(textDateParts('soon')).toBeUndefined();
+    const match = (value: FieldMatch['value']): FieldMatch => ({ key: 'k', value, source: 'adapter', mode: 'loose' });
+    expect(datePartsFor(match({ type: 'month', ym: '2026-05' }))).toEqual({ year: 2026, month: 5 });
+    expect(datePartsFor(match({ type: 'text', text: '2026' }))).toEqual({ year: 2026 });
+    expect(datePartsFor(match({ type: 'bool', value: true }))).toBeUndefined();
   });
 
   const startDate = (value: string) =>

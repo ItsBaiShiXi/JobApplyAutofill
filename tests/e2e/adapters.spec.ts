@@ -117,7 +117,7 @@ for (const [ats, name, hiddenUntilShown] of FIXTURES) {
 // Workday 的样式在 CDN 上、被拦掉了：下拉框旁边存选中项 id 的那个框这里看得见，adapter 本来就不收它
 const WORKDAY: [string, number][] = [
   ['adobe-my-information', 15],
-  ['adobe-my-experience', 3],
+  ['adobe-my-experience', 16], // 经历块 7 题 + 教育块 6 题 + Skills、简历、LinkedIn
   ['adobe-questions-1', 6],
   ['adobe-questions-2', 5],
   ['adobe-disclosures', 4],

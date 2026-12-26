@@ -915,7 +915,14 @@ priority 1–3，1 最高。
   - 已经传过简历（`file-upload-item-name`）就不再传；简历框只在一步里，别的步骤没有简历框不提示
   - 顺带改了规则：“check this box to confirm the statement above” 算确认类（说明里提到背景调查就留给我）；“right to work” 算工作授权
 - [ ] Workday 搜索框（`selectinput`：How Did You Hear、Skills、Field of Study）的写入：打字、回车、有下一级的分类、核对选中的小方块。要先存几页打开着下拉的页面（`save-page.js` 现在等 5 秒再存，文件名带 `-open`）；现在 Fill 遇到它报 “not supported yet”
-- [ ] 经历 / 教育的 Add 循环；分段日期输入
+- [x] 经历 / 教育的 Add 循环；分段日期输入（2026-12-25，只在 fixture 和假的页面脚本上测过，真实页面还没试）
+  - 块：每一类是 `[role=group][aria-labelledby$="-section"]`（标题 "Work Experience" / "Education"），每一块是里面的 `-panel` group，Add / Add Another 在块外面。块里认得出的题带上 `entry`（哪一类、哪一块、哪一项），题目前面加块名（"Work Experience 2: Company"）；证书、语言这些块和块里认不出的题不收
+  - 块对 profile 里的哪一条由 Fill 定（`lib/fill/entries.ts`）：写着公司 / 学校的块按名字对（不管大小写、标点和 Inc. 这类后缀，简称不算）；空块按顺序给剩下的条目；还有条目没有块才点 Add，每点一次等新的一块出来（5 秒），每一类最多 10 条。写着 profile 里没有的公司 / 学校的块不动（Workday 会留着上次在这家公司申请时填的），空着的题报 “this block is for … check it yourself”
+  - 块里的题只照 profile 填，不交给规则和 Claude；profile key 是 `experience.<第几条>.<哪一项>` / `education.<第几条>.<哪一项>`（原来的 `education.0.*` 也走这条路）。Role Description 填 bullets，一条一行。勾上 I currently work here 以后 To 那一格没了，报告里也不提
+  - 分段日期（`lib/engine/segmentedDate.ts`）：一个 role=group 里几格 spinbutton，按 aria-label（Month / Day / Year）或 aria-valuemax 认；一格一格写（原生 setter + input 事件），写完核对；页面要的那一格日期里没有（只有年份，页面要月份）就不填。块外面的日期题（问卷里的）也收，Claude 的答案也能写进去
+  - 浮层里说加了几块（"Work Experience: added 1 block from your profile"），没加上的说为什么
+  - 学位的另一种写法加了 Workday 的 "Bachelors" / "Masters"
+  - 顺带修了：FillError 的原因单独存（`reason`），以前从 message 里按第一个冒号切，题目里有冒号时原因前面会多出半截题目
 
 ## 测试与调试
 

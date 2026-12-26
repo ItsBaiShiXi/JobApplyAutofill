@@ -324,7 +324,7 @@ export function createReview(deps: ReviewDeps): Review {
         });
       } catch (err) {
         if (env.signal.aborted) return;
-        const reason = err instanceof FillError ? err.message.replace(/^\[autofill\] [^:]*: /, '') : String(err);
+        const reason = err instanceof FillError ? err.reason : String(err);
         if (!(err instanceof FillError)) console.error('[autofill] writing an answer failed', err);
         setResult(item, `Not written: ${reason}`, true);
       }
