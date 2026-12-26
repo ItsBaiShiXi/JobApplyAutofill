@@ -2,6 +2,7 @@
 // - 敏感题（规则认不出、按固定事实答的）排最前面，标“敏感”，默认不勾：要我看过、自己勾上才写
 // - Claude 说资料里没有答案的（needs input）标出来，留空、不勾；我填了就自动勾上
 // - 写之前再看一眼页面：这道题已经有别的答案（我在页面上自己填了）就不动
+// - 我几乎不改的题型（background 说的 trusted，lib/llm/trust.ts）里 high confidence 的直接写，照样列出来；敏感题永远不算
 // - 写进去的答案存进答案库，下次同样的题 Fill 直接用；和这家公司、这个岗位有关的不存（whyNotSaved）
 // - 等待时显示进度，可以停下；出错（没有 API key、网络）显示原因，可以重试
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
@@ -28,8 +29,10 @@ export type AppliedAnswer = {
   candidate: AnswerCandidate;
   /** 和 Claude 给的不一样：我改过 */
   edited: boolean;
-  /** 存进答案库（下次同样的题 Fill 直接用）；和这家公司、这个岗位有关的不存，见 whyNotSaved */
+  /** 存进答案库（下次同样的题 Fill 直接用）；和这家公司、这个岗位有关的不存，见 whyNotSaved；没经我看的也不存 */
   save: boolean;
+  /** 没等我点 Apply 直接写的 */
+  auto?: true;
 };
 
 export type ReviewDeps = {
@@ -238,6 +241,12 @@ export function createReview(deps: ReviewDeps): Review {
         reply.answers.map((a) => ({ id: a.id, needsInput: a.needsInput, confidence: a.confidence, sensitive: a.sensitive, cached: a.cached })),
       );
       showAnswers(reply.answers);
+      const trusted = new Set(reply.trusted);
+      const auto = (item: Item) => isAutomatic(item, trusted);
+      if (items.some(auto)) {
+        await apply(auto);
+        return;
+      }
     }
     render();
   }
@@ -287,14 +296,22 @@ export function createReview(deps: ReviewDeps): Review {
     item.result.classList.toggle('warn-text', warn);
   }
 
-  async function apply(): Promise<void> {
+  /** 不用我看就能写：题型信得过、Claude 很有把握、资料里有答案。敏感题不管什么题型都不行 */
+  function isAutomatic({ candidate, use }: Item, trusted: ReadonlySet<AnswerCandidate['type']>): boolean {
+    return use.checked && candidate.sensitive === undefined && !candidate.needsInput && candidate.confidence === 'high' && trusted.has(candidate.type);
+  }
+
+  /** 写勾上的；给了 auto 就只写它挑出来的那些（没等我点 Apply） */
+  async function apply(auto?: (item: Item) => boolean): Promise<void> {
     if (phase !== 'ready') return;
+    const mine = round;
     phase = 'applying';
     render();
     const done: AppliedAnswer[] = [];
     let tried = 0;
     for (const item of items) {
-      if (!item.use.checked) continue;
+      if (round !== mine) return; // 写到一半我又点了 Fill：换了一轮
+      if (!item.use.checked || (auto && !auto(item))) continue;
       tried++;
       const { field } = item.pending;
       const value = item.read();
@@ -314,7 +331,7 @@ export function createReview(deps: ReviewDeps): Review {
         const notSaved = whyNotSaved(field, item.candidate.type, round?.job ?? { company: '', title: '' });
         setResult(
           item,
-          notSaved ? `Written to the page. Not saved for next time: ${notSaved}.` : 'Written to the page and saved for next time.',
+          auto ? 'Written to the page without asking: you rarely change this kind of answer. Check it.' : notSaved ? `Written to the page. Not saved for next time: ${notSaved}.` : 'Written to the page and saved for next time.',
           false,
         );
         done.push({
@@ -322,7 +339,8 @@ export function createReview(deps: ReviewDeps): Review {
           value: written,
           candidate: item.candidate,
           edited: value !== item.candidate.answer,
-          save: notSaved === undefined,
+          save: !auto && notSaved === undefined,
+          ...(auto ? { auto: true as const } : {}),
         });
       } catch (err) {
         if (env.signal.aborted) return;
@@ -331,7 +349,10 @@ export function createReview(deps: ReviewDeps): Review {
         setResult(item, `Not written: ${reason}`, true);
       }
     }
-    message = `Wrote ${done.length} of ${plural(tried, 'answer')} to the page. Check them there before you submit.`;
+    if (round !== mine) return;
+    message = auto
+      ? `Wrote ${plural(done.length, 'answer')} without asking; ${items.length - done.length} left here to check.`
+      : `Wrote ${done.length} of ${plural(tried, 'answer')} to the page. Check them there before you submit.`;
     phase = 'ready';
     render();
     if (done.length > 0) deps.applied(done);

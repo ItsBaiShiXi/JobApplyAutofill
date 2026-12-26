@@ -18,6 +18,7 @@
 import { cleanLabel, labelFor, visibleText } from '@/lib/engine/labelFor';
 import { SELECT_INPUT } from '@/lib/engine/selectInput';
 import type { EducationSlot, ExperienceSlot, ProfileKey } from '@/lib/mapping/profileValue';
+import { saysSubmitted } from '@/lib/fill/submitWatch';
 import { atsFromUrl } from './ats';
 import { collectFields, isHiddenField, isRequired } from './collect';
 import type { AtsAdapter, EntryList, EntrySection, EntrySlot, FieldDescriptor, JobMeta } from './types';
@@ -338,6 +339,8 @@ export const workday: AtsAdapter = {
   attachedResume: (doc) =>
     squash(doc.querySelector(`${PAGE} [data-automation-id="file-upload-item-name"]`)?.textContent ?? '') || undefined,
   collectFields: collect,
+  // 成功提示弹在 Review 上面还是换掉它，没有真实样本：不看申请表还在不在，只看我点 Submit 之后新出现的字
+  submitted: saysSubmitted,
   onStepChange,
   stepName,
   entrySections,

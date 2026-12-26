@@ -2,14 +2,14 @@ import { test as base, chromium, type BrowserContext, type Page } from '@playwri
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const EXTENSION_PATH = fileURLToPath(new URL('../../.output/chrome-mv3', import.meta.url));
+export const EXTENSION_PATH = fileURLToPath(new URL('../../.output/chrome-mv3-e2e', import.meta.url));
 
 export const test = base.extend<{ context: BrowserContext; extensionId: string }>({
   // 每个测试一个全新的浏览器 profile，加载构建好的扩展
   // eslint-disable-next-line no-empty-pattern -- Playwright 要求第一个参数用解构写法
   context: async ({}, use) => {
     if (!existsSync(`${EXTENSION_PATH}/manifest.json`)) {
-      throw new Error(`Extension is not built: run "npm run build" first (${EXTENSION_PATH})`);
+      throw new Error(`Extension is not built: run "npm run e2e" (it builds first) (${EXTENSION_PATH})`);
     }
     const context = await chromium.launchPersistentContext('', {
       channel: 'chromium', // 新版 headless，支持加载扩展

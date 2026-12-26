@@ -54,6 +54,11 @@ export async function isGranted(tabId: number | undefined, origin: string): Prom
   return grants[String(tabId)]?.includes(origin) ?? false;
 }
 
+/** 还有哪个标签页上挂着 Generic 兜底（扩展这时不自己重新加载，selfUpdate.ts） */
+export async function hasGrants(): Promise<boolean> {
+  return Object.keys(await grantsItem.getValue()).length > 0;
+}
+
 /** 标签页关了：忘掉它 */
 export async function forgetTab(tabId: number): Promise<void> {
   const grants = { ...(await grantsItem.getValue()) };

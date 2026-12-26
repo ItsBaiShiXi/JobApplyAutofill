@@ -106,6 +106,11 @@ export interface AtsAdapter {
   onStepChange?(doc: Document, cb: () => void): () => void;
   /** 多步表单现在是哪一步（"My Experience"）：投递记录按步分开存，这一步再 Fill 只换掉这一步的结果 */
   stepName?(doc: Document): string | undefined;
+  /**
+   * 页面现在显示着“提交成功”（网址不变的 Ashby、Workday）：我点了 Submit 之后靠它把岗位标成 submitted（lib/fill/submitWatch.ts）。
+   * 不设的按通用的办法认：出现了成功的字、而且申请表不见了
+   */
+  submitted?(doc: Document): boolean;
   /** 要点 Add 才出现输入块的经历 / 教育（Workday）：Fill 按 profile 的条数补够块再填 */
   entrySections?(doc: Document): EntrySection[];
 }

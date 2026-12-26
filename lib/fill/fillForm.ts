@@ -61,6 +61,8 @@ export type FieldResult = {
   restored?: true;
   /** Claude 答的、我在 Review 里确认后写进去的（status 是 filled） */
   answered?: true;
+  /** answered 里没经我看、直接写进去的（lib/llm/trust.ts） */
+  auto?: true;
   /** 同意类题是哪一种；选了“同意”的 match.source 是 'consent' */
   consent?: ConsentKind;
   /**

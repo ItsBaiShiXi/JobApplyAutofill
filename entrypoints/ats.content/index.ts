@@ -4,12 +4,16 @@ import { detectAdapter } from '@/lib/adapters';
 import { pageSaver, watchForPages } from '@/lib/capture/attach';
 import { problemsOf } from '@/lib/capture/problems';
 import { waitFor } from '@/lib/engine/waitFor';
-import { reportConfirmation } from '@/lib/fill/submitted';
+import { waitForQuiet } from '@/lib/fill/quiet';
+import { reportConfirmation, reportSubmitted } from '@/lib/fill/submitted';
+import { watchSubmission } from '@/lib/fill/submitWatch';
 import { createOverlayUi, keepAttached, listenForShortcut } from '@/lib/overlay/attach';
 import { jobKey } from '@/utils/ids';
 
 // 检测 ATS → 等申请表出来 → 挂 Shadow DOM 浮层 → 等我点 Fill（PLAN「填表主流程」）。
+// 从队列打开的岗位不等我点：页面消停以后自己按一次 Fill（设置里能关）。
 // 提交后跳到确认页（Greenhouse 的 /confirmation、Lever 的 /thanks）：报告给 background，岗位标成 submitted。
+// 网址不变的（Ashby、Workday）：我点了 Submit 之后看页面上有没有提交成功的提示。
 // allFrames：公司官网内嵌的 Greenhouse iframe 里也跑；浮层只挂在有申请表的那个 frame 里。
 // 多步表单（Workday，各步网址不变）：adapter.onStepChange 说换了一步就重新挂浮层；这个岗位在这一页上点过 Fill 的，
 // 新的一步出来后自动再填一次。Next 永远由我点。
@@ -69,7 +73,11 @@ export default defineContentScript({
       if (mine !== round) return;
       ui.mount();
       mounted = true;
-      if (!autoFill) return;
+      if (!autoFill) {
+        await waitForQuiet(ctx, document);
+        if (mine === round && mounted) await ui.mounted?.fillIfQueued();
+        return;
+      }
       // 新的一步是一块一块画出来的：等它画完再填（Fill 自己也会再扫几遍后来才出现的题）
       await new Promise<void>((resolve) => ctx.setTimeout(() => resolve(), STEP_SETTLE_MS));
       if (mine !== round || !mounted) return;
@@ -80,6 +88,7 @@ export default defineContentScript({
     keepAttached(ctx, ui, () => mounted);
     watchForPages(ctx, ui, savePage, () => mounted, adapter);
     listenForShortcut(ctx, ui, () => mounted); // Alt+Shift+F
+    watchSubmission({ env: ctx, doc: document, adapter, onSubmitted: (url) => reportSubmitted(url) });
     ctx.addEventListener(window, 'wxt:locationchange', (event) => void mountWhenFormAppears(event.newUrl.href));
     if (adapter.onStepChange) {
       const stop = adapter.onStepChange(document, () => {

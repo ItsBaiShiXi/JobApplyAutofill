@@ -2,6 +2,8 @@ import { handleAnswerPort } from '@/lib/background/answerPort';
 import { handleCommand } from '@/lib/background/commands';
 import { forgetTab } from '@/lib/background/fillPage';
 import { handleMessage } from '@/lib/background/handleMessage';
+import { exportPagesIfDue } from '@/lib/background/autoExport';
+import { reloadIfRebuilt } from '@/lib/background/selfUpdate';
 import { refreshPagesBadge } from '@/lib/capture/badge';
 
 // 消息路由；LLM 答题走长连接端口（Phase 3）；快捷键 Alt+Shift+F / Alt+Shift+J（lib/background/commands.ts）。
@@ -22,7 +24,18 @@ export default defineBackground(() => {
     handleCommand(command, tab).catch((err: unknown) => console.error('[autofill] shortcut failed', command, err));
   });
   // 标签页关了，忘掉在上面点过的 “Fill this page”
-  browser.tabs.onRemoved.addListener((tabId) => void forgetTab(tabId));
+  browser.tabs.onRemoved.addListener((tabId) => {
+    void forgetTab(tabId).then(updateIfRebuilt); // 最后一个申请页关了：正好换上新的构建
+  });
+  updateIfRebuilt();
   // 工具栏角标在浏览器重开以后就没了：按存着的页面重新算（该导出了显示 “!”，lib/capture/badge.ts）
-  refreshPagesBadge().catch((err: unknown) => console.warn('[autofill] badge not updated', err));
+  // 放了一天还没导出的页面也趁这时自动导出（lib/background/autoExport.ts）
+  exportPagesIfDue()
+    .then(refreshPagesBadge)
+    .catch((err: unknown) => console.warn('[autofill] badge not updated', err));
 });
+
+/** 硬盘上有新的构建就重新加载（lib/background/selfUpdate.ts） */
+function updateIfRebuilt(): void {
+  reloadIfRebuilt().catch((err: unknown) => console.warn('[autofill] could not check for a newer build', err));
+}

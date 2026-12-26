@@ -14,6 +14,8 @@ import { collectFields, isHiddenField } from './collect';
 import type { AtsAdapter, FieldDescriptor, JobMeta } from './types';
 
 const CONTAINER = '.ashby-application-form-container';
+// 提交成功后代替申请表出现的那一块（文字是公司自己写的，容器的 class 是固定的：Ashby 给公司写自定义 CSS 用）
+const SUCCESS = '.ashby-application-form-success-container';
 const ENTRY = `${CONTAINER} [data-field-path]`;
 const TITLE = '.ashby-application-form-question-title';
 const DESCRIPTION = '.ashby-application-form-question-description';
@@ -125,4 +127,5 @@ export const ashby: AtsAdapter = {
   resumeInput: (doc) =>
     doc.querySelector<HTMLInputElement>(`${CONTAINER} [data-field-path="_systemfield_resume"] input[type=file]`),
   collectFields: collect,
+  submitted: (doc) => doc.querySelector(SUCCESS) !== null,
 };

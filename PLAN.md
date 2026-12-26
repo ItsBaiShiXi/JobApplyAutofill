@@ -48,7 +48,7 @@ Dec 7, 2026 · @sz
 | UI | React + Tailwind（`@wxt-dev/module-react`） | 只用在 popup、options、side panel |
 | 存储 | WXT storage（`local:` 前缀）+ IndexedDB（`idb`） | profile 和简历（base64）放 storage.local，content script 能直接读；队列、投递记录和 API key 放扩展自己的 IndexedDB，content script 读不到 |
 | LLM | Claude API（官方 SDK `@anthropic-ai/sdk`，流式，只从 background 发出） | key 不暴露给页面；SDK 只打进 background.js，content script 里没有 |
-| 测试 | Vitest（配 WXT 的测试插件）+ Playwright（加载 `.output/chrome-mv3`） | 单元测字段匹配，E2E 测真实表单 fixture |
+| 测试 | Vitest（配 WXT 的测试插件）+ Playwright（加载 `.output/chrome-mv3-e2e`，和日常用的构建分开） | 单元测字段匹配，E2E 测真实表单 fixture |
 
 目录结构：
 
@@ -129,7 +129,8 @@ export default defineConfig({
   manifest: {
     name: "Apply Autofill",
     // activeTab：我点工具栏图标时临时放行当前标签页，“Fill this page” 靠它注入 Generic 兜底
-    permissions: ["storage", "unlimitedStorage", "tabs", "sidePanel", "scripting", "activeTab"],
+    // downloads、offscreen：存下来的页面和 applications.csv 自动写进下载文件夹
+    permissions: ["storage", "unlimitedStorage", "tabs", "sidePanel", "scripting", "activeTab", "downloads", "offscreen"],
     host_permissions: [
       "https://boards.greenhouse.io/*", "https://job-boards.greenhouse.io/*",
       "https://jobs.lever.co/*", "https://jobs.ashbyhq.com/*",
@@ -782,10 +783,28 @@ export const sensitiveCategory = (label: string): SensitiveCategory | undefined 
 | --- | --- | --- |
 | L0 全审阅 | 默认 | 所有 LLM 答案进 Review，我点 Apply answers 才写入 |
 | L1 答案库直填 | Phase 3 就开（已完成） | 归一化 label 命中答案库的题直接写入，浮层里列在 “From your saved answers”（敏感题列在 “Sensitive answers”） |
-| L2 按题型自动 | 某题型累计确认 ≥ 20 条，且最近 20 条修改率 < 10% | 该题型 confidence ≥ 0.8 的答案直接写入；低置信和 `needs_input` 仍然进 Review |
+| L2 按题型自动（2026-12-26 完成，设置里能关） | 某题型累计确认 ≥ 20 条，且最近 20 条修改率 < 10% | 该题型 confidence ≥ 0.8 的答案直接写入；低置信和 `needs_input` 仍然进 Review |
 | 敏感题 | 一直如此 | 规则认得出的（美国公民、不需要 sponsorship、EEO）直接自动填，不进 Review；规则认不出的交给 LLM，但永远进 Review，不受 L2 影响；薪资期望每次手填。提交前我仍然要看一遍整页 |
 
-阈值放在 options 页里可调。哪个题型修改率回升，就自动降回 L0。
+哪个题型修改率回升，就自动降回 L0。阈值写在 `lib/llm/trust.ts`，没放进 options 页。
+
+L2 的实现（`lib/llm/trust.ts`，background 算好随答案一起给浮层）：
+- 直接写进去的列在 “Written by Claude without asking: check them”，不存进答案库（没经我看过）
+- 直接写进去的，要等这个岗位提交了才算“确认过”；我点 Next / Submit 之前在页面上改掉的，记录里改成 `edited`，算进修改率。经 Review 写进去、后来在页面上改掉的也一样
+
+**不用我点的事**（2026-12-26，设置页 “Automation”，`utils/storage.ts` 的 `Automation`）。Next / Submit 不在里面，永远由我点：
+
+| 开关 | 默认 | 行为 |
+| --- | --- | --- |
+| Fill jobs I open from the queue | 开 | 从队列打开、还没填过的岗位，页面消停 1.2 秒后自己按 Fill（`lib/fill/quiet.ts`：等页面自己的重画过去）。自己逛到的申请页不自动填：Fill 会上传简历，得是我决定要投的。这个岗位已经交过、同一家公司投得太多时不自动填，先让我看提醒。Workday 填过几步后刷新或重新登录，12 小时内接着自动填 |
+| Open the next job after I submit one | 关 | 队列里的岗位标成 submitted 后打开下一个。默认关：打开就会自动填，等于我没点就把简历传给下一家 |
+| Save answers I type in 2 or more applications | 开 | 同样的答案在 2 次申请里填过，直接进答案库；只填过一次的照样在 side panel 里等 |
+| Write the kinds of answers I rarely change | 开 | 上面的 L2 |
+| Export files by themselves | 开 | 见「测试与调试 → 自动存页面」 |
+
+**提交成功的识别**（`lib/fill/submitWatch.ts`）：网址会变的（Greenhouse、Lever）照旧看确认页网址；网址不变的，我点 Submit 之后的一分钟里看页面：Ashby 看固定的容器 `.ashby-application-form-success-container`；Workday 看新出现的成功提示（没有真实样本，按常见说法认）；Generic 还要求申请表不见了。点之前就有的字不算。提交后整页跳走的 Generic 网站认不出来，在 side panel 里手动标。
+
+**新构建自动生效**（`lib/background/selfUpdate.ts`）：`npm run build` 之后，扩展发现硬盘上的 manifest 构建时间更新了，就在没有申请页、也没有扩展页面开着时自己重新加载（关掉标签页、后台醒来时各看一次）。前提是 chrome://extensions 的开发者模式开着（关着的话 Chrome 本来就会停用 unpacked 扩展）。
 
 ## UI
 
@@ -922,7 +941,7 @@ priority 1–3，1 最高。
   - e2e 发现：扩展自己 `tabs.create` 开的标签页，第一个请求 Playwright 的 `context.route` 拦不到，会真的连到外网（这次连到了 Greenhouse，一个 GET，没填没交）。修法：e2e 的 Chromium 加 `--host-resolver-rules=MAP * ~NOTFOUND`，所有域名都解析不到；测试里让 side panel 先开空白页再导航过去
 - [x] 检测确认页，自动标记 submitted（2026-12-20 完成）
   - 只看网址（`lib/adapters/confirmation.ts`）：Greenhouse `/<公司>/jobs/<id>/confirmation`、内嵌 `/embed/job_app/confirmation?for=&token=`，Lever `/<公司>/<id>/thanks`。没有真的投递，格式是从搜索引擎收录的真实确认页上看的（各十几个公司，都是这个格式）；确认页上的文字公司可以自己改，不看
-  - Ashby 提交后网址不变、成功提示是公司自己写的文字，不自动认
+  - Ashby 提交后网址不变、成功提示是公司自己写的文字，不自动认（2026-12-26 改为看固定的成功容器，见“提交成功的识别”）
   - content script 在确认页上（整页跳转或站内 pushState）只报告网址；background 自己再认一遍网址、核对发送方，这个岗位经 Fill 填过（有投递记录）才把记录和队列都标成 submitted，side panel 跟着变。没在这里填过的不猜
   - side panel 的卡片加了 “Mark submitted”，手动标（Ashby、别的网站、认不出来的）；只改队列，不凭空造投递记录。原计划放在浮层里，改到 side panel：页面发来的消息不能自己说“已提交”
   - Submitted 的卡片有 “Undo submitted”（自动标的、手动标的都能撤回）：队列回到标之前的状态（`beforeSubmitted`；不知道的话，有投递记录是 filled，没有是 queued），投递记录回到 filled、去掉 submittedAt。只有扩展页面能撤回，页面发不来这种消息
@@ -983,8 +1002,9 @@ priority 1–3，1 最高。
 - 去重：按“样子”算指纹（控件、现在的值、勾没勾、展开的列表里的选项，加上哪一步和为什么存；class、随机 id 变了不算），跟已经存着的哪一份一样就不存
 - 存在扩展自己的 IndexedDB（数据库第 2 版起：`pages` 放说明，`pageHtml` 放 HTML），经 background 写，content script 不碰 IndexedDB
 - 存几份：导出过的只留最近的，总数不超过 100；没导出的不删，攒到 200 份还没导出才删最旧的（提醒以后几天没空导出也不丢）
-- 提醒：上次导出以后又存了 100 份，或者同一个 `failed` / `corrected` 问题在 3 次不同的申请里都出现了，工具栏图标上显示 “!”（鼠标放上去说为什么），side panel 的 Export 里也写着。不弹系统通知。规则不认得的题很常见（Claude 会答），不提前提醒
-- 导出：side panel → Export saved pages，下载 `apply-autofill-pages-<日期>-<时分>.json.gz`（问题汇总 + 每一份页面），导出以后提醒清掉。文件里有我填的真实信息：放进 `private/`，`node scripts/unpack-pages.ts <文件>` 拆到 `private/pages/<文件名>/`（每份一个 .html、`summary.md` 按出现在几次申请里排、`pages.json`），做成 fixture 之前照常用 `scrub-fixture.ts` 换成假数据
+- 自动导出（2026-12-26，`lib/background/autoExport.ts`）：到了下面该提醒的程度，或者没导出的里面最早的一份放了一天，扩展自己写一个文件到 下载/`apply-autofill/`，不弹窗；失败了隔一小时再试，页面不算导出过。每次有岗位标成 submitted，同一个文件夹里的 `applications.csv` 也重写一遍
+- 提醒（自动导出关着或失败了才看得到）：上次导出以后又存了 100 份，或者同一个 `failed` / `corrected` 问题在 3 次不同的申请里都出现了，工具栏图标上显示 “!”（鼠标放上去说为什么），side panel 的 Export 里也写着。不弹系统通知。规则不认得的题很常见（Claude 会答），不提前提醒
+- 导出：side panel → Export saved pages，下载 `apply-autofill-pages-<日期>-<时分>.json.gz`（问题汇总 + 每一份页面），导出以后提醒清掉。文件里有我填的真实信息：`npm run pages` 自己去下载文件夹里找还没拆过的，拆到 `private/pages/<文件名>/`（每份一个 .html、`summary.md`、`pages.json`），再把所有拆过的汇总成 `private/pages/SUMMARY.md`，按出现在几次申请里排；做成 fixture 之前照常用 `scrub-fixture.ts` 换成假数据
 - 设置 → Saved pages 可以关（默认开）
 
 **三层测试**：
@@ -1016,7 +1036,7 @@ priority 1–3，1 最高。
 | LLM 编造经历或数字 | 面试时露馅，或者背调出问题 | prompt 限定只能用 profile 和简历里的内容；不确定就返回 `needs_input`；所有答案先进 Review 再写入 |
 | 工作授权 / sponsorship 答错 | 被直接筛掉，或者事后 offer 被撤回 | 规则优先，取值来自 profile.workAuth；规则认不出的交给 LLM 时只给固定事实，并强制进 Review、标“敏感”；选项匹配有歧义就放弃 |
 | 同一家公司投多个岗位 / 重复投递 | 招聘方观感差，部分公司限制投递数量 | 导入时按 URL 去重；按公司名统计 30 天内的投递数，超过 3 个时在浮层里警告 |
-| 网站 ToS / 反自动化 | 账号被限制 | 不自动提交、不碰 CAPTCHA、不做无人值守的批量操作；每次填表都由我手动触发 |
+| 网站 ToS / 反自动化 | 账号被限制 | 不自动提交、不碰 CAPTCHA、不做无人值守的批量操作；只填我自己点 Fill、或自己从队列打开的岗位，每一份都由我提交 |
 | API key 泄露 | 被盗刷 | key 存扩展自己的 IndexedDB（content script 读不到），只在 background 里使用；在 Anthropic Console 里设月度花费上限 |
 | 个人信息泄露 | 隐私风险 | profile 只存在本地；`host_permissions` 只列需要的域名；不加任何遥测；导出的 JSON 备份不要提交到公开仓库 |
 | ATS 改版导致选择器失效 | 填表静默失败 | 每次填表都写 `unfilledLabels`；浮层明确显示未填数量；fixture 测试定期重跑 |
@@ -1050,7 +1070,7 @@ Chrome MV3 扩展（WXT + React + TypeScript），在 ATS 申请页自动填表�
 - npm run dev    # wxt：自动打开已加载扩展的 Chrome，热更新
 - npm run build  # 产物在 .output/chrome-mv3
 - npm test       # vitest
-- npm run e2e    # playwright，加载 .output/chrome-mv3
+- npm run e2e    # playwright，加载 .output/chrome-mv3-e2e
 
 ## 约定
 - TypeScript strict，不用 any

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { exportApplicationsCsv } from '@/lib/background/autoExport';
 import { onQueueChange } from '@/lib/queue/changes';
 import { CSV_FILE_NAME, applicationsCsv } from '@/lib/queue/exportCsv';
 import { parseJobsFile, type ImportError } from '@/lib/queue/importJobs';
@@ -307,6 +308,7 @@ function JobCard({
             onClick={() =>
               void run(async () => {
                 await markSubmitted(item.url, { onlyFilled: false });
+                void exportApplicationsCsv();
                 return { tone: 'ok', text: `Marked submitted: ${name}.` };
               })
             }
@@ -321,6 +323,7 @@ function JobCard({
             onClick={() =>
               void run(async () => {
                 const restored = await undoSubmitted(item.url);
+                void exportApplicationsCsv();
                 return restored
                   ? { tone: 'ok', text: `${name}: back to ${STATUS_LABEL[restored]}.` }
                   : { tone: 'info', text: `${name} was not marked submitted.` };

@@ -8,7 +8,7 @@
 
 import type { AtsAdapter, FieldDescriptor, JobMeta } from '@/lib/adapters/types';
 import { pickResume, type ResumeChoice } from '@/lib/docs/pickResume';
-import { agreeTo, fillForm, type FieldResult, type FillReport } from '@/lib/fill/fillForm';
+import { agreeTo, currentValue, fillForm, type FieldResult, type FillReport } from '@/lib/fill/fillForm';
 import { toFillRecord, type LlmAnswerRecord } from '@/lib/fill/record';
 import { answersToLearn, type LearnResult } from '@/lib/learn/learn';
 import type { AskOptions } from '@/lib/llm/ask';
@@ -54,6 +54,11 @@ export type Overlay = {
    * 和我点 Fill 一样（剩下的题照样问 Claude）
    */
   pressFill(): Promise<void>;
+  /**
+   * 从队列打开的岗位（background 说的 autoFill）：不等我点，自己按一次 Fill。我已经按过、没有 profile，
+   * 或者有该我先看的提醒（这个岗位交过、同一家公司投得太多）就不动
+   */
+  fillIfQueued(): Promise<void>;
   /** 宿主被页面拿掉又挂回去之后调用：popover 被移出文档时浏览器会关掉它，我没关过就重新打开 */
   reattached(): void;
   /** 正在填、正在点开下拉读选项、或者正在写 Claude 的答案：这时页面上展开的列表不是我点开的 */
@@ -68,6 +73,7 @@ type State = {
   resumes: DocMeta[];
   choice: ResumeChoice | undefined;
   chosenByMe: boolean; // 我手动改过下拉框
+  autoFill: boolean; // 从队列打开的，不用等我点 Fill
   busy: boolean;
   report: FillReport | undefined;
   error: string | undefined;
@@ -90,6 +96,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     resumes: [],
     choice: undefined,
     chosenByMe: false,
+    autoFill: false,
     busy: false,
     report: undefined,
     error: undefined,
@@ -304,7 +311,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       return state.report.fields.map((r) => ({
         field: r.field,
         state: r.answered ? 'answered' : r.status,
-        tip: fieldTip(r.field.label, r.answered ? 'answered' : r.status, { key: r.match?.key, reason: r.reason }),
+        tip: fieldTip(r.field.label, r.answered ? 'answered' : r.status, { key: r.match?.key, reason: r.reason, auto: r.auto }),
       }));
     }
     // 还没 Fill：只标出认出来的题，和规则会把它当成哪个 profile key
@@ -342,29 +349,30 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   async function refresh(): Promise<void> {
     if (state.busy) return;
     const { company } = adapter.getJobMeta(doc);
-    const [profile, docs, queuedResume, history] = await Promise.all([
+    const [profile, docs, queued, history] = await Promise.all([
       deps.loadProfile(),
       deps.listResumes(),
-      queuedResumeId(),
+      queueInfo(),
       companyHistory(company),
     ]);
     if (env.signal.aborted || state.busy) return;
     state.job = adapter.getJobMeta(doc);
     state.profile = profile;
     state.history = history;
+    state.autoFill = queued.autoFill === true;
     state.resumes = docs.filter((d) => d.kind === 'resume');
-    state.choice = pickResume(state.resumes, { title: state.job.title, ...(queuedResume ? { resumeId: queuedResume } : {}) });
+    state.choice = pickResume(state.resumes, { title: state.job.title, ...(queued.resumeId ? { resumeId: queued.resumeId } : {}) });
     renderResumes();
     render();
   }
 
-  /** 队列里给这个岗位指定的简历（经 background 查）；问不到就当没指定，照常按标题挑 */
-  async function queuedResumeId(): Promise<string | undefined> {
+  /** 队列里给这个岗位指定的简历、要不要自动 Fill（经 background 查）；问不到就当没指定：按标题挑简历，等我点 Fill */
+  async function queueInfo(): Promise<{ resumeId?: string; autoFill?: boolean }> {
     try {
       const reply = await deps.send({ type: 'queuedResume', url: doc.location.href });
-      return reply.ok ? reply.resumeId : undefined;
+      return reply.ok ? reply : {};
     } catch {
-      return undefined;
+      return {};
     }
   }
 
@@ -448,7 +456,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       const answer = byEl.get(r.field.el);
       if (!answer) return r;
       const { reason: _reason, ...rest } = r;
-      return { ...rest, status: 'filled', value: answer.value, answered: true };
+      return { ...rest, status: 'filled', value: answer.value, answered: true, ...(answer.auto ? { auto: true } : {}) };
     });
     for (const a of answers) {
       const { candidate } = a;
@@ -458,6 +466,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
         type: candidate.sensitive ? 'sensitive' : candidate.type,
         confidence: candidate.confidence,
         edited: a.edited,
+        ...(a.auto ? { auto: true } : {}),
       });
     }
     render();
@@ -470,6 +479,26 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       state.libraryError = error;
       if (!env.signal.aborted) render();
     });
+  }
+
+  /**
+   * 我点 Next / Submit 时：Claude 答的、写进页面以后我又改掉的，投递记录里记成改过。
+   * 按题型放不放开自动写（lib/llm/trust.ts）靠它，不然直接写进去的永远算“没改过”
+   */
+  function noteEditedAnswers(): void {
+    const report = state.report;
+    if (!report || state.busy) return;
+    const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+    let changed = false;
+    for (const r of report.fields) {
+      const answer = r.answered && r.field.el.isConnected ? state.llmAnswers.get(r.field.label) : undefined;
+      if (!answer) continue;
+      const now = currentValue(r.field) ?? '';
+      if (squash(now) === squash(r.value ?? '') || (answer.edited && answer.answer === now)) continue;
+      state.llmAnswers.set(r.field.label, { ...answer, answer: now, edited: true });
+      changed = true;
+    }
+    if (changed) void record(report, filledWith);
   }
 
   /** 存进答案库（经 background 写进 profile.answers）；返回出错原因 */
@@ -571,12 +600,27 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     },
     busy: () => state.busy || review.busy(),
     answersToLearn() {
+      noteEditedAnswers();
       const profile = state.profile;
       if (!profile?.ok) return undefined;
       return answersToLearn({ fields: adapter.collectFields(doc), report: state.report, profile: profile.profile, job: state.job });
     },
     reattached() {
       if (!keepClosed && panel.isConnected && !panel.matches(':popover-open')) openWithoutFocus();
+    },
+    async fillIfQueued() {
+      if (state.busy || state.report) return;
+      await refresh();
+      // refresh 是异步的：这中间我可能自己点了 Fill
+      if (!state.autoFill || state.busy || state.report || !state.profile?.ok) return;
+      if (companyNotes(state.job.company, state.history)) {
+        console.log('[autofill] from the queue, but there is a warning to read first: not filling by itself');
+        return;
+      }
+      console.log('[autofill] opened from the queue: filling');
+      keepClosed = false;
+      if (!panel.matches(':popover-open')) openWithoutFocus();
+      await fill();
     },
     async pressFill() {
       keepClosed = false;

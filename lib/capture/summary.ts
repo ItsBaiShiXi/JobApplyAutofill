@@ -56,6 +56,15 @@ export function reminderFor(pages: readonly SavedPage[]): PagesReminder | undefi
   return repeated ? { reason: 'repeat', problem: repeated } : undefined;
 }
 
+/** 没到提醒的程度，但最早的一份已经放了这么久，也自动导出：Claude 改代码时手边总有最近的页面 */
+export const EXPORT_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** 该不该自动导出（lib/background/autoExport.ts）：到了提醒的程度，或者没导出的里面最早的一份存了一天以上 */
+export function exportDue(pages: readonly SavedPage[], now: number): boolean {
+  if (reminderFor(pages)) return true;
+  return pages.some((p) => p.exportedAt === 0 && now - p.savedAt >= EXPORT_AFTER_MS);
+}
+
 export function reminderText(reminder: PagesReminder): string {
   if (reminder.reason === 'count') {
     return `${reminder.pages} pages saved since your last export. Export them so the fill rules can be fixed.`;

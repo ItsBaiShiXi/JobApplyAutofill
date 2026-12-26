@@ -1,6 +1,6 @@
 // side panel 的岗位队列在真实 Chromium 里跑一遍（side panel 页面直接在标签页里打开）：
 // 导入 JSON、按优先级排、Open next 在新标签页打开申请页（浮层用队列指定的简历）、
-// 在申请页上 Fill 之后队列自己变成 Filled（background 经 BroadcastChannel 通知）、筛选、跳过 / 放回 / 移除、重复导入。
+// 从队列打开的申请页不用点 Fill 自己填，填完队列自己变成 Filled（background 经 BroadcastChannel 通知）、筛选、跳过 / 放回 / 移除、重复导入。
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { JOB_URL, importJobs, openQueue, reactState, routeHarness, seedStorage } from './seed';
@@ -88,8 +88,7 @@ test("queue: import, Open next with the queue's resume, Fill marks it filled, fi
   await expect(robotics).toContainText('Opened · Priority 1');
   await expect(openNext).toHaveAccessibleDescription('Next: Platform Engineer at Acme');
 
-  // 在申请页上 Fill：没碰 side panel，它自己变成 Filled
-  await overlay.getByRole('button', { name: 'Fill', exact: true }).click();
+  // 从队列打开的：没点 Fill，页面消停以后自己填；没碰 side panel，它也自己变成 Filled
   await expect(overlay.getByRole('status').first()).toHaveText(/^Filled/, { timeout: 30_000 });
   await expect(robotics).toContainText('Filled · Priority 1');
   expect(await reactState(job)).toMatchObject({ resume: 'Ada_Lovelace_Resume.pdf' });

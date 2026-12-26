@@ -12,8 +12,10 @@
     "postinstall": "wxt prepare",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "wxt build && vite build -c tests/e2e/harness/vite.config.ts && playwright test",
-    "fixture": "node scripts/capture-fixture.ts"
+    "e2e": "npm run e2e:build && playwright test",
+    "e2e:build": "node scripts/build-e2e.ts",
+    "fixture": "node scripts/capture-fixture.ts",
+    "pages": "node scripts/unpack-pages.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

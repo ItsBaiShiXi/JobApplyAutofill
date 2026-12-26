@@ -61,6 +61,7 @@ function deps(answer: AnswerPortDeps['answer'] = async () => OK): AnswerPortDeps
       inputs: { model: 'claude-opus-5-5', profile: testProfile(), resumeText: '', client: {} as LlmClient },
     }),
     answer: vi.fn(answer),
+    trusted: async () => [],
     heartbeatMs: 10_000,
   };
 }

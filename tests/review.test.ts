@@ -258,6 +258,40 @@ describe('Review: Apply answers', () => {
   });
 });
 
+describe('Review: kinds of answers I rarely change', () => {
+  const trusting = (trusted: AnswerCandidate['type'][], answers = ANSWERS) => async (): Promise<AnswerReply> => ({
+    ok: true,
+    model: 'claude-opus-5-5',
+    answers,
+    skipped: [],
+    trusted,
+  });
+
+  it('writes the confident ones by itself, leaves the rest, and does not save them to the library', async () => {
+    const answers = ANSWERS.map((a) => (a.id === 'q1' ? { ...a, confidence: 'high' as const } : a));
+    const t = setup(trusting(['other'], answers));
+    await t.start();
+    expect(document.querySelector<HTMLSelectElement>('#office')?.value).toBe('Remote');
+    expect(document.querySelector<HTMLTextAreaElement>('#why')?.value).toBe(''); // 别的题型照样等我
+    expect(document.querySelector('input[name=f]:checked')).toBeNull(); // 敏感题的题型也是 other：不写
+    expect(t.applied).toEqual([[expect.objectContaining({ value: 'Remote', auto: true, save: false, edited: false })]]);
+    expect(t.status()).toBe('Wrote 1 answer without asking; 3 left here to check.');
+    expect(t.use('Preferred office')?.checked).toBe(false);
+
+    await t.click('Apply answers (1)');
+    expect(t.applied[1]).toEqual([expect.objectContaining({ value: 'Because Acme builds robots.' })]);
+    expect(t.applied[1]?.[0]).not.toHaveProperty('auto');
+  });
+
+  it('medium confidence still waits for me', async () => {
+    const t = setup(trusting(['other']));
+    await t.start();
+    expect(document.querySelector<HTMLSelectElement>('#office')?.value).toBe('');
+    expect(t.applied).toEqual([]);
+    expect(t.status()).toBe('4 answers to check; 1 needs your input.');
+  });
+});
+
 describe('Review: waiting and failures', () => {
   it('an error is shown with Try again, which asks again with the same questions', async () => {
     let first = true;

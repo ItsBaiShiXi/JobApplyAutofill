@@ -12,6 +12,8 @@ const LlmAnswerSchema = z.object({
   type: z.enum(['why_company', 'why_role', 'experience_with_x', 'availability', 'sensitive', 'other']),
   confidence: z.number().min(0).max(1),
   edited: z.boolean(),
+  /** 没经我在 Review 里看、直接写进页面的（lib/llm/trust.ts） */
+  auto: z.boolean().optional(),
 });
 
 /**
@@ -89,13 +91,18 @@ export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('openOptions') }),
   /** popup：在这个标签页上挂 Generic 兜底的浮层（只收扩展自己页面发来的） */
   z.object({ type: z.literal('fillPage'), tabId: z.number().int().nonnegative() }),
-  /** 浮层：这个岗位在队列里指定了哪份简历（队列在扩展的 IndexedDB 里，content script 读不到） */
+  /** 浮层：这个岗位在队列里指定了哪份简历、要不要自动 Fill（队列在扩展的 IndexedDB 里，content script 读不到） */
   z.object({ type: z.literal('queuedResume'), url: z.url() }),
   /**
    * 页面跳到了提交后的确认页（lib/adapters/confirmation.ts）：url 是这一页的网址。
    * background 自己再认一遍网址，这个岗位经 Fill 填过才标成 submitted
    */
   z.object({ type: z.literal('confirmationPage'), url: z.url() }),
+  /**
+   * 网址不变的网站（Ashby、Workday、Generic）：我点了 Submit，页面上出现了提交成功的提示（lib/fill/submitWatch.ts）。
+   * url 是岗位页面；同样只标经 Fill 填过的
+   */
+  z.object({ type: z.literal('submittedHere'), url: z.url() }),
   /** 浮层：这家公司最近投了几个、这个岗位是不是已经交过（投递记录在扩展的 IndexedDB 里） */
   z.object({ type: z.literal('companyHistory'), url: z.url(), company: z.string().max(300) }),
   /** Review 里我确认过、写进页面的答案存进答案库（profile.answers）；url 是岗位页面，按它核对发送方 */
@@ -132,11 +139,11 @@ export type CompanyHistory = {
 };
 
 /**
- * resumeId：queuedResume 的答案，队列里没指定就没有。submitted：confirmationPage 这次把投递记录标成了 submitted。
+ * resumeId：queuedResume 的答案，队列里没指定就没有。autoFill：也是 queuedResume 的，这个岗位该自动按 Fill。submitted：confirmationPage 这次把投递记录标成了 submitted。
  * history：companyHistory 的答案。saved：savePage 这次真的存了一份（false = 跟存着的一样，或者设置里关了）
  */
 export type Reply =
-  | { ok: true; page?: PageOutcome; resumeId?: string; submitted?: boolean; history?: CompanyHistory; saved?: boolean }
+  | { ok: true; page?: PageOutcome; resumeId?: string; autoFill?: boolean; submitted?: boolean; history?: CompanyHistory; saved?: boolean }
   | { ok: false; error: string };
 
 // ---------- background → content script（快捷键 Alt+Shift+F，lib/background/commands.ts）----------
@@ -217,7 +224,8 @@ export type AnswerCandidate = {
 export type SkippedQuestion = { id: string; reason: string };
 
 export type AnswerReply =
-  | { ok: true; model: string; answers: AnswerCandidate[]; skipped: SkippedQuestion[] }
+  /** trusted：这些题型的答案我几乎不改（lib/llm/trust.ts），high confidence 的不用等我点 Apply */
+  | { ok: true; model: string; answers: AnswerCandidate[]; skipped: SkippedQuestion[]; trusted?: AnsweredType[] }
   | { ok: false; error: string };
 
 /** background 经端口发回的消息：等待中的进度（收到的字数），和最后的结果 */

@@ -82,6 +82,12 @@ export function resultSections(report: FillReport): ResultSection[] {
       detail: value,
     },
     {
+      // 我几乎不改的题型，没等我点 Apply 就写了（lib/llm/trust.ts）
+      title: 'Written by Claude without asking: check them',
+      results: pick((r) => r.status === 'filled' && r.auto === true),
+      detail: value,
+    },
+    {
       // 选了“同意”的同意类题：自动同意的确认类，和我在面板里点了同意的仲裁协议
       title: 'Agreed: check them',
       results: pick((r) => r.status === 'filled' && r.match?.source === 'consent'),
@@ -132,8 +138,8 @@ const STATE_TEXT: Record<HighlightState, string> = {
 };
 
 /** 高亮字段的 title：题目、状态、匹配到的 profile key 或没填的原因 */
-export function fieldTip(label: string, state: HighlightState, detail?: { key?: string; reason?: string }): string {
-  const parts = [`${STATE_TEXT[state]}`];
+export function fieldTip(label: string, state: HighlightState, detail?: { key?: string; reason?: string; auto?: boolean }): string {
+  const parts = [detail?.auto ? 'answered by Claude, not checked yet' : STATE_TEXT[state]];
   if (detail?.key) parts.push(detail.key);
   if (detail?.reason) parts.push(detail.reason);
   return `${label || '(no label)'}\n[autofill] ${parts.join(' · ')}`;

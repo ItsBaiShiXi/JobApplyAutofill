@@ -35,7 +35,8 @@ export function SavePagesSection() {
       description={
         <p>
           Copies of application pages, so the fill rules can be fixed where they went wrong. They stay in this browser and
-          are never sent anywhere. Export them from the job queue panel when it asks (about every 100 pages).
+          are never sent anywhere. With “Export files by themselves” on (Automation), a file of them also lands in your
+          Downloads folder.
         </p>
       }
     >

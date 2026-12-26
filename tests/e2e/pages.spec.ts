@@ -18,6 +18,7 @@ import {
   savedProfile,
   seedPages,
   seedStorage,
+  setAutomation,
 } from './seed';
 
 const overlayOf = (page: Page) => page.getByRole('dialog', { name: 'Apply Autofill' });
@@ -87,11 +88,12 @@ test('Fill, a list I open and my Submit each save a page; Export downloads them 
   expect((await savedPages(context)).every((p) => p.exportedAt > 0)).toBe(true);
 });
 
-test('after 100 new pages the toolbar shows “!” and the panel asks for an export; exporting clears both', async ({
+test('with automatic export off, after 100 new pages the toolbar shows “!” and the panel asks for an export; exporting clears both', async ({
   context,
   page,
   extensionId,
 }) => {
+  await setAutomation(context, { exportFiles: false }); // 默认会自己导出（automation.spec.ts）
   const panel = await context.newPage();
   await openQueue(panel, extensionId); // side panel 读页面时扩展建好自己的库
   await seedPages(context, 99);

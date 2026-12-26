@@ -16,9 +16,10 @@ Chrome MV3 扩展（WXT + React + TypeScript），在 ATS 申请页自动填表�
 
 ## 命令
 - npm run dev    # wxt：自动打开已加载扩展的 Chrome，热更新
-- npm run build  # 产物在 .output/chrome-mv3
+- npm run build  # 产物在 .output/chrome-mv3；日常 Chrome 里加载的就是它，没有申请页开着时扩展自己换上新的
 - npm test       # vitest
-- npm run e2e    # 先 wxt build 和打包引擎测试页（tests/e2e/harness），再用 playwright 加载 .output/chrome-mv3（第一次运行前：npx playwright install chromium）
+- npm run pages  # 拆开扩展自动导出到 下载/apply-autofill/ 的申请页，汇总在 private/pages/SUMMARY.md（改 adapter 先看它）
+- npm run e2e    # 先构建扩展和引擎测试页（tests/e2e/harness），再用 playwright 加载 .output/chrome-mv3-e2e（第一次运行前：npx playwright install chromium）
 
 ## 约定
 - TypeScript strict，不用 any

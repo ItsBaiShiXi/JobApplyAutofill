@@ -4,6 +4,17 @@
 import { confirmedJobUrl } from '@/lib/adapters/confirmation';
 import { sendMessage, type Message, type Reply } from '@/utils/messages';
 
+/** 网址不变的网站：我点了 Submit、页面显示提交成功（submitWatch.ts），报告给 background；url 是岗位页面 */
+export function reportSubmitted(url: string, send: (message: Message) => Promise<Reply> = sendMessage): void {
+  void send({ type: 'submittedHere', url }).then(
+    (reply) => {
+      if (!reply.ok) console.warn('[autofill] submission not recorded:', reply.error);
+      else console.log(`[autofill] the page says it was submitted: ${reply.submitted ? 'marked' : 'nothing to mark'}`);
+    },
+    (error: unknown) => console.warn('[autofill] submission not recorded:', error),
+  );
+}
+
 /** 这一页是确认页就报告给 background（不等结果）；返回是不是确认页 */
 export function reportConfirmation(href: string, send: (message: Message) => Promise<Reply> = sendMessage): boolean {
   if (!confirmedJobUrl(new URL(href))) return false;

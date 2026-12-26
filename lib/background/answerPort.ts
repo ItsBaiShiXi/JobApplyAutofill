@@ -6,10 +6,11 @@
 
 import type { Browser } from 'wxt/browser';
 import { getLlmModel } from '@/lib/llm/models';
-import { getApiKey } from '@/utils/db';
-import { ANSWER_PORT, AnswerRequestSchema, type AnswerPortMessage, type AnswerReply, type AnswerRequest } from '@/utils/messages';
+import { trustedTypes } from '@/lib/llm/trust';
+import { getApiKey, listApplications } from '@/utils/db';
+import { ANSWER_PORT, AnswerRequestSchema, type AnsweredType, type AnswerPortMessage, type AnswerReply, type AnswerRequest } from '@/utils/messages';
 import { parseProfile } from '@/utils/profile';
-import { getDoc, profileItem } from '@/utils/storage';
+import { getAutomation, getDoc, profileItem } from '@/utils/storage';
 import { answerQuestions, createClient, describeError, type AnswerInputs } from './llm';
 import { speaksForJob } from './sender';
 
@@ -19,6 +20,8 @@ export type AnswerPortDeps = {
   /** 读 API key、模型、profile、简历文字；缺了就返回给我看的原因 */
   loadInputs(request: AnswerRequest): Promise<{ ok: true; inputs: Inputs } | { ok: false; error: string }>;
   answer: typeof answerQuestions;
+  /** 哪些题型可以不经 Review 直接写（设置里关了就没有） */
+  trusted(): Promise<AnsweredType[]>;
   heartbeatMs: number;
 };
 
@@ -35,7 +38,11 @@ async function loadInputs(request: AnswerRequest): Promise<{ ok: true; inputs: I
   };
 }
 
-const DEFAULT_DEPS: AnswerPortDeps = { loadInputs, answer: answerQuestions, heartbeatMs: 10_000 };
+async function trusted(): Promise<AnsweredType[]> {
+  return (await getAutomation()).applyTrusted ? trustedTypes(await listApplications()) : [];
+}
+
+const DEFAULT_DEPS: AnswerPortDeps = { loadInputs, answer: answerQuestions, trusted, heartbeatMs: 10_000 };
 
 export function handleAnswerPort(port: Browser.runtime.Port, deps: AnswerPortDeps = DEFAULT_DEPS): void {
   if (port.name !== ANSWER_PORT) return;
@@ -61,7 +68,7 @@ export function handleAnswerPort(port: Browser.runtime.Port, deps: AnswerPortDep
     }
     const loaded = await deps.loadInputs(request);
     if (!loaded.ok) return loaded;
-    return deps.answer(request, {
+    const reply = await deps.answer(request, {
       ...loaded.inputs,
       signal: controller.signal,
       onProgress: (total) => {
@@ -71,6 +78,9 @@ export function handleAnswerPort(port: Browser.runtime.Port, deps: AnswerPortDep
         post({ type: 'progress', chars });
       },
     });
+    if (!reply.ok) return reply;
+    const types = await deps.trusted().catch(() => []); // 读不出来就全部进 Review
+    return types.length > 0 ? { ...reply, trusted: types } : reply;
   }
 
   port.onMessage.addListener((raw: unknown) => {

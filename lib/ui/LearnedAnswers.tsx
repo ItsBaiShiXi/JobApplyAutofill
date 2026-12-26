@@ -81,7 +81,8 @@ export function LearnedAnswers({
       </h2>
       <p id="learned-hint" className="text-xs text-slate-500">
         Questions Fill had no answer for, or answered and you changed. Save the ones you would give again and Fill uses
-        them next time. Answers you gave in 2 or more applications are ticked.
+        them next time. An answer you give in 2 applications is saved by itself, unless you turn that off in Settings →
+        Automation.
       </p>
       <form aria-labelledby="learned-heading" aria-describedby="learned-hint" className="space-y-2" onSubmit={submit}>
         <ul className="space-y-2">

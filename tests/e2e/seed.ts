@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ApplicationRecord, SavedPage } from '@/utils/db';
+import type { Automation } from '@/utils/storage';
 import { expect } from './fixtures';
 import { samplePdf } from './samplePdf';
 
@@ -110,6 +111,16 @@ export async function seedStorage(context: BrowserContext, withProfile = true): 
     const { chrome } = globalThis as unknown as { chrome: { storage: { local: StorageLocal } } };
     return chrome.storage.local.set(data);
   }, items);
+}
+
+/** 设置页 Automation 里的开关（没给的用默认值） */
+export async function setAutomation(context: BrowserContext, automation: Partial<Automation>): Promise<void> {
+  const worker = await backgroundWorker(context);
+  await worker.evaluate((data) => {
+    type StorageLocal = { set(items: Record<string, unknown>): Promise<void> };
+    const { chrome } = globalThis as unknown as { chrome: { storage: { local: StorageLocal } } };
+    return chrome.storage.local.set({ automation: data });
+  }, automation);
 }
 
 /** storage 里存着的 profile（options 页和答案库写的那份） */
@@ -243,4 +254,61 @@ export async function badgeText(context: BrowserContext): Promise<string> {
     const { chrome } = globalThis as unknown as { chrome: { action: Action } };
     return chrome.action.getBadgeText({});
   });
+}
+
+// ---------- 假的 Claude API ----------
+
+export type ClaudeCall = { headers: Record<string, string>; body: { model: string; fallbacks?: string; output_config?: { format?: { type?: string } }; messages: { content: { text: string }[] }[] } };
+
+/**
+ * 假的 Claude API：在扩展的 background 里换掉 fetch，api.anthropic.com 的请求不出网，
+ * 按官方的流式格式（SSE）回答：选择题选最后一个选项，文字题写一句话。请求记在 __claudeCalls 里。
+ * 走的是真的 SDK：请求头、流式解析、结构化输出的解析都和真调用一样
+ */
+export async function fakeClaude(context: BrowserContext): Promise<void> {
+  const worker = await backgroundWorker(context);
+  await worker.evaluate(() => {
+    type Question = { id: string; options?: string[] };
+    const g = globalThis as unknown as { fetch: typeof fetch; __claudeCalls: unknown[] };
+    const realFetch = g.fetch.bind(globalThis);
+    g.__claudeCalls = [];
+    g.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      if (!request.url.startsWith('https://api.anthropic.com/')) return realFetch(input, init);
+      const body = JSON.parse(await request.text()) as { model: string; messages: { content: { text: string }[] }[] };
+      g.__claudeCalls.push({ headers: Object.fromEntries(request.headers), body });
+      const blocks = body.messages[0]?.content ?? [];
+      const last = blocks[blocks.length - 1]?.text ?? '';
+      const questions = JSON.parse(/<questions>\n([\s\S]*)\n<\/questions>/.exec(last)?.[1] ?? '[]') as Question[];
+      const answers = questions.map((q) => ({
+        id: q.id,
+        answer: q.options ? (q.options[q.options.length - 1] ?? '') : 'Because Acme builds robots that sort recycling.',
+        needs_input: false,
+        confidence: 'high',
+        type: q.options ? 'other' : 'why_company',
+      }));
+      const events: [string, unknown][] = [
+        [
+          'message_start',
+          {
+            type: 'message_start',
+            message: { id: 'msg_test', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 1 } },
+          },
+        ],
+        ['content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+        ['content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: JSON.stringify({ answers }) } }],
+        ['content_block_stop', { type: 'content_block_stop', index: 0 }],
+        ['message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 50 } }],
+        ['message_stop', { type: 'message_stop' }],
+      ];
+      const sse = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join('');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream', 'request-id': 'req_test' } });
+    };
+  });
+}
+
+/** 扩展发给（假的）Claude API 的请求 */
+export async function claudeCalls(context: BrowserContext): Promise<ClaudeCall[]> {
+  const worker = await backgroundWorker(context);
+  return worker.evaluate(() => (globalThis as unknown as { __claudeCalls: ClaudeCall[] }).__claudeCalls);
 }

@@ -50,7 +50,8 @@ export type ApplicationRecord = {
     answer: string;
     type: QuestionType; // 按题型统计修改率，决定 L2 放开哪些题型
     confidence: number; // 模型给的 0–1
-    edited: boolean; // 我在 Review 里改过没有
+    edited: boolean; // 我在 Review 里、或者写进页面以后改过没有
+    auto?: boolean | undefined; // 没经 Review 直接写进页面的
   }[];
   submittedAt?: number;
   status: ApplicationStatus;
