@@ -63,6 +63,11 @@ export type FieldResult = {
   answered?: true;
   /** 同意类题是哪一种；选了“同意”的 match.source 是 'consent' */
   consent?: ConsentKind;
+  /**
+   * 知道填什么，写的时候出了错（列表没打开、页面不认、简历没传上……）：多半是 adapter / 引擎要改，
+   * 自动存页面时算进要修的问题（lib/capture/problems.ts）。拿不准、留给我答的题不算
+   */
+  failed?: true;
 };
 
 export type ResumeResult =
@@ -93,6 +98,11 @@ const UPLOAD_TIMEOUT = 10_000;
 /** 填完别的题之后，最多再等页面读简历这么久（Lever 一般 5 秒左右读完） */
 const RESUME_PARSE_TIMEOUT = 10_000;
 const STILL_READING = 'the page is still reading the resume: press Fill again';
+
+/** 规则没有答案的几种原因：自动存页面时算进“规则不认得”的题（lib/capture/problems.ts） */
+export const NO_ANSWER = 'no answer in profile';
+export const NO_OPTION = 'no option matches the profile value';
+export const NO_RULE = 'sensitive: no rule for this wording';
 
 export async function fillForm(adapter: AtsAdapter, doc: Document, options: FillOptions): Promise<FillReport> {
   const wait: WaitOptions = options.signal ? { signal: options.signal } : {};
@@ -135,7 +145,11 @@ export async function fillForm(adapter: AtsAdapter, doc: Document, options: Fill
         el,
         again.status === 'filled'
           ? { ...again, restored: true }
-          : { ...again, reason: `the page changed this after reading the resume; writing it again failed: ${again.reason ?? ''}` },
+          : {
+              ...again,
+              reason: `the page changed this after reading the resume; writing it again failed: ${again.reason ?? ''}`,
+              failed: true,
+            },
       );
     }
   };
@@ -228,7 +242,7 @@ function resumeFieldResult(field: FieldDescriptor, resume: ResumeResult): FieldR
       return { field, status: 'unfilled', reason: 'resume input not found' };
     case 'unconfirmed':
     case 'error':
-      return { field, status: 'unfilled', reason: resume.reason };
+      return { field, status: 'unfilled', reason: resume.reason, failed: true };
   }
 }
 
@@ -300,8 +314,8 @@ function whyUnmatched(field: FieldDescriptor): string {
   const category = sensitiveCategory(normLabel(field.label)); // 同意类题在 fillField 里先处理了，到不了这里
   if (category === 'salary') return 'salary: fill in yourself';
   // 认得出是哪道题，只是 profile 里这一项空着（例如 gender 没填）
-  if (!category || recognizedKey(field)) return 'no answer in profile';
-  return 'sensitive: no rule for this wording';
+  if (!category || recognizedKey(field)) return NO_ANSWER;
+  return NO_RULE;
 }
 
 /**
@@ -329,11 +343,11 @@ export async function fillField(
   try {
     const value = await write(field, match, wait);
     return value === undefined
-      ? { ...base, status: 'unfilled', reason: 'no option matches the profile value' }
+      ? { ...base, status: 'unfilled', reason: NO_OPTION }
       : { ...base, status: 'filled', value };
   } catch (err) {
     if (!(err instanceof FillError)) throw err; // 取消（ctx 失效）等其他错误往上抛
-    return { ...base, status: 'unfilled', reason: err.reason };
+    return { ...base, status: 'unfilled', reason: err.reason, failed: true };
   }
 }
 
@@ -356,7 +370,7 @@ export async function agreeTo(field: FieldDescriptor, wait: WaitOptions = {}): P
       : { ...base, status: 'filled', value };
   } catch (err) {
     if (!(err instanceof FillError)) throw err;
-    return { ...base, status: 'unfilled', reason: err.reason };
+    return { ...base, status: 'unfilled', reason: err.reason, failed: true };
   }
 }
 

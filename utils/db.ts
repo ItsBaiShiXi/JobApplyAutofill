@@ -1,8 +1,10 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { KnownAts } from '@/lib/adapters/ats';
+import type { PageProblem } from '@/lib/capture/problems';
+import type { PageTrigger } from '@/lib/capture/save';
 import { companyKey, jobKey } from './ids';
 
-// 扩展自己的 IndexedDB：API key、岗位队列、投递记录。
+// 扩展自己的 IndexedDB：API key、岗位队列、投递记录、自动存下来的页面。
 // 只能在 background 和扩展页面（options / side panel / popup）里用。
 // content script 里打开的 IndexedDB 属于招聘网站，所以这里在 http(s) 页面上直接拒绝。
 
@@ -72,6 +74,33 @@ export type ApplicationInput = Omit<ApplicationRecord, 'id' | 'companyKey' | 'cr
   step?: string;
 };
 
+/**
+ * 自动存下来的一份页面（lib/capture/）：这里只放说明，HTML 单独放在 pageHtml 里（列出来、算提醒时不用读几百 KB）。
+ * exportedAt：导出过的时间，0 = 还没导出
+ */
+export type SavedPage = {
+  id: number; // 存的先后，从 1 开始
+  url: string;
+  job: string; // jobKey(url)：汇总时按它数“几次申请”
+  ats: string;
+  company: string;
+  title: string;
+  step?: string;
+  trigger: PageTrigger;
+  fingerprint: string;
+  problems: PageProblem[];
+  savedAt: number;
+  exportedAt: number;
+};
+
+export type SavedPageInput = Omit<SavedPage, 'id' | 'job' | 'savedAt' | 'exportedAt'> & { html: string };
+
+/**
+ * 存几份：导出过的只留最近的，总数不超过 keep；没导出的不删，除非超过 keepUnexported（攒到提醒以后一直没导出），
+ * 那时才删最旧的
+ */
+export const PAGE_LIMITS = { keep: 100, keepUnexported: 200 } as const;
+
 interface AutofillDB extends DBSchema {
   secrets: { key: string; value: string };
   queue: { key: string; value: QueueItem; indexes: { status: QueueStatus } };
@@ -80,10 +109,13 @@ interface AutofillDB extends DBSchema {
     value: ApplicationRecord;
     indexes: { companyKey_createdAt: [string, number]; status: ApplicationStatus };
   };
+  pages: { key: number; value: SavedPage; indexes: { fingerprint: string } };
+  /** key 是 SavedPage.id */
+  pageHtml: { key: number; value: string };
 }
 
 const DB_NAME = 'apply-autofill';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const API_KEY = 'anthropicApiKey';
 
 // 缓存的是连接，不是状态：service worker 被回收后重新打开即可
@@ -108,7 +140,13 @@ export function getDb(): Promise<IDBPDatabase<AutofillDB>> {
         apps.createIndex('companyKey_createdAt', ['companyKey', 'createdAt']);
         apps.createIndex('status', 'status');
       }
-      // 以后改结构：DB_VERSION + 1，在这里加 if (oldVersion < 2) { ... }
+      if (oldVersion < 2) {
+        // 2026-12-25：自动存页面
+        const pages = db.createObjectStore('pages', { keyPath: 'id' });
+        pages.createIndex('fingerprint', 'fingerprint');
+        db.createObjectStore('pageHtml'); // key 由调用方给（页面的 id）
+      }
+      // 以后改结构：DB_VERSION + 1，在这里加 if (oldVersion < 3) { ... }
     },
   }).catch((e: unknown) => {
     dbPromise = null; // 打开失败不缓存，下次重试
@@ -384,4 +422,76 @@ export async function renameResumeReferences(oldId: string, newId: string): Prom
 
   await tx.done;
   return counts;
+}
+
+// ---- 自动存下来的页面 ----
+
+/**
+ * 存一份页面；跟已经存着的哪一份指纹一样就不存（'duplicate'）。
+ * 存完按 PAGE_LIMITS 删旧的：先删导出过的，没导出的只在超过上限时删最旧的
+ */
+export async function savePage(input: SavedPageInput, now: number = Date.now()): Promise<'saved' | 'duplicate'> {
+  const { html, ...fields } = input;
+  const job = jobKey(fields.url); // URL 不合法会在开事务之前就抛错
+  const tx = (await getDb()).transaction(['pages', 'pageHtml'], 'readwrite');
+  const pages = tx.objectStore('pages');
+  const htmlStore = tx.objectStore('pageHtml');
+  if ((await pages.index('fingerprint').getKey(fields.fingerprint)) !== undefined) {
+    await tx.done;
+    return 'duplicate';
+  }
+  const last = await pages.openKeyCursor(null, 'prev');
+  const id = (last?.key ?? 0) + 1;
+  await pages.put({ ...fields, id, job, savedAt: now, exportedAt: 0 });
+  await htmlStore.put(html, id);
+  for (const old of pagesToDrop(await pages.getAll())) {
+    await pages.delete(old);
+    await htmlStore.delete(old);
+  }
+  await tx.done;
+  return 'saved';
+}
+
+/** 存满了要删哪几份（按 id 从旧到新给） */
+export function pagesToDrop(all: readonly SavedPage[]): number[] {
+  const oldestFirst = all.toSorted((a, b) => a.id - b.id);
+  const drop = new Set<number>();
+  let excess = oldestFirst.length - PAGE_LIMITS.keep;
+  for (const page of oldestFirst) {
+    if (excess <= 0) break;
+    if (page.exportedAt === 0) continue;
+    drop.add(page.id);
+    excess--;
+  }
+  const unexported = oldestFirst.filter((p) => p.exportedAt === 0);
+  for (const page of unexported.slice(0, Math.max(0, unexported.length - PAGE_LIMITS.keepUnexported))) drop.add(page.id);
+  return [...drop];
+}
+
+/** 所有存着的页面的说明（不带 HTML），旧的在前 */
+export async function listPages(): Promise<SavedPage[]> {
+  return (await getDb()).getAll('pages');
+}
+
+/** 还没导出的页面和它们的 HTML，旧的在前（导出用） */
+export async function pagesToExport(): Promise<{ page: SavedPage; html: string }[]> {
+  const tx = (await getDb()).transaction(['pages', 'pageHtml']);
+  const pages = (await tx.objectStore('pages').getAll()).filter((p) => p.exportedAt === 0);
+  const result: { page: SavedPage; html: string }[] = [];
+  for (const page of pages) {
+    const html = await tx.objectStore('pageHtml').get(page.id);
+    if (html !== undefined) result.push({ page, html });
+  }
+  await tx.done;
+  return result;
+}
+
+/** 导出完了：这几份标上导出的时间（之后按 PAGE_LIMITS 可以删） */
+export async function markPagesExported(ids: readonly number[], now: number = Date.now()): Promise<void> {
+  const tx = (await getDb()).transaction('pages', 'readwrite');
+  for (const id of ids) {
+    const page = await tx.store.get(id);
+    if (page && page.exportedAt === 0) await tx.store.put({ ...page, exportedAt: now });
+  }
+  await tx.done;
 }

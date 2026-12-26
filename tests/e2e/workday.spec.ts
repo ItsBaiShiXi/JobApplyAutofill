@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { applicationRecord, backgroundWorker, PROFILE, seedStorage } from './seed';
+import { applicationRecord, backgroundWorker, PROFILE, savedPages, seedStorage } from './seed';
 
 const JOB = 'https://adobe.wd5.myworkdayjobs.com/en-US/external_experienced/job/San-Jose/XMLNAME-2027-University-Graduate---Software-Engineer_R172083';
 const APPLY = `${JOB}/apply/applyManually`;
@@ -144,6 +144,26 @@ test('Workday: Fill fills My Information; the next step is filled on its own; Ne
     .poll(async () => ((await applicationRecord(context, KEY))?.steps as { step: string }[] | undefined)?.map((s) => s.step))
     .toEqual(['My Information', 'My Experience']);
   expect((await applicationRecord(context, KEY))?.unfilledLabels).toContain('My Information: State');
+});
+
+test('Workday: the page is saved with its problems after Fill, and again when I press Next myself', async ({ context, page }) => {
+  await page.goto(APPLY);
+  const panel = page.getByRole('dialog', { name: 'Apply Autofill' });
+  await panel.getByRole('button', { name: 'Fill', exact: true }).click();
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled/, { timeout: 30_000 });
+  await expect.poll(async () => (await savedPages(context)).map((p) => p.trigger)).toEqual(['fill']);
+  const [filled] = await savedPages(context);
+  expect(filled).toMatchObject({ ats: 'workday', company: 'Adobe', step: 'My Information', job: KEY });
+  // 下拉框没展开（fixture 里没有页面脚本）：算“写的时候出错”，导出时排在前面
+  const state = filled?.problems.find((p) => p.label === 'State');
+  expect(state).toMatchObject({ kind: 'failed' });
+  expect(state?.reason).toContain('the list did not open');
+
+  await countFooterClicks(page);
+  await page.locator('[data-automation-id="pageFooterNextButton"]').click();
+  await expect.poll(async () => (await savedPages(context)).map((p) => p.trigger)).toEqual(['fill', 'advance']);
+  expect((await savedPages(context))[1]).toMatchObject({ step: 'My Information', problems: [] });
+  expect(await page.evaluate(() => (window as unknown as { footerClicks: number }).footerClicks)).toBe(1); // 只有我点的那一下
 });
 
 test('Workday: without a Fill on this job, the next step only gets the panel', async ({ page }) => {

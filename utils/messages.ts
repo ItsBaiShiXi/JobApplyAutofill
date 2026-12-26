@@ -34,8 +34,30 @@ const FillRecordSchema = z.object({
 
 export type FillRecord = z.infer<typeof FillRecordSchema>;
 
+/** 一份自动存下来的页面最长多少字（Workday 一步大约 15 万字） */
+export const MAX_PAGE_HTML = 5_000_000;
+
+/** 自动存的一份页面（lib/capture/save.ts）：background 按指纹去重后存进扩展的 IndexedDB */
+const SavedPageSchema = z.object({
+  url: z.url(),
+  ats: z.string().max(40),
+  company: z.string().max(300),
+  title: z.string().max(300),
+  step: z.string().min(1).max(300).optional(),
+  trigger: z.enum(['list', 'advance', 'fill']),
+  fingerprint: z.string().min(1).max(100),
+  problems: z
+    .array(z.object({ label: z.string().max(300), reason: z.string().max(500), kind: z.enum(['failed', 'unmatched']) }))
+    .max(300),
+  html: z.string().min(1).max(MAX_PAGE_HTML),
+});
+
+export type SavedPageMessage = z.infer<typeof SavedPageSchema>;
+
 export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('recordFill'), record: FillRecordSchema }),
+  /** 自动存页面（设置里能关）：跟已经存着的一样就不存 */
+  z.object({ type: z.literal('savePage'), page: SavedPageSchema }),
   z.object({ type: z.literal('openOptions') }),
   /** popup：在这个标签页上挂 Generic 兜底的浮层（只收扩展自己页面发来的） */
   z.object({ type: z.literal('fillPage'), tabId: z.number().int().nonnegative() }),
@@ -83,10 +105,10 @@ export type CompanyHistory = {
 
 /**
  * resumeId：queuedResume 的答案，队列里没指定就没有。submitted：confirmationPage 这次把投递记录标成了 submitted。
- * history：companyHistory 的答案
+ * history：companyHistory 的答案。saved：savePage 这次真的存了一份（false = 跟存着的一样，或者设置里关了）
  */
 export type Reply =
-  | { ok: true; page?: PageOutcome; resumeId?: string; submitted?: boolean; history?: CompanyHistory }
+  | { ok: true; page?: PageOutcome; resumeId?: string; submitted?: boolean; history?: CompanyHistory; saved?: boolean }
   | { ok: false; error: string };
 
 // ---------- background → content script（快捷键 Alt+Shift+F，lib/background/commands.ts）----------

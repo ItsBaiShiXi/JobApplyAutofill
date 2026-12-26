@@ -85,6 +85,8 @@ describe('fillForm', () => {
     expect(results.get('Favorite color')).toMatchObject({ status: 'unfilled', reason: 'no answer in profile' });
     expect(results.get('Resume/CV')).toMatchObject({ status: 'unfilled', reason: 'no resume chosen' });
     expect(report.resume).toEqual({ status: 'none' });
+    // 留给我答的、规则没有答案的都不算“写的时候出错”（自动存页面时分开数）
+    expect(report.fields.filter((r) => r.failed)).toEqual([]);
 
     // 页面上真的写进去了；本来有的值、同意题、薪资题没动
     expect($<HTMLInputElement>('#first_name').value).toBe('Ada');
@@ -409,7 +411,7 @@ describe('fillField: date boxes', () => {
   it('a start date without a day is not guessed', async () => {
     const box = dateBox('text', 'MM/DD/YYYY');
     const result = await fillField(box.field, startingOn('June 2026'));
-    expect(result).toMatchObject({ status: 'unfilled', reason: '"June 2026" is not a full date (month, day and year)' });
+    expect(result).toMatchObject({ status: 'unfilled', reason: '"June 2026" is not a full date (month, day and year)', failed: true });
     expect(box.el.value).toBe('');
   });
 });

@@ -7,6 +7,7 @@ import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { createShadowRootUi, type ShadowRootContentScriptUi } from 'wxt/utils/content-script-ui/shadow-root';
 import type { AtsAdapter } from '@/lib/adapters/types';
 import { docToFile } from '@/lib/engine/uploadFile';
+import type { FillReport } from '@/lib/fill/fillForm';
 import { askForAnswers } from '@/lib/llm/ask';
 import { sendMessage, TabMessageSchema, type TabReply } from '@/utils/messages';
 import { parseProfile } from '@/utils/profile';
@@ -19,12 +20,12 @@ export type OverlayUi = ShadowRootContentScriptUi<Overlay>;
  * 建浮层（Shadow DOM，还没挂上；调 ui.mount() 才出现）。
  * css：样式文字。ats.content 用 cssInjectionMode 'ui'，WXT 自己读 CSS 文件，不用传；
  * generic.content 是按需注入的，没有固定的网址，WXT 没法把 CSS 文件开放给任意网站读，只能把样式打进脚本里传进来。
- * onFill：开始填了（多步表单记下来，下一步自动再填）
+ * onFill：开始填了（多步表单记下来，下一步自动再填）。onReport：填完了（自动存页面，连同这次的问题）
  */
 export function createOverlayUi(
   ctx: ContentScriptContext,
   adapter: AtsAdapter,
-  { css, onFill }: { css?: string; onFill?: () => void } = {},
+  { css, onFill, onReport }: { css?: string; onFill?: () => void; onReport?: (report: FillReport) => void } = {},
 ): Promise<OverlayUi> {
   return createShadowRootUi<Overlay>(ctx, {
     name: 'apply-autofill',
@@ -49,6 +50,7 @@ export function createOverlayUi(
         ask: askForAnswers,
         autoAgree: () => autoAgreeItem.getValue(),
         ...(onFill ? { onFill } : {}),
+        ...(onReport ? { onReport } : {}),
       }),
     onRemove: (overlay) => overlay?.remove(),
   });

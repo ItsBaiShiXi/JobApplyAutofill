@@ -48,6 +48,8 @@ export type Review = {
   start(round: ReviewRound): Promise<void>;
   /** 再点 Fill 之前调：停掉还在进行的提问，清空 */
   reset(): void;
+  /** 正在点开页面上的下拉读选项、或者正在把答案写进页面 */
+  busy(): boolean;
 };
 
 type Phase = 'idle' | 'reading' | 'asking' | 'failed' | 'ready' | 'applying';
@@ -341,5 +343,5 @@ export function createReview(deps: ReviewDeps): Review {
   onClick(settingsButton, deps.openSettings);
 
   render();
-  return { el, start, reset };
+  return { el, start, reset, busy: () => phase === 'reading' || phase === 'applying' };
 }

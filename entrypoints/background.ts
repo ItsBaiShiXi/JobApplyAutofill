@@ -2,6 +2,7 @@ import { handleAnswerPort } from '@/lib/background/answerPort';
 import { handleCommand } from '@/lib/background/commands';
 import { forgetTab } from '@/lib/background/fillPage';
 import { handleMessage } from '@/lib/background/handleMessage';
+import { refreshPagesBadge } from '@/lib/capture/badge';
 
 // 消息路由；LLM 答题走长连接端口（Phase 3）；快捷键 Alt+Shift+F / Alt+Shift+J（lib/background/commands.ts）。
 // 队列的打开、导入、导出在 side panel 里（lib/queue/）。
@@ -22,4 +23,6 @@ export default defineBackground(() => {
   });
   // 标签页关了，忘掉在上面点过的 “Fill this page”
   browser.tabs.onRemoved.addListener((tabId) => void forgetTab(tabId));
+  // 工具栏角标在浏览器重开以后就没了：按存着的页面重新算（该导出了显示 “!”，lib/capture/badge.ts）
+  refreshPagesBadge().catch((err: unknown) => console.warn('[autofill] badge not updated', err));
 });

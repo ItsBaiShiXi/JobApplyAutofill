@@ -42,6 +42,8 @@ export type OverlayDeps = {
   autoAgree(): Promise<boolean>;
   /** 开始填了（我点 Fill、快捷键）：多步表单（Workday）靠它决定下一步要不要自动再填 */
   onFill?(): void;
+  /** 填完了（还没问 Claude）：自动存页面时把这次的问题一起存下来（lib/capture/） */
+  onReport?(report: FillReport): void;
 };
 
 export type Overlay = {
@@ -53,6 +55,8 @@ export type Overlay = {
   pressFill(): Promise<void>;
   /** 宿主被页面拿掉又挂回去之后调用：popover 被移出文档时浏览器会关掉它，我没关过就重新打开 */
   reattached(): void;
+  /** 正在填、正在点开下拉读选项、或者正在写 Claude 的答案：这时页面上展开的列表不是我点开的 */
+  busy(): boolean;
 };
 
 type State = {
@@ -396,6 +400,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       const autoAgree = await deps.autoAgree().catch(() => false);
       const report = await fillForm(adapter, doc, { profile: profile.profile, resume, signal: env.signal, autoAgree });
       state.report = report;
+      deps.onReport?.(report);
       console.info(
         '[autofill] filled',
         fillSummary(report),
@@ -561,6 +566,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
       highlighter.remove();
       container.replaceChildren();
     },
+    busy: () => state.busy || review.busy(),
     reattached() {
       if (!keepClosed && panel.isConnected && !panel.matches(':popover-open')) openWithoutFocus();
     },

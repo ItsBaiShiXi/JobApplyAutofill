@@ -1,14 +1,16 @@
 // background 的消息处理：校验发送方和内容，再写 IndexedDB。
 // 投递记录只接受 ATS 页面（或我点过 “Fill this page” 的网站）发来的、记的是同一个站点上的岗位，别的页面不能借道写入
-// （lib/background/sender.ts）。答案库、队列里指定的简历、确认页、同公司投递历史同一条规则。LLM 答题走长连接端口，见 answerPort.ts。
+// （lib/background/sender.ts）。答案库、队列里指定的简历、确认页、同公司投递历史、自动存页面同一条规则。LLM 答题走长连接端口，见 answerPort.ts。
 
 import type { Browser } from 'wxt/browser';
 import { browser } from 'wxt/browser';
 import { confirmedJobUrl } from '@/lib/adapters/confirmation';
+import { announcePagesChange, refreshPagesBadge } from '@/lib/capture/badge';
 import { announceQueueChange } from '@/lib/queue/changes';
 import { companyHistory } from '@/lib/queue/companyHistory';
-import { getQueueItem, markSubmitted, upsertApplication } from '@/utils/db';
+import { getQueueItem, markSubmitted, savePage, upsertApplication } from '@/utils/db';
 import { MessageSchema, type Reply } from '@/utils/messages';
+import { savePagesItem } from '@/utils/storage';
 import { saveAnswers } from './answerLibrary';
 import { fillPage } from './fillPage';
 import { fromExtensionPage, speaksForJob } from './sender';
@@ -27,6 +29,15 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
       const saved = await upsertApplication(message.record);
       if (saved.queueId) announceQueueChange(); // 队列里那一条变成 filled：开着的 side panel 跟着更新
       return { ok: true };
+    }
+    case 'savePage': {
+      if (!(await speaksForJob(sender, message.page.url))) return { ok: false, error: 'the page is not the one that sent it' };
+      // 设置里关了：content script 也会先看一眼，这里再看一遍
+      if (!(await savePagesItem.getValue())) return { ok: true, saved: false };
+      if ((await savePage(message.page)) === 'duplicate') return { ok: true, saved: false };
+      announcePagesChange();
+      await refreshPagesBadge();
+      return { ok: true, saved: true };
     }
     case 'openOptions':
       await browser.runtime.openOptionsPage();

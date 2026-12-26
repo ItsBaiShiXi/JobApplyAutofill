@@ -1,12 +1,12 @@
 // e2e 共用：往扩展的 storage 里放假 profile 和两份简历，读扩展 IndexedDB 里的投递记录。
 // 都经 background service worker 做（扩展自己的 storage 和 IndexedDB，页面碰不到）。
 // 还有：把 job-boards.greenhouse.io 换成本地的 harness 申请页（不访问外网）、读 harness 的 React state、
-// 打开 side panel 的队列页、往队列里导入岗位。
+// 打开 side panel 的队列页、往队列里导入岗位、读 / 写自动存下来的页面、读工具栏角标。
 import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ApplicationRecord } from '@/utils/db';
+import type { ApplicationRecord, SavedPage } from '@/utils/db';
 import { expect } from './fixtures';
 import { samplePdf } from './samplePdf';
 
@@ -171,3 +171,76 @@ export async function applicationRecord(context: BrowserContext, url = JOB_URL):
   );
 }
 
+
+/** 扩展自己的 IndexedDB 里自动存下来的页面（只要说明，不带 HTML），旧的在前 */
+export async function savedPages(context: BrowserContext): Promise<SavedPage[]> {
+  const worker = await backgroundWorker(context);
+  return worker.evaluate(
+    () =>
+      new Promise<SavedPage[]>((resolve, reject) => {
+        const open = indexedDB.open('apply-autofill');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains('pages')) return resolve([]);
+          const all = db.transaction('pages').objectStore('pages').getAll();
+          all.onsuccess = () => resolve(all.result as SavedPage[]);
+          all.onerror = () => reject(all.error);
+        };
+      }),
+  );
+}
+
+/**
+ * 直接往扩展的 IndexedDB 里写 n 份存下来的页面（不经页面），id 从 1 开始。和 seedApplications 一样，库由扩展自己建
+ */
+export async function seedPages(context: BrowserContext, n: number): Promise<void> {
+  const worker = await backgroundWorker(context);
+  const put = () =>
+    worker.evaluate(
+      (count) =>
+        new Promise<'written' | 'no database yet'>((resolve, reject) => {
+          const open = indexedDB.open('apply-autofill');
+          open.onupgradeneeded = () => open.transaction?.abort(); // 库还不存在
+          open.onerror = () => resolve('no database yet');
+          open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction(['pages', 'pageHtml'], 'readwrite');
+            for (let id = 1; id <= count; id++) {
+              const url = `https://job-boards.greenhouse.io/acme/jobs/${100 + id}`;
+              tx.objectStore('pages').put({
+                id,
+                url,
+                job: url,
+                ats: 'greenhouse',
+                company: 'Acme',
+                title: 'Robotics Software Engineer',
+                trigger: 'advance',
+                fingerprint: `seeded-${id}`,
+                problems: [],
+                savedAt: Date.now() - 1000 * (count - id),
+                exportedAt: 0,
+              });
+              tx.objectStore('pageHtml').put(`<!doctype html><p>seeded ${id}</p>`, id);
+            }
+            tx.oncomplete = () => {
+              db.close();
+              resolve('written');
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      n,
+    );
+  await expect.poll(put, { message: 'the extension creates its IndexedDB' }).toBe('written');
+}
+
+/** 工具栏图标上的角标字（该导出存下来的页面时是 “!”） */
+export async function badgeText(context: BrowserContext): Promise<string> {
+  const worker = await backgroundWorker(context);
+  return worker.evaluate(() => {
+    type Action = { getBadgeText(details: object): Promise<string> };
+    const { chrome } = globalThis as unknown as { chrome: { action: Action } };
+    return chrome.action.getBadgeText({});
+  });
+}

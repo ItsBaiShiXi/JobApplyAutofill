@@ -1,6 +1,8 @@
 import overlayCss from '@/lib/overlay/overlay.css?inline';
 import { detectAdapter } from '@/lib/adapters';
 import { generic } from '@/lib/adapters/generic';
+import { pageSaver, watchForPages } from '@/lib/capture/attach';
+import { problemsOf } from '@/lib/capture/problems';
 import { createOverlayUi, keepAttached, listenForShortcut } from '@/lib/overlay/attach';
 import type { InjectResult } from '@/utils/messages';
 
@@ -19,9 +21,11 @@ export default defineContentScript({
     if (!generic.isApplicationForm(document)) return { status: 'no-form' };
 
     console.log('[autofill] generic form', { frame: window === window.top ? 'top' : 'iframe', url: location.href });
-    const ui = await createOverlayUi(ctx, generic, { css: overlayCss });
+    const savePage = pageSaver(generic); // 自动存页面（lib/capture/），和认得的 ATS 一样
+    const ui = await createOverlayUi(ctx, generic, { css: overlayCss, onReport: (report) => void savePage('fill', problemsOf(report)) });
     ui.mount();
     keepAttached(ctx, ui, () => true);
+    watchForPages(ctx, ui, savePage, () => true);
     listenForShortcut(ctx, ui, () => true); // Alt+Shift+F
     return { status: 'mounted', origin: location.origin };
   },

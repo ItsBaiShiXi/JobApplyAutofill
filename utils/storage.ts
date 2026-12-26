@@ -11,6 +11,12 @@ import type { Profile } from './profile';
  */
 export const autoAgreeItem = storage.defineItem<boolean>('local:autoAgree', { fallback: true });
 
+/**
+ * 自动存页面：我打开下拉列表、点 Next / Submit、Fill 填完时，把申请页存一份进扩展自己的 IndexedDB，
+ * 攒够了从 side panel 导出来改 adapter（lib/capture/）。默认开（2026-12-25 我决定的：不用每次手动跑脚本）
+ */
+export const savePagesItem = storage.defineItem<boolean>('local:savePages', { fallback: true });
+
 /** null = 还没在 options 页填过 profile */
 export const profileItem = storage.defineItem<Profile | null>('local:profile', {
   fallback: null,

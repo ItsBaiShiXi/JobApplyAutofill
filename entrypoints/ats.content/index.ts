@@ -1,6 +1,8 @@
 import '@/lib/overlay/overlay.css';
 import { atsFromUrl, ATS_MATCHES } from '@/lib/adapters/ats';
 import { detectAdapter } from '@/lib/adapters';
+import { pageSaver, watchForPages } from '@/lib/capture/attach';
+import { problemsOf } from '@/lib/capture/problems';
 import { waitFor } from '@/lib/engine/waitFor';
 import { reportConfirmation } from '@/lib/fill/submitted';
 import { createOverlayUi, keepAttached, listenForShortcut } from '@/lib/overlay/attach';
@@ -12,6 +14,7 @@ import { jobKey } from '@/utils/ids';
 // 多步表单（Workday，各步网址不变）：adapter.onStepChange 说换了一步就重新挂浮层；这个岗位在这一页上点过 Fill 的，
 // 新的一步出来后自动再填一次。Next 永远由我点。
 // 别的网站不自动挂，由我点工具栏里的 “Fill this page” 按需注入 generic.content。
+// 自动存页面（设置里能关）：我打开下拉列表、点 Next / Submit、Fill 填完时存一份，攒着以后改 adapter（lib/capture/）。
 /** 换到下一步后等这么久再自动填 */
 const STEP_SETTLE_MS = 800;
 
@@ -36,10 +39,12 @@ export default defineContentScript({
 
     // 在哪个岗位上点过 Fill（多步表单换到下一步时自动再填；换了岗位就不算）
     let filledJob: string | undefined;
+    const savePage = pageSaver(adapter);
     const ui = await createOverlayUi(ctx, adapter, {
       onFill: () => {
         filledJob = jobKey(location.href);
       },
+      onReport: (report) => void savePage('fill', problemsOf(report)),
     });
 
     // 表单是 React 渲染的，document_idle 时可能还没出来；从岗位列表点进岗位是站内跳转、页面不重新加载，
@@ -73,6 +78,7 @@ export default defineContentScript({
     };
 
     keepAttached(ctx, ui, () => mounted);
+    watchForPages(ctx, ui, savePage, () => mounted);
     listenForShortcut(ctx, ui, () => mounted); // Alt+Shift+F
     ctx.addEventListener(window, 'wxt:locationchange', (event) => void mountWhenFormAppears(event.newUrl.href));
     if (adapter.onStepChange) {

@@ -105,12 +105,13 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   ├── fill/
 │   │   ├── fillForm.ts           # 点 Fill 之后的流程：上传简历 → 找题 → 定值 → 写入，最多扫 3 遍
 │   │   └── record.ts             # FillReport → 投递记录
+│   ├── capture/                  # 自动存页面：什么时候存（watch）、存什么（serialize）、要修的问题、汇总和提醒、导出
 │   └── overlay/                  # 浮层 UI（原生 DOM）：Fill / Review / Mark submitted；highlight.ts 是 debug 高亮
 │                                 # attach.ts 挂浮层（两个 content script 共用），overlay.css 只作用于 Shadow DOM 内
 ├── utils/                        # WXT 会自动导入这里的导出
 │   ├── storage.ts                # storage.defineItem：profile、文档
 │   ├── profile.ts                # Profile 类型 + zod schema
-│   ├── db.ts                     # 扩展自己的 IndexedDB（idb）：队列、投递记录、API key
+│   ├── db.ts                     # 扩展自己的 IndexedDB（idb）：队列、投递记录、API key、自动存下来的页面
 │   └── messages.ts               # content / popup ↔ background 消息类型
 ├── fixtures/                     # 保存下来的各 ATS 表单 HTML
 └── tests/
@@ -168,7 +169,7 @@ export default defineContentScript({
 
 ## 数据模型
 
-一共四类数据：Profile（我是谁）、Documents（简历文件）、Queue（要投的岗位）、Applications（投递记录），另外还有单独存放的 API key。Profile 用 zod 定义 schema，options 页编辑，可以导出导入 JSON 备份。
+一共四类数据：Profile（我是谁）、Documents（简历文件）、Queue（要投的岗位）、Applications（投递记录），另外还有单独存放的 API key 和自动存下来的申请页（Saved pages）。Profile 用 zod 定义 schema，options 页编辑，可以导出导入 JSON 备份。
 
 **Profile**（`chrome.storage.local`，key = `profile`）：
 
@@ -287,6 +288,22 @@ type ApplicationRecord = {
 ```
 
 `unfilledLabels` 是改进 adapter 最主要的数据来源：每周把出现最多的未匹配 label 加进规则表。
+
+**Saved page**（IndexedDB store `pages` 放说明、`pageHtml` 放 HTML，2026-12-25 数据库升到第 2 版）：我投递时自动存下来的申请页，攒够了导出来改 adapter（见「测试与调试 → 自动存页面」）。
+
+```ts
+type SavedPage = {
+  id: number;                 // 存的先后，从 1 开始；pageHtml 用同一个 key
+  url: string; job: string;   // job = jobKey(url)，汇总时按它数“几次申请”
+  ats: string; company: string; title: string; step?: string;
+  trigger: "list" | "advance" | "fill";   // 我打开了列表 / 我点了 Next 或 Submit / Fill 刚填完
+  fingerprint: string;        // 页面“样子”的指纹，一样的不再存
+  problems: { label: string; reason: string; kind: "failed" | "unmatched" }[];
+  savedAt: number;
+  exportedAt: number;         // 0 = 还没导出
+};
+// IndexedDB 索引：fingerprint
+```
 
 ## 核心填表引擎
 
@@ -916,7 +933,7 @@ priority 1–3，1 最高。
   - 已经传过简历（`file-upload-item-name`）就不再传；简历框只在一步里，别的步骤没有简历框不提示
   - 投递记录按步分开存（2026-12-25 补）：以前每一步的 Fill 都把整条记录换掉，最后只剩最后一步的结果。现在 adapter 给步名（`stepName`：进度条上的名字，My Information 那一步进度条上没有名字，用这一步的标题），记录里存 `steps`，同一步再 Fill 只换掉这一步；填上的题数相加，没填的题前面带步名（"My Experience: Skills"），Claude 的答案接在一起
   - 顺带改了规则：“check this box to confirm the statement above” 算确认类（说明里提到背景调查就留给我）；“right to work” 算工作授权
-- [ ] Workday 搜索框（`selectinput`：How Did You Hear、Skills、Field of Study）的写入：打字、回车、有下一级的分类、核对选中的小方块。要先存几页打开着下拉的页面（`save-page.js` 现在等 5 秒再存，文件名带 `-open`）；现在 Fill 遇到它报 “not supported yet”
+- [ ] Workday 搜索框（`selectinput`：How Did You Hear、Skills、Field of Study）的写入：打字、回车、有下一级的分类、核对选中的小方块。要先存几页打开着下拉的页面：现在不用手动跑 `save-page.js` 了，我在真实申请页上点开这些下拉时扩展会自动存（见「测试与调试 → 自动存页面」）；现在 Fill 遇到它报 “not supported yet”
 - [x] 经历 / 教育的 Add 循环；分段日期输入（2026-12-25，只在 fixture 和假的页面脚本上测过，真实页面还没试）
   - 块：每一类是 `[role=group][aria-labelledby$="-section"]`（标题 "Work Experience" / "Education"），每一块是里面的 `-panel` group，Add / Add Another 在块外面。块里认得出的题带上 `entry`（哪一类、哪一块、哪一项），题目前面加块名（"Work Experience 2: Company"）；证书、语言这些块和块里认不出的题不收
   - 块对 profile 里的哪一条由 Fill 定（`lib/fill/entries.ts`）：写着公司 / 学校的块按名字对（不管大小写、标点和 Inc. 这类后缀，简称不算）；空块按顺序给剩下的条目；还有条目没有块才点 Add，每点一次等新的一块出来（5 秒），每一类最多 10 条。写着 profile 里没有的公司 / 学校的块不动（Workday 会留着上次在这家公司申请时填的），空着的题报 “this block is for … check it yourself”
@@ -931,6 +948,18 @@ priority 1–3，1 最高。
 核心做法是先把真实表单存成本地 fixture，开发时只对着 fixture 反复跑，不去反复点真实申请页，更不提交。
 
 **Fixture 采集**：每个 ATS 至少存 3 个不同公司的申请页。用 `npm run fixture -- <url> fixtures/<ats>/<company>.html`（内嵌 iframe 加 `--frame <iframe 地址片段>`）：无头浏览器打开页面、等表单渲染完、去掉 `<script>` 后保存，只读，不点击、不填写、不提交。手动的办法是在 DevTools Console 里运行 `scripts/save-page.js`（要登录或有人机验证的页面，比如 Workday）。Greenhouse 页面还会顺带从公开的 Job Board API（`boards-api.greenhouse.io/v1/boards/<公司>/jobs/<id>?questions=true`）存一份 `<company>.questions.json`，里面有每道题的 name、类型、是否必填和选项文字。注意：静态 HTML 里的 react-select 等组件已经没有交互逻辑，下拉选项也只在菜单打开时才在 DOM 里，所以 fixture 只用来测“找得到、认得出”，选项文字用 `.questions.json` 测，“写得进”要在真实页面上测。
+
+**自动存页面**（2026-12-25 加，`lib/capture/`）：我正常投递的时候，扩展自己把申请页存下来，攒够了导出给 Claude 改 adapter，不用每次手动跑 `save-page.js`。
+
+- 什么时候存：不定时，看事件。我点开一个下拉 / 搜索列表（或在里面打字让选项变了），列表停下来 0.7 秒后存；我点 Next / Continue / Submit 的那一下（只听，不点），页面换走之前存；Fill 填完存一份，连同这次要修的问题。Fill、Review 读选项、写答案时浮层自己点开的列表不算（只认我按键、点鼠标之后 3 秒内出现的，而且浮层这时没在点页面）；我点 Next 不管浮层忙不忙都存
+- 存什么：和 `save-page.js` 一样的 HTML（去掉 `<script>`、本扩展的浮层），输入框里现在的值写进属性（勾选、选中项、文字框），密码框的值永远不存。另记 ATS、公司、职位、哪一步、为什么存
+- 要修的问题：`failed` = 知道填什么、写的时候出错（列表没打开、页面不认、简历没传上：多半是 adapter / 引擎要改）；`unmatched` = 规则不认得、profile 里没有、选项对不上。留给我答的题（同意类、薪资、多选、上传文件）不算
+- 去重：按“样子”算指纹（控件、现在的值、勾没勾、展开的列表里的选项，加上哪一步和为什么存；class、随机 id 变了不算），跟已经存着的哪一份一样就不存
+- 存在扩展自己的 IndexedDB（数据库第 2 版：`pages` 放说明，`pageHtml` 放 HTML），经 background 写，content script 不碰 IndexedDB
+- 存几份：导出过的只留最近的，总数不超过 100；没导出的不删，攒到 200 份还没导出才删最旧的（提醒以后几天没空导出也不丢）
+- 提醒：上次导出以后又存了 100 份，或者同一个 `failed` 问题在 3 次不同的申请里都出现了，工具栏图标上显示 “!”（鼠标放上去说为什么），side panel 的 Export 里也写着。不弹系统通知。规则不认得的题很常见（Claude 会答），不提前提醒
+- 导出：side panel → Export saved pages，下载 `apply-autofill-pages-<日期>-<时分>.json.gz`（问题汇总 + 每一份页面），导出以后提醒清掉。文件里有我填的真实信息：放进 `private/`，`node scripts/unpack-pages.ts <文件>` 拆到 `private/pages/<文件名>/`（每份一个 .html、`summary.md` 按出现在几次申请里排、`pages.json`），做成 fixture 之前照常用 `scrub-fixture.ts` 换成假数据
+- 设置 → Saved pages 可以关（默认开）
 
 **三层测试**：
 

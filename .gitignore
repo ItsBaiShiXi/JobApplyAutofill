@@ -42,4 +42,5 @@ private/
 !fixtures/**/*.pdf
 !tests/**/*.pdf
 applications*.csv
+apply-autofill-pages-*.json.gz
 profile-backup*.json

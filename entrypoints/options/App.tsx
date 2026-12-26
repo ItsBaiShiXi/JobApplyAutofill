@@ -3,6 +3,7 @@ import { ApiKeySection } from './ApiKeySection';
 import { ConsentSection } from './ConsentSection';
 import { DocumentsSection } from './DocumentsSection';
 import { ProfileSection } from './ProfileSection';
+import { SavePagesSection } from '@/lib/ui/SavePagesSection';
 
 export default function App() {
   return (
@@ -14,6 +15,7 @@ export default function App() {
       <ProfileSection />
       <AnswersSection />
       <ConsentSection />
+      <SavePagesSection />
       <DocumentsSection />
       <ApiKeySection />
     </main>
