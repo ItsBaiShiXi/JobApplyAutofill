@@ -1,5 +1,6 @@
-// side panel 上的文字：状态名、导入结果、导出结果。
+// side panel 和岗位页上的文字：状态名、导入结果、导出结果。
 
+import type { KnownAts } from '@/lib/adapters/ats';
 import type { QueueImportResult, QueueItem, QueueStatus } from '@/utils/db';
 import type { ImportError } from './importJobs';
 
@@ -14,6 +15,13 @@ export const STATUS_LABEL: Record<QueueStatus, string> = {
   skipped: 'Skipped',
   error: 'Error',
 };
+
+const ATS_LABEL: Record<KnownAts, string> = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workday: 'Workday' };
+
+/** 申请页在哪：认得的写名字（浮层自己会出来），别的写域名 */
+export function siteName(item: Pick<QueueItem, 'ats' | 'url'>): string {
+  return item.ats && item.ats !== 'other' ? ATS_LABEL[item.ats] : new URL(item.url).hostname.replace(/^www\./, '');
+}
 
 /** 一次导入的结果，一行：“Added 5 · already applied 1 · already in the queue 2 · not imported 1” */
 export function importSummary(result: QueueImportResult | undefined, errors: readonly ImportError[]): string {

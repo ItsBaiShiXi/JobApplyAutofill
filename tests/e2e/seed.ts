@@ -52,6 +52,31 @@ export async function importJobs(page: Page, jobs: unknown): Promise<void> {
   });
 }
 
+type TabsApi = { create(props: { url?: string; active?: boolean }): Promise<{ id?: number }>; update(id: number, props: { url: string }): Promise<unknown> };
+
+/**
+ * 扩展自己 tabs.create 开的标签页，第一个请求 Playwright 的 context.route 拦不到（会真的连到 Greenhouse）。
+ * 测试里让 side panel 先开空白页、再导航过去：第二次导航 route 拦得到。真正的调用参数记在 __tabsCreated 里
+ */
+export async function openTabsThroughRoutes(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const g = globalThis as unknown as { chrome: { tabs: TabsApi }; __tabsCreated: unknown[] };
+    const tabs = g.chrome.tabs;
+    const create = tabs.create.bind(tabs);
+    g.__tabsCreated = [];
+    tabs.create = async (props) => {
+      g.__tabsCreated.push(props);
+      const tab = await create({ ...props, url: 'about:blank' });
+      if (tab.id !== undefined && props.url) await tabs.update(tab.id, { url: props.url });
+      return tab;
+    };
+  });
+}
+
+export async function tabsCreated(page: Page): Promise<unknown[]> {
+  return page.evaluate(() => (globalThis as unknown as { __tabsCreated: unknown[] }).__tabsCreated);
+}
+
 /** harness 申请页的 React state（页面把它印在 #state 里） */
 export async function reactState(page: Page): Promise<Record<string, unknown>> {
   return JSON.parse((await page.locator('#state').textContent()) ?? '{}') as Record<string, unknown>;

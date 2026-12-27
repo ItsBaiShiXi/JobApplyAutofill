@@ -58,6 +58,11 @@ npm run build
 2. 点 **Import jobs (JSON)…** 导入岗位，格式见 [PLAN.md](PLAN.md) 的“与 Duet 搜索 / tracker 集成”。
 3. 点 **Open next**（快捷键 Alt+Shift+J），从队列打开的申请页会自己填好。
 
+岗位还有两种进队列的办法，都在岗位页上（点工具栏图标里的 **See all jobs**，可以收藏）：
+
+- **从 Claude Duet 的网页自动读**：让 Duet 每天更新同一个 claude.ai 私人网页，把链接存进 “Jobs page from Claude Duet”。以后打开岗位页或侧边栏就会自己读，最多一小时一次。这个 Chrome 要在 claude.ai 网站上登录和 Duet 同一个账号。
+- **粘贴**：在 Duet 里复制整条职位推送，点 **Paste jobs**。
+
 提交成功后，队列里的状态一般会自己变成 Submitted；没变的话点 **Mark submitted**。投递记录自动存到 `下载/apply-autofill/applications.csv`。
 
 ## 更新

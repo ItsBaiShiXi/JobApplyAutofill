@@ -16,6 +16,7 @@ import { getAutomation, savePagesItem } from '@/utils/storage';
 import { saveAnswers } from './answerLibrary';
 import { exportApplicationsCsv, exportPagesIfDue } from './autoExport';
 import { fillPage } from './fillPage';
+import { importFeed } from './importFeed';
 import { learnAnswers } from './learnAnswers';
 import { fromExtensionPage, speaksForJob } from './sender';
 
@@ -49,6 +50,8 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
       if ((await learnAnswers(message)) > 0) announceLearnedChange();
       return { ok: true };
     }
+    case 'jobsFeed':
+      return importFeed(message.json, sender);
     case 'openOptions':
       await browser.runtime.openOptionsPage();
       return { ok: true };

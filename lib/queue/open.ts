@@ -17,6 +17,18 @@ export async function openQueueItem(item: QueueItem): Promise<QueueItem> {
   return updated ?? item;
 }
 
+/** 打开岗位页（entrypoints/jobs）；已经开着就切过去，不开第二个 */
+export async function openJobsPage(): Promise<void> {
+  const url = browser.runtime.getURL('/jobs.html');
+  const [tab] = await browser.tabs.query({ url });
+  if (tab?.id === undefined) {
+    await browser.tabs.create({ url, active: true });
+    return;
+  }
+  await browser.tabs.update(tab.id, { active: true });
+  await browser.windows.update(tab.windowId, { focused: true });
+}
+
 /** 打开队列里排第一的、还没打开过的岗位；没有了返回 undefined */
 export async function openNext(): Promise<QueueItem | undefined> {
   const next = await nextQueued();

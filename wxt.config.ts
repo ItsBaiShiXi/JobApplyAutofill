@@ -15,7 +15,8 @@ export default defineConfig({
     ...(mode === 'development' ? {} : { version_name: `${packageJson.version} built ${new Date().toISOString()}` }),
     // downloads、offscreen：存下来的页面和 applications.csv 自动写进下载文件夹（lib/background/autoExport.ts）。
     // activeTab：我点工具栏图标时临时放行当前标签页，“Fill this page” 靠它把 Generic 兜底注进没有专门 adapter 的网站
-    permissions: ['storage', 'unlimitedStorage', 'tabs', 'sidePanel', 'scripting', 'activeTab', 'downloads', 'offscreen'],
+    // clipboardRead：点 Paste jobs 时读剪贴板，不弹窗问（lib/ui/PasteJobs.tsx）
+    permissions: ['storage', 'unlimitedStorage', 'tabs', 'sidePanel', 'scripting', 'activeTab', 'downloads', 'offscreen', 'clipboardRead'],
     // 公司官网内嵌的 Greenhouse / Ashby iframe 按 iframe 自己的 URL 匹配，ATS 域名已经覆盖，不需要额外的 host 权限
     host_permissions: [...ATS_MATCHES, 'https://api.anthropic.com/*'],
     // 快捷键（lib/background/commands.ts）；chrome://extensions/shortcuts 里可以改。

@@ -1,95 +1,38 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { exportApplicationsCsv } from '@/lib/background/autoExport';
-import { onQueueChange } from '@/lib/queue/changes';
+import { useState, type ChangeEvent } from 'react';
 import { CSV_FILE_NAME, applicationsCsv } from '@/lib/queue/exportCsv';
-import { parseJobsFile, type ImportError } from '@/lib/queue/importJobs';
-import { openNext, openQueueItem } from '@/lib/queue/open';
-import { STATUSES, STATUS_LABEL, exportSummary, importErrorLines, importSummary, jobName } from '@/lib/queue/text';
-import { Button, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
+import { parseJobsFile } from '@/lib/queue/importJobs';
+import { openJobsPage } from '@/lib/queue/open';
+import { STATUSES, STATUS_LABEL, exportSummary, jobName } from '@/lib/queue/text';
+import { Button, type StatusMessage } from '@/lib/ui/components';
 import { downloadText } from '@/lib/ui/download';
+import { ImportResult } from '@/lib/ui/ImportResult';
+import { JobActions } from '@/lib/ui/JobActions';
+import { JobsFeed } from '@/lib/ui/JobsFeed';
 import { LearnedAnswers } from '@/lib/ui/LearnedAnswers';
+import { PasteHint, PasteJobs } from '@/lib/ui/PasteJobs';
 import { SavedPagesExport } from '@/lib/ui/SavedPagesExport';
 import { Keys, useShortcut } from '@/lib/ui/shortcuts';
-import {
-  compareQueue,
-  deleteQueueItem,
-  importQueue,
-  listApplications,
-  listQueue,
-  markSubmitted,
-  setQueueStatus,
-  undoSubmitted,
-  type QueueItem,
-  type QueueStatus,
-} from '@/utils/db';
+import { useQueue, type Run } from '@/lib/ui/useQueue';
+import { listApplications, type QueueItem, type QueueStatus } from '@/utils/db';
 
-// side panel：岗位队列。导入 Duet 的 JSON、按状态筛选、Open next（按优先级打开下一个，快捷键 Alt+Shift+J）、
+// side panel：岗位队列。粘贴或导入 Duet 找到的岗位、按状态筛选、Open next（按优先级打开下一个，快捷键 Alt+Shift+J）、
 // 单条打开 / 跳过 / 移除 / 标成已提交（可撤回）、导出投递记录 applications.csv、导出自动存下来的页面、
-// 确认我在申请页上自己填的答案（有待确认的才显示）。
-// 在各个标签页之间一直开着；Fill 记下投递、别处打开岗位、确认页自动标 submitted 时，
-// 经 BroadcastChannel 收到通知重新读（lib/queue/changes.ts）。
+// 确认我在申请页上自己填的答案（有待确认的才显示）。在各个标签页之间一直开着。
+// 大屏幕上看全部岗位用岗位页（entrypoints/jobs），两边共用 lib/ui/useQueue.ts。
 
 type Filter = 'all' | QueueStatus;
 
-const SKIPPABLE: ReadonlySet<QueueStatus> = new Set(['queued', 'opened', 'error']);
-/** 手动标已提交：确认页认不出来的（Ashby、别的网站）靠它；跳过的先放回队列 */
-const SUBMITTABLE: ReadonlySet<QueueStatus> = new Set(['queued', 'opened', 'filled', 'error']);
-
 export default function App() {
-  const [items, setItems] = useState<QueueItem[] | null>(null); // null = 还在读
+  const { items, next, message, errorLines, busy, run, importParsed, openNextJob, jobsHeading } = useQueue();
   const [filter, setFilter] = useState<Filter>('all');
-  const [message, setMessage] = useState<StatusMessage | null>(null);
-  const [errorLines, setErrorLines] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const jobsHeading = useRef<HTMLHeadingElement>(null);
   const openNextKeys = useShortcut('open-next');
-
-  const reload = useCallback(async () => {
-    try {
-      setItems((await listQueue()).sort(compareQueue));
-    } catch (e) {
-      setMessage({ tone: 'error', text: `Could not read the queue: ${errorMessage(e)}` });
-    }
-  }, []);
-
-  useEffect(() => {
-    void reload();
-    return onQueueChange(() => void reload());
-  }, [reload]);
-
-  /** 做完一件事：重新读；点的按钮跟着那一条消失了，焦点放到列表标题上，别掉到页面最上面 */
-  async function after(text: StatusMessage): Promise<void> {
-    setMessage(text);
-    await reload();
-    requestAnimationFrame(() => {
-      if (!document.activeElement || document.activeElement === document.body) jobsHeading.current?.focus();
-    });
-  }
-
-  async function run(action: () => Promise<StatusMessage>): Promise<void> {
-    setBusy(true);
-    try {
-      await after(await action());
-    } catch (e) {
-      setMessage({ tone: 'error', text: errorMessage(e) });
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function importFile(e: ChangeEvent<HTMLInputElement>): Promise<void> {
     const input = e.currentTarget;
     const file = input.files?.[0];
     input.value = ''; // 同一个文件改了再选一次也要触发 change
     if (!file) return;
-    setErrorLines([]);
-    await run(async () => {
-      const { jobs, errors } = parseJobsFile(await file.text());
-      const result = jobs.length > 0 ? await importQueue(jobs) : undefined;
-      setErrorLines(importErrorLines(errors));
-      const imported = (result?.added ?? 0) + (result?.alreadyApplied ?? 0);
-      return { tone: errors.length > 0 ? 'warn' : imported > 0 ? 'ok' : 'info', text: importSummary(result, errors) };
-    });
+    await importParsed(async () => parseJobsFile(await file.text()));
   }
 
   async function exportApplications(): Promise<StatusMessage> {
@@ -99,7 +42,6 @@ export default function App() {
     return { tone: records.length > 0 ? 'ok' : 'info', text: exportSummary(records.length, submitted, CSV_FILE_NAME) };
   }
 
-  const next = items?.filter((i) => i.status === 'queued')[0]; // 已经按 compareQueue 排好
   const shown = items?.filter((i) => filter === 'all' || i.status === filter) ?? [];
   const count = (status: Filter) => (status === 'all' ? (items?.length ?? 0) : (items?.filter((i) => i.status === status).length ?? 0));
 
@@ -119,14 +61,7 @@ export default function App() {
           className="w-full"
           disabled={busy || !next}
           aria-describedby="next-job"
-          onClick={() =>
-            void run(async () => {
-              const opened = await openNext();
-              return opened
-                ? { tone: 'ok', text: `Opened ${jobName(opened)}.` }
-                : { tone: 'info', text: 'Nothing left to open.' };
-            })
-          }
+          onClick={() => void openNextJob()}
         >
           Open next
         </Button>
@@ -138,7 +73,12 @@ export default function App() {
             Shortcut: <Keys keys={openNextKeys} />, from any tab
           </p>
         )}
+        <Button className="w-full" onClick={() => void openJobsPage()}>
+          See all jobs in a full page
+        </Button>
       </section>
+
+      <JobsFeed />
 
       <LearnedAnswers busy={busy} run={run} />
 
@@ -146,6 +86,8 @@ export default function App() {
         <h2 id="import-heading" className="font-medium">
           Import
         </h2>
+        <PasteJobs busy={busy} importParsed={importParsed} className="w-full" />
+        <PasteHint />
         <input
           id="import-file"
           type="file"
@@ -181,17 +123,7 @@ export default function App() {
         <SavedPagesExport busy={busy} run={run} />
       </section>
 
-      {/* 一直在页面里，内容变了读屏软件才会念 */}
-      <div role="status" className="space-y-1">
-        <Status message={message} />
-        {errorLines.length > 0 && (
-          <ul className="list-inside list-disc text-xs text-amber-700">
-            {errorLines.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <ImportResult message={message} errorLines={errorLines} />
 
       <section className="space-y-2" aria-labelledby="jobs-heading">
         <h2 id="jobs-heading" ref={jobsHeading} tabIndex={-1} className="font-medium focus:outline-none">
@@ -218,7 +150,7 @@ export default function App() {
         </search>
 
         {items !== null && items.length === 0 && (
-          <p className="text-slate-500">No jobs yet. Import the JSON file from your job search.</p>
+          <p className="text-slate-500">No jobs yet. Paste the jobs from Claude Duet, or import a JSON file.</p>
         )}
         {items !== null && items.length > 0 && shown.length === 0 && (
           <p className="text-slate-500">No jobs with this status.</p>
@@ -235,18 +167,7 @@ export default function App() {
   );
 }
 
-function JobCard({
-  item,
-  busy,
-  run,
-}: {
-  item: QueueItem;
-  busy: boolean;
-  run: (action: () => Promise<StatusMessage>) => Promise<void>;
-}) {
-  const name = jobName(item);
-  // 按钮的可见文字一样（Open、Skip……），读屏软件的按钮列表里分不清是哪一条：补上看不见的岗位名
-  const which = <span className="sr-only"> {name}</span>;
+function JobCard({ item, busy, run }: { item: QueueItem; busy: boolean; run: Run }) {
   return (
     <article className="space-y-1 rounded-md border border-slate-200 bg-white p-3 shadow-sm">
       <h3 className="font-medium">{item.title}</h3>
@@ -259,93 +180,8 @@ function JobCard({
         {item.resumeId ? ` · Resume: ${item.resumeId}` : ''}
       </p>
       {item.notes && <p className="text-xs whitespace-pre-line text-slate-600">{item.notes}</p>}
-      <footer className="flex flex-wrap gap-2 pt-1">
-        <Button
-          small
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              await openQueueItem(item);
-              return { tone: 'ok', text: `Opened ${name}.` };
-            })
-          }
-        >
-          Open{which}
-        </Button>
-        {item.status === 'skipped' ? (
-          <Button
-            small
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await setQueueStatus(item.id, 'queued');
-                return { tone: 'ok', text: `Back in the queue: ${name}.` };
-              })
-            }
-          >
-            Back to queue{which}
-          </Button>
-        ) : (
-          SKIPPABLE.has(item.status) && (
-            <Button
-              small
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  await setQueueStatus(item.id, 'skipped');
-                  return { tone: 'ok', text: `Skipped ${name}.` };
-                })
-              }
-            >
-              Skip{which}
-            </Button>
-          )
-        )}
-        {SUBMITTABLE.has(item.status) && (
-          <Button
-            small
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await markSubmitted(item.url, { onlyFilled: false });
-                void exportApplicationsCsv();
-                return { tone: 'ok', text: `Marked submitted: ${name}.` };
-              })
-            }
-          >
-            Mark submitted{which}
-          </Button>
-        )}
-        {item.status === 'submitted' && (
-          <Button
-            small
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                const restored = await undoSubmitted(item.url);
-                void exportApplicationsCsv();
-                return restored
-                  ? { tone: 'ok', text: `${name}: back to ${STATUS_LABEL[restored]}.` }
-                  : { tone: 'info', text: `${name} was not marked submitted.` };
-              })
-            }
-          >
-            Undo submitted{which}
-          </Button>
-        )}
-        <Button
-          small
-          variant="danger"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              await deleteQueueItem(item.id);
-              return { tone: 'ok', text: `Removed ${name}.` };
-            })
-          }
-        >
-          Remove{which}
-        </Button>
+      <footer className="pt-1">
+        <JobActions item={item} busy={busy} run={run} />
       </footer>
     </article>
   );

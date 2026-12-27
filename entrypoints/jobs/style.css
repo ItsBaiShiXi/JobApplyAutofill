@@ -1,0 +1,88 @@
+@import 'tailwindcss';
+
+/* 岗位表：表头滚动时留在上面；窄的时候（按表自己的宽度）每一行变成一张卡片 */
+.jobs-table-wrapper {
+  container-type: inline-size;
+}
+
+.jobs-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.jobs-table :is(th, td) {
+  padding: 0.625rem 0.75rem;
+  text-align: start;
+  vertical-align: top;
+  border-block-end: 1px solid var(--color-slate-200);
+}
+
+.jobs-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--color-slate-100);
+  white-space: nowrap;
+}
+
+/* 能排序的列：按钮占满整格，边距由按钮给 */
+.jobs-table th:has(> button) {
+  padding: 0;
+}
+
+.jobs-table th > button {
+  inline-size: 100%;
+  padding: 0.625rem 0.75rem;
+  text-align: start;
+  cursor: pointer;
+}
+
+.jobs-table th > button:hover {
+  background: var(--color-slate-200);
+}
+
+.jobs-table th > button:focus-visible {
+  outline: 2px solid var(--color-slate-900);
+  outline-offset: -2px;
+}
+
+.sort-arrow {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  visibility: hidden;
+}
+
+th[aria-sort] .sort-arrow {
+  visibility: visible;
+}
+
+th[aria-sort='descending'] .sort-arrow {
+  rotate: 180deg;
+}
+
+@container (width < 56rem) {
+  .jobs-table,
+  .jobs-table :is(tbody, tr, th, td) {
+    display: block;
+  }
+
+  .jobs-table thead {
+    display: none;
+  }
+
+  .jobs-table tr {
+    padding-block: 0.5rem;
+    border-block-end: 1px solid var(--color-slate-200);
+  }
+
+  .jobs-table :is(th, td) {
+    padding-block: 0.25rem;
+    border-block-end: 0;
+  }
+
+  .jobs-table td[data-label]::before {
+    content: attr(data-label) ': ';
+    color: var(--color-slate-500);
+  }
+}

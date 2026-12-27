@@ -63,7 +63,12 @@ const SavedPageSchema = z.object({
 
 export type SavedPageMessage = z.infer<typeof SavedPageSchema>;
 
+/** Duet 的岗位网页里那段 JSON 最长多少字 */
+export const MAX_FEED_JSON = 2_000_000;
+
 export const MessageSchema = z.discriminatedUnion('type', [
+  /** Duet 的岗位网页上读到的岗位 JSON（lib/queue/feed.ts）。是不是我存的那个网页，background 按标签页的网址判断 */
+  z.object({ type: z.literal('jobsFeed'), json: z.string().min(1).max(MAX_FEED_JSON) }),
   z.object({ type: z.literal('recordFill'), record: FillRecordSchema }),
   /** 自动存页面（设置里能关）：跟已经存着的一样就不存 */
   z.object({ type: z.literal('savePage'), page: SavedPageSchema }),

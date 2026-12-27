@@ -1,9 +1,8 @@
 // side panel 的岗位队列在真实 Chromium 里跑一遍（side panel 页面直接在标签页里打开）：
 // 导入 JSON、按优先级排、Open next 在新标签页打开申请页（浮层用队列指定的简历）、
 // 从队列打开的申请页不用点 Fill 自己填，填完队列自己变成 Filled（background 经 BroadcastChannel 通知）、筛选、跳过 / 放回 / 移除、重复导入。
-import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { JOB_URL, importJobs, openQueue, reactState, routeHarness, seedStorage } from './seed';
+import { JOB_URL, importJobs, openQueue, openTabsThroughRoutes, reactState, routeHarness, seedStorage, tabsCreated } from './seed';
 
 const LEVER_JD = 'https://jobs.lever.co/acme/1b2c3d4e-0000-4000-8000-000000000001';
 
@@ -21,31 +20,6 @@ const JOBS = [
   { url: 'javascript:alert(1)', company: 'Evil', title: 'Nope' },
   { url: `${JOB_URL}?utm_source=duet`, company: 'Acme', title: 'Robotics Software Engineer' }, // 同一个岗位
 ];
-
-type TabsApi = { create(props: { url?: string; active?: boolean }): Promise<{ id?: number }>; update(id: number, props: { url: string }): Promise<unknown> };
-
-/**
- * 扩展自己 tabs.create 开的标签页，第一个请求 Playwright 的 context.route 拦不到（会真的连到 Greenhouse）。
- * 测试里让 side panel 先开空白页、再导航过去：第二次导航 route 拦得到。真正的调用参数记在 __tabsCreated 里
- */
-async function openTabsThroughRoutes(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const g = globalThis as unknown as { chrome: { tabs: TabsApi }; __tabsCreated: unknown[] };
-    const tabs = g.chrome.tabs;
-    const create = tabs.create.bind(tabs);
-    g.__tabsCreated = [];
-    tabs.create = async (props) => {
-      g.__tabsCreated.push(props);
-      const tab = await create({ ...props, url: 'about:blank' });
-      if (tab.id !== undefined && props.url) await tabs.update(tab.id, { url: props.url });
-      return tab;
-    };
-  });
-}
-
-async function tabsCreated(page: Page): Promise<unknown[]> {
-  return page.evaluate(() => (globalThis as unknown as { __tabsCreated: unknown[] }).__tabsCreated);
-}
 
 test.beforeEach(async ({ context }) => {
   await routeHarness(context);

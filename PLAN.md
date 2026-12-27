@@ -45,7 +45,7 @@ Dec 7, 2026 · @sz
 | 扩展规范 | Manifest V3 | Chrome 现行标准；background 跑在 service worker 里 |
 | 框架 | WXT | 基于 Vite；`wxt` dev 会自动打开一个已加载扩展的浏览器并热更新；按文件约定生成 manifest；自带 storage 封装和 content script 的 Shadow DOM UI 工具；维护活跃 |
 | 语言 | TypeScript strict | adapter 多、字段多，类型能防低级错误 |
-| UI | React + Tailwind（`@wxt-dev/module-react`） | 只用在 popup、options、side panel |
+| UI | React + Tailwind（`@wxt-dev/module-react`） | 只用在 popup、options、side panel、岗位页 |
 | 存储 | WXT storage（`local:` 前缀）+ IndexedDB（`idb`） | profile 和简历（base64）放 storage.local，content script 能直接读；队列、投递记录和 API key 放扩展自己的 IndexedDB，content script 读不到 |
 | LLM | Claude API（官方 SDK `@anthropic-ai/sdk`，流式，只从 background 发出） | key 不暴露给页面；SDK 只打进 background.js，content script 里没有 |
 | 测试 | Vitest（配 WXT 的测试插件）+ Playwright（加载 `.output/chrome-mv3-e2e`，和日常用的构建分开） | 单元测字段匹配，E2E 测真实表单 fixture |
@@ -63,8 +63,11 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   └── index.ts              # defineContentScript：检测 ATS → 挂浮层 → 等用户点 Fill
 │   ├── generic.content/
 │   │   └── index.ts              # Generic 兜底：不写进 manifest，popup 的 “Fill this page” 按需注入
+│   ├── feed.content/
+│   │   └── index.ts              # Duet 的岗位网页：读里面的岗位 JSON，交给 background
 │   ├── options/                  # index.html + main.tsx：编辑 profile、上传简历、API key
 │   ├── sidepanel/                # index.html + main.tsx：队列面板 + 投递记录
+│   ├── jobs/                     # index.html + main.tsx：岗位页（jobs.html），大屏幕上看全部岗位
 │   └── popup/                    # index.html + main.tsx
 ├── lib/
 │   ├── background/
@@ -808,7 +811,7 @@ L2 的实现（`lib/llm/trust.ts`，background 算好随答案一起给浮层）
 
 ## UI
 
-UI 分四块：页内浮层是主要操作入口，side panel 管队列，options 页管资料，popup 只放快捷开关。
+UI 分五块：页内浮层是主要操作入口，side panel 管队列，岗位页在大屏幕上看全部岗位，options 页管资料，popup 只放快捷开关。
 
 | 界面 | 位置 | 功能 |
 | --- | --- | --- |
@@ -824,6 +827,7 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 - debug 高亮（`highlight.ts`）：页面里加一个 `<style>`，字段上加 `data-autofill-state` 和 `title`（题目 + 状态 + profile key / 原因），关掉时原样还原。Fill 之前标“认出来了”（紫），之后按结果：绿实线 = 填了，灰点线 = 本来有值，红虚线 = 没填；蓝色留给 Phase 3 的 LLM 答案。状态不只靠颜色，线型和 title 都不同
 - content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点（或 Fill this page 放行过的网站）发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled（submitted 由 `confirmationPage` 经 background 按网址判断，或我在 side panel 里标）；`openOptions` 打开设置页；`fillPage` 只收扩展自己页面（popup）发来的
 | Side panel | `chrome.sidePanel`，在多个标签页之间保持打开 | 队列列表（按状态筛选）；导入 JSON / CSV；"Open next" 按钮；投递记录；导出 CSV |
+| 岗位页（2026-12-26） | `jobs.html`，从 side panel 或 popup 打开（已经开着就切过去），可以收藏 | 全部岗位的表格：备注、网站、简历、状态、加进来的日期；搜索、按状态筛选（默认 To do）、按列排序；Paste jobs、Open next；每条的按钮和 side panel 共用（`lib/ui/useQueue.ts`、`JobActions.tsx`），两边开着会互相更新。开着时扩展不会自己更新（见“自己更新”的条件） |
 | Options 页 | 独立页面 | 编辑 profile（表单 + 原始 JSON 两种模式）；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
 | Popup | 工具栏图标 | Fill this page（没有专门 adapter 的网站）；今天已投数量、打开 side panel、全局启用/暂停 |
 
@@ -850,6 +854,22 @@ UI 分四块：页内浮层是主要操作入口，side panel 管队列，option
 ```
 
 导入时：按 `jobKey(url)` 去重（队列里已有的那条不动）；按 URL 推断 `ats`；已经在 applications 里的 URL 按投递记录标成 `filled` / `submitted`（原计划标 `skipped`，2026-12-20 改了：照实显示投到哪一步，Open next 照样不会再打开）。没写 `/apply` 后缀的 Lever 链接自动补上；Ashby 的 Overview 链接同样补上 `/application`。只收 http(s) 链接；坏的那条单独报出来（“Job 4: url: must be an http(s) link”），不影响别的。
+
+**粘贴导入**（2026-12-26，`lib/queue/pasteJobs.ts`）：Duet 每天的推送在它的聊天里，复制整条消息，在 side panel 或岗位页点 Paste jobs（或按 Ctrl+V）。
+
+- 认三种内容：上面的 JSON（可以包在代码块里）、从聊天里选中复制的网页格式、Markdown。
+- 一条 = 列表里的一项，链接文字是“公司 · 职位”，后面跟“【投 Version A/B】地点，薪资……”。Version A → `resume-swe`，B → `resume-robotics`；说明整段进备注。
+- 不猜：没有链接的、分不清公司和职位的单独报出来（“Job 3: no link: …”），别的照常导入。去重、校验、补申请页链接和 JSON 导入走同一段代码。
+- 复制来的 HTML 只用 DOMParser 读文字和链接，不放进页面。读剪贴板用 `clipboardRead` 权限，只在我点按钮时读。
+
+**从 Duet 的网页自动读**（2026-12-26，`lib/queue/feed.ts`）：Duet 的定时任务能不经确认更新同一个 claude.ai 私人网页，网址不变（它自己测过；Drive、GitHub、自定义 MCP、开 Claude Code 会话都不行）。
+
+- 网页里放一段 `<script type="application/json" id="jobs-data">`，内容就是上面的 JSON。
+- 我在岗位页上存一次链接（`local:jobsFeed`）。打开或切回岗位页 / side panel 时，超过一小时没读过就在后台标签页打开它，读完自己关掉，最多等 45 秒；也可以点 Read now。我自己打开那个网页也会读。
+- 网页内容在 `*.claudeusercontent.com` 的沙箱 iframe 里，`feed.content` 在那里读；不碰 claude.ai 本身，没有它的权限。
+- background 只收我存了链接的那个标签页发来的（`lib/background/importFeed.ts`）：别的 claude.ai 网页带着同样的数据也进不了队列。
+- 读过的岗位记着（`local:jobsFeedSeen`）：我移除了的不会又加回来。
+- 粘贴导入留着，读不到时用它。
 
 **给 Duet 的搜索 prompt 模板**：
 

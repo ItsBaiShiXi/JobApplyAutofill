@@ -50,31 +50,36 @@ export function parseJobsFile(text: string, now: number = Date.now()): ParsedJob
 
   const result: ParsedJobs = { jobs: [], errors: [] };
   data.forEach((raw: unknown, index) => {
-    const parsed = ImportJobSchema.safeParse(raw);
-    if (!parsed.success) {
-      const issue = parsed.error.issues[0];
-      const where = issue?.path.join('.') || 'job';
-      result.errors.push({ index, message: `${where}: ${issue?.message ?? 'invalid'}` });
-      return;
-    }
-    const job = parsed.data;
-    const url = applyUrl(job.url);
-    result.jobs.push({
-      id: jobKey(url),
-      url,
-      company: job.company,
-      title: job.title,
-      ...(job.location ? { location: job.location } : {}),
-      ats: atsFromUrl(new URL(url)) ?? 'other',
-      ...(job.resume ? { resumeId: job.resume } : {}),
-      priority: job.priority ?? DEFAULT_PRIORITY,
-      source: 'duet',
-      status: 'queued',
-      ...(job.notes ? { notes: job.notes } : {}),
-      addedAt: now + index,
-    });
+    const parsed = toQueueItem(raw, now + index);
+    if (typeof parsed === 'string') result.errors.push({ index, message: parsed });
+    else result.jobs.push(parsed);
   });
   return result;
+}
+
+/** 校验一条，变成队列里的一条；不行的返回原因（“url: must be an http(s) link”）。粘贴导入（pasteJobs.ts）也走这里 */
+export function toQueueItem(raw: unknown, addedAt: number): QueueItem | string {
+  const parsed = ImportJobSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return `${issue?.path.join('.') || 'job'}: ${issue?.message ?? 'invalid'}`;
+  }
+  const job = parsed.data;
+  const url = applyUrl(job.url);
+  return {
+    id: jobKey(url),
+    url,
+    company: job.company,
+    title: job.title,
+    ...(job.location ? { location: job.location } : {}),
+    ats: atsFromUrl(new URL(url)) ?? 'other',
+    ...(job.resume ? { resumeId: job.resume } : {}),
+    priority: job.priority ?? DEFAULT_PRIORITY,
+    source: 'duet',
+    status: 'queued',
+    ...(job.notes ? { notes: job.notes } : {}),
+    addedAt,
+  };
 }
 
 /**

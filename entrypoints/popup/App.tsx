@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { openJobsPage } from '@/lib/queue/open';
 import { fillPageMessage } from '@/lib/ui/fillPageMessage';
 import { Keys, useShortcut } from '@/lib/ui/shortcuts';
 import { sendMessage, type Reply } from '@/utils/messages';
@@ -6,7 +7,7 @@ import { sendMessage, type Reply } from '@/utils/messages';
 // “Fill this page”：没有专门 adapter 的网站（Workable、JazzHR、Breezy……）靠它挂浮层（Generic 兜底）。
 // 点工具栏图标打开 popup 时 Chrome 给了 activeTab，background 凭它注入（lib/background/fillPage.ts）。
 // 挂上了就关掉 popup，接着在页面上的面板里点 Fill；没挂上就在这里说为什么。
-// “Open job queue” 打开 side panel（岗位队列）。下面写着两个快捷键现在的按键（lib/background/commands.ts）。
+// “Open job queue” 打开 side panel（岗位队列），“See all jobs” 打开岗位页（entrypoints/jobs）。下面写着两个快捷键现在的按键（lib/background/commands.ts）。
 // Phase 4 还会加上「今天已投数量、全局启用/暂停」
 export default function App() {
   const [busy, setBusy] = useState(false);
@@ -78,6 +79,18 @@ export default function App() {
         onClick={openQueue}
       >
         Open job queue
+      </button>
+      <button
+        type="button"
+        className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50"
+        onClick={() =>
+          void openJobsPage().then(
+            () => window.close(),
+            (err: unknown) => setStatus(err instanceof Error ? err.message : String(err)),
+          )
+        }
+      >
+        See all jobs
       </button>
       <button
         type="button"
