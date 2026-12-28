@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { addPdf } from '@/lib/docs/addPdf';
 import { editDoc } from '@/lib/docs/editDoc';
 import { downloadBlob } from '@/lib/ui/download';
-import { base64ToBytes, bytesToBase64 } from '@/utils/base64';
-import { deleteDoc, getDoc, listDocs, saveDoc, type DocKind, type DocMeta } from '@/utils/storage';
+import { base64ToBytes } from '@/utils/base64';
+import { deleteDoc, getDoc, listDocs, type DocKind, type DocMeta } from '@/utils/storage';
 import { Button, INPUT, Section, Status, errorMessage, type StatusMessage } from '@/lib/ui/components';
 
 const KIND_LABEL: Record<DocKind, string> = {
@@ -18,7 +19,6 @@ const DEFAULT_ID: Record<DocKind, string> = {
 };
 
 const DOC_ID = /^[a-z0-9][a-z0-9-]*$/;
-const LARGE_FILE = 5 * 1024 * 1024; // 不少 ATS 限制 5 MB
 const PREVIEW_CHARS = 2000;
 
 function parseTags(input: string): string[] {
@@ -33,10 +33,6 @@ const CELL = 'py-2 pr-4 align-middle';
 
 function formatDate(ms: number): string {
   return new Date(ms).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
-}
-
-function isPdf(bytes: Uint8Array): boolean {
-  return new TextDecoder().decode(bytes.subarray(0, 5)) === '%PDF-';
 }
 
 /** 正在编辑的那一行：originalId 是改之前的 ID */
@@ -86,35 +82,8 @@ export function DocumentsSection() {
     setBusy(true);
     setMessage(null);
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (!isPdf(bytes)) throw new Error(`${file.name} is not a PDF`);
-      const base64 = bytesToBase64(bytes);
-
-      let text = '';
-      let extractError = '';
-      try {
-        const { extractPdfText } = await import('@/lib/docs/pdfText'); // pdf.js 很大，用到时才加载
-        text = await extractPdfText(bytes.slice()); // pdf.js 会转移 buffer，传一份副本
-      } catch (err) {
-        extractError = errorMessage(err);
-      }
-
-      await saveDoc({
-        id,
-        kind,
-        fileName: fileName.trim() || file.name,
-        mime: 'application/pdf',
-        tags: parseTags(tags),
-        updatedAt: Date.now(),
-        base64,
-        text,
-      });
+      const { text, notes } = await addPdf(file, { id, kind, fileName: fileName.trim() || file.name, tags: parseTags(tags) });
       await refresh();
-
-      const notes: string[] = [];
-      if (bytes.length > LARGE_FILE) notes.push('the file is over 5 MB, which some ATS reject');
-      if (extractError) notes.push(`text extraction failed (${extractError})`);
-      else if (!text) notes.push('no text found (scanned PDF?), so LLM answers will lack resume context');
       setMessage(
         notes.length
           ? { tone: 'warn', text: `Saved "${id}", but ${notes.join('; ')}.` }

@@ -21,6 +21,8 @@ export const test = base.extend<{ context: BrowserContext; extensionId: string }
         '--host-resolver-rules=MAP * ~NOTFOUND',
       ],
     });
+    // 刚装上、没有 profile：扩展自己打开向导（lib/profile/openSetup.ts）。等它出来、关掉再开始，不然它会半路插进来
+    await closeSetupGuide(context);
     await use(context);
     await context.close();
   },
@@ -33,6 +35,13 @@ export const test = base.extend<{ context: BrowserContext; extensionId: string }
 });
 
 export const expect = test.expect;
+
+/** 等刚装上时自动打开的向导出来，关掉它 */
+export async function closeSetupGuide(context: BrowserContext): Promise<void> {
+  const isGuide = (page: Page) => page.url().endsWith('/options.html#setup');
+  await expect.poll(() => context.pages().some(isGuide), { message: 'the setup guide opens after installing' }).toBe(true);
+  await context.pages().find(isGuide)?.close();
+}
 
 export async function openOptions(page: Page, extensionId: string): Promise<void> {
   await page.goto(`chrome-extension://${extensionId}/options.html`);

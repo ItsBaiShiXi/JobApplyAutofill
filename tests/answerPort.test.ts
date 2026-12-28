@@ -7,7 +7,7 @@ import type { Browser } from 'wxt/browser';
 import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { handleAnswerPort, type AnswerPortDeps } from '@/lib/background/answerPort';
-import type { LlmClient } from '@/lib/background/llm';
+import type { LlmClient } from '@/lib/llm/call';
 import { askForAnswers } from '@/lib/llm/ask';
 import { resetDbConnectionForTests, setApiKey } from '@/utils/db';
 import { ANSWER_PORT, type AnswerPortMessage, type AnswerReply, type AnswerRequest } from '@/utils/messages';

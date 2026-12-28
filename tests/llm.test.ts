@@ -4,8 +4,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { answerQuestions, describeError, FALLBACK_BETA, MAX_TOKENS, type AnswerInputs, type LlmClient } from '@/lib/background/llm';
+import { answerQuestions, type AnswerInputs } from '@/lib/background/llm';
 import { CACHE_LIMIT, CACHE_TTL_MS, readCache, writeCache } from '@/lib/background/llmCache';
+import { describeError, FALLBACK_BETA, MAX_TOKENS, type LlmClient } from '@/lib/llm/call';
 import type { LlmModel } from '@/lib/llm/models';
 import { GENERAL_SYSTEM, SENSITIVE_SYSTEM, type ModelAnswers } from '@/lib/llm/prompt';
 import type { AnswerRequest, LlmQuestion } from '@/utils/messages';

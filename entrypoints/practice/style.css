@@ -1,0 +1,61 @@
+/* 练习页：照一般申请页的样子，不用扩展自己的样式 */
+body {
+  margin: 0;
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #1f2937;
+  background: #fff;
+}
+
+main {
+  max-inline-size: 36rem;
+  margin-inline: auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+.banner {
+  border: 1px solid #93c5fd;
+  border-radius: 6px;
+  background: #eff6ff;
+  padding: 0.75rem 1rem;
+}
+
+.field {
+  margin-block-end: 1.25rem;
+}
+
+label {
+  display: block;
+  margin-block-end: 0.25rem;
+  font-weight: 600;
+}
+
+input,
+select,
+textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  border: 1px solid #64748b;
+  border-radius: 4px;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+}
+
+button {
+  border: 0;
+  border-radius: 4px;
+  background: #1d4ed8;
+  padding: 0.625rem 1.25rem;
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+#submitted {
+  font-weight: 600;
+}

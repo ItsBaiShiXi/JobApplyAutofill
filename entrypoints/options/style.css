@@ -1,1 +1,6 @@
 @import 'tailwindcss';
+
+/* 设置页底下有一条一直看得见的保存栏：Tab 到的格子别被它挡住 */
+html {
+  scroll-padding-block-end: 5rem;
+}

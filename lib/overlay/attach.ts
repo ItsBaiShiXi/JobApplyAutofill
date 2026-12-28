@@ -12,7 +12,7 @@ import { askForAnswers } from '@/lib/llm/ask';
 import { sendMessage, TabMessageSchema, type TabReply } from '@/utils/messages';
 import { parseProfile } from '@/utils/profile';
 import { autoAgreeItem, getDoc, listDocs, profileItem } from '@/utils/storage';
-import { mountOverlay, type Overlay, type ProfileLoad } from './overlay';
+import { mountOverlay, type Overlay, type OverlayDeps, type ProfileLoad } from './overlay';
 
 export type OverlayUi = ShadowRootContentScriptUi<Overlay>;
 
@@ -20,12 +20,18 @@ export type OverlayUi = ShadowRootContentScriptUi<Overlay>;
  * 建浮层（Shadow DOM，还没挂上；调 ui.mount() 才出现）。
  * css：样式文字。ats.content 用 cssInjectionMode 'ui'，WXT 自己读 CSS 文件，不用传；
  * generic.content 是按需注入的，没有固定的网址，WXT 没法把 CSS 文件开放给任意网站读，只能把样式打进脚本里传进来。
+ * replace：换掉其中几样（练习页不记录、不问 Claude，lib/practice/practice.ts）。
  * onFill：开始填了（多步表单记下来，下一步自动再填）。onReport：填完了（自动存页面，连同这次的问题）
  */
 export function createOverlayUi(
   ctx: ContentScriptContext,
   adapter: AtsAdapter,
-  { css, onFill, onReport }: { css?: string; onFill?: () => void; onReport?: (report: FillReport) => void } = {},
+  {
+    css,
+    replace,
+    onFill,
+    onReport,
+  }: { css?: string; replace?: Pick<OverlayDeps, 'send' | 'ask'>; onFill?: () => void; onReport?: (report: FillReport) => void } = {},
 ): Promise<OverlayUi> {
   return createShadowRootUi<Overlay>(ctx, {
     name: 'apply-autofill',
@@ -48,6 +54,7 @@ export function createOverlayUi(
         },
         send: sendMessage,
         ask: askForAnswers,
+        ...replace,
         autoAgree: () => autoAgreeItem.getValue(),
         ...(onFill ? { onFill } : {}),
         ...(onReport ? { onReport } : {}),
@@ -105,7 +112,7 @@ export function listenToBackground(ctx: ContentScriptContext, ui: OverlayUi, isM
 /** storage 里的 profile 是 options 页校验过才存的；这里再校验一遍，坏数据不拿来填表 */
 async function loadProfile(): Promise<ProfileLoad> {
   const raw = await profileItem.getValue();
-  if (raw === null) return { ok: false, reason: 'No profile yet: fill it in on the Settings page first.' };
+  if (raw === null) return { ok: false, reason: 'No profile yet: open Settings to set it up first.' };
   const parsed = parseProfile(raw);
   return parsed.ok ? parsed : { ok: false, reason: 'The saved profile is invalid: fix it on the Settings page.' };
 }

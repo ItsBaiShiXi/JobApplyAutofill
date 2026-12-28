@@ -111,6 +111,7 @@ describe('handleMessage: recordFill', () => {
 
 describe('handleMessage: openOptions', () => {
   it('opens the settings page', async () => {
+    await profileItem.setValue(testProfile()); // 没有 profile 时打开的是向导（profileDraft.test.ts）
     const open = vi.spyOn(fakeBrowser.runtime, 'openOptionsPage').mockResolvedValue(undefined);
     expect(await handleMessage({ type: 'openOptions' }, from(JOB))).toEqual({ ok: true });
     expect(open).toHaveBeenCalledOnce();

@@ -5,7 +5,7 @@
 - 自动出现填表面板的网站：Greenhouse、Lever、Ashby、Workday
 - 其他网站：点工具栏图标里的 **Fill this page**
 - 规则答不了的题可以让 Claude 起草，你看过再写进页面（需要 Claude API key，不填也能用）
-- 个人资料、简历和 API key 只存在你自己的浏览器里。只有让 Claude 答题时，题目和相关资料才会发给 Claude API
+- 个人资料、简历和 API key 只存在你自己的浏览器里。只有让 Claude 答题或读简历时，相关内容才会发给 Claude API
 
 ## 安装
 
@@ -36,14 +36,20 @@ npm run build
 
 ### 3. 填好资料（只做一次）
 
-点工具栏上的 Apply Autofill 图标，再点 **Settings**：
+第一次加载后，向导会自己打开。关掉了也没关系：点工具栏上的 Apply Autofill 图标，再点 **Finish setup**。
 
-1. **Profile**：点 **Load template** 填自己的资料，或者点 **Import JSON…** 导入备份，然后点 **Save**。
-2. **Documents**：选简历 PDF，填好 ID 和 Tags，点 **Save document**。有几份简历就重复几次。
-   - 默认用的那份，Tags 写 `default`。
-   - 其他的写岗位标题里会出现的词，例如 `robotics, perception`，扩展按标题自动挑。
-3. **Claude API**（可选）：粘贴 API key，点 **Save key**。建议在 Anthropic Console 里设好每月花费上限。
-4. **Automation**：哪些事不用你点，一项一个开关，默认的就能用。
+1. **Your details**：选简历 PDF，扩展会先填上它认得的几项，其余的自己补。
+   - 填了 Claude API key 的话，可以让 Claude 读简历，把学历和经历也填好；简历文字只在你点按钮时发给 Claude API。读完请自己核对一遍。
+   - 没有 API key 也能用，只是要多打几个字。
+2. **Questions only you can answer**：工作授权、sponsorship 这类题。扩展不会替你选，也不会猜；没选的题，填表时留给你。
+3. **Try it**：在一张练习申请页上点 Fill 看看效果。这一页不会提交到任何地方，也不会记进投递记录。
+
+以后要改，都在 **Settings** 里：
+
+- **Profile**：同样的内容，一张表单，改完点保存。导入、导出备份在下面的 **Advanced** 里。
+- **Documents**：有几份简历就加几次。默认用的那份，Tags 写 `default`；其他的写岗位标题里会出现的词，例如 `robotics, perception`，扩展按标题自动挑。
+- **Claude API**（可选）：粘贴 API key，点 **Save key**。建议在 Anthropic Console 里设好每月花费上限。
+- **Automation**：哪些事不用你点，一项一个开关，默认的就能用。
 
 ## 使用
 
@@ -96,7 +102,7 @@ npm run build
 
 - **“加载已解压的扩展程序”提示找不到 manifest**：文件夹选错了，要选 `.output/chrome-mv3`；没有这个文件夹就先运行 `npm run build`。
 - **申请页上没有面板**：刷新一下页面。不是上面四种网站的，点工具栏图标里的 **Fill this page**。
-- **Fill 是灰色的**：还没有保存 Profile，先去 Settings 填。
+- **Fill 是灰色的**：还没有保存资料。点工具栏图标里的 **Finish setup**，走完向导的前两步。
 - **扩展被停用了**：看看 `chrome://extensions` 里的开发者模式是不是关了。
 
 ## 开发
@@ -109,3 +115,12 @@ npm run build
 | `npm run e2e` | 浏览器测试（第一次先运行 `npx playwright install chromium`） |
 
 设计和分阶段计划见 [PLAN.md](PLAN.md)，每天的进度见 [WORKLOG.md](WORKLOG.md)。个人资料、简历和投递记录只放 `private/`，不进仓库。
+
+## 许可证
+
+本项目自己写的代码用 [MIT 许可证](LICENSE)：可以随意使用、修改、分发，保留版权声明就行；不提供任何担保。
+
+下面两处不是本项目写的，不在 MIT 范围内，权利属于各自的所有者：
+
+- `fixtures/`：测试用的招聘网页存档
+- `.claude/skills/modern-web-guidance`：Google Chrome 团队的开发指南

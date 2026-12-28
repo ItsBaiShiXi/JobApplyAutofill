@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
 import { expect, openOptions, section, test } from './fixtures';
 import { samplePdf } from './samplePdf';
 
@@ -13,28 +14,78 @@ const VALID_PROFILE = {
   workAuth: { usCitizen: true, authorizedUS: true, needsSponsorshipNow: false, needsSponsorshipFuture: false },
 };
 
-test('profile: the blank template cannot be saved; a valid profile can, and it persists', async ({
+/** Profile 下面的 Advanced：直接改 JSON */
+async function openJson(page: Page) {
+  const profile = section(page, 'Profile');
+  await profile.getByText('Advanced: import, back up or edit as JSON').click();
+  const json = profile.locator('details');
+  return { profile, json, editor: profile.getByRole('textbox', { name: 'Profile JSON' }), save: profile.getByRole('button', { name: 'Save JSON' }) };
+}
+
+test('profile form: errors show after I leave a field or press Save; saving keeps my saved answers', async ({ context, extensionId }) => {
+  const page = await context.newPage();
+  await openOptions(page, extensionId);
+  const { profile, editor, save: saveJson } = await openJson(page);
+  await editor.fill(JSON.stringify({ ...VALID_PROFILE, answers: { 'which office': 'New York' } }));
+  await saveJson.click();
+
+  // JSON 存了，表单跟着更新
+  const first = profile.getByRole('textbox', { name: 'First name', exact: true });
+  await expect(first).toHaveValue('Ada');
+  await expect(profile.getByRole('radiogroup', { name: 'Are you a U.S. citizen?' }).getByRole('radio', { name: 'Yes' })).toBeChecked();
+
+  await first.fill('');
+  await expect(profile.getByText('First name is required.').first()).toBeHidden(); // 还在这一格：不说
+  await first.blur();
+  await expect(first).toHaveAccessibleDescription(/First name is required\./);
+  await expect(first).toHaveAttribute('aria-invalid', 'true');
+  await first.fill('Augusta');
+  await expect(first).toHaveAttribute('aria-invalid', 'false');
+
+  await profile.getByRole('button', { name: 'Add a job' }).click();
+  await profile.getByRole('textbox', { name: 'Company' }).fill('Acme');
+  const save = profile.getByRole('button', { name: 'Save profile' });
+  await save.click();
+  await expect(profile.getByText('Not saved: fix the fields marked in red.')).toBeVisible();
+  const title = profile.getByRole('textbox', { name: 'Job title' });
+  await expect(title).toBeFocused(); // 第一个有问题的
+  await title.fill('Engineer');
+  await profile.getByRole('textbox', { name: 'Start', exact: true }).fill('2025-06');
+  await profile.getByRole('checkbox', { name: 'I work here now' }).check();
+  await save.click();
+  const bar = page.getByRole('form', { name: 'Profile' });
+  await expect(bar.getByText('Saved.', { exact: true })).toBeVisible();
+  await expect(bar.getByText('Saved profile', { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(first).toHaveValue('Augusta');
+  await openJson(page);
+  await expect(editor).toHaveValue(/"title": "Engineer"/);
+  await expect(editor).toHaveValue(/"which office": "New York"/); // 答案库没丢
+});
+
+test('profile JSON: the blank template cannot be saved; a valid profile can, and it persists', async ({
   context,
   extensionId,
 }) => {
   const page = await context.newPage();
   await openOptions(page, extensionId);
-  const profile = section(page, 'Profile');
-  const save = profile.getByRole('button', { name: 'Save', exact: true });
+  const { json, editor, save } = await openJson(page);
 
-  await expect(profile.getByText('No profile saved yet')).toBeVisible();
-  await profile.getByRole('button', { name: 'Load template' }).click();
-  await expect(profile.getByText(/^workAuth\.usCitizen:/)).toBeVisible();
+  await expect(json.getByText('No profile saved yet')).toBeVisible();
+  await json.getByRole('button', { name: 'Load template' }).click();
+  await expect(json.getByText(/^workAuth\.usCitizen:/)).toBeVisible();
   await expect(save).toBeDisabled();
 
-  await profile.locator('textarea').fill(JSON.stringify(VALID_PROFILE));
-  await expect(profile.getByText('Valid. Click Save to store it.')).toBeVisible();
+  await editor.fill(JSON.stringify(VALID_PROFILE));
+  await expect(json.getByText('Valid. Click Save JSON to store it.')).toBeVisible();
   await save.click();
-  await expect(profile.getByText('Saved.', { exact: true })).toBeVisible();
+  await expect(json.getByText('Saved.', { exact: true })).toBeVisible();
 
   await page.reload();
-  await expect(profile.getByText('Saved profile', { exact: true })).toBeVisible();
-  const stored = await profile.locator('textarea').inputValue();
+  await openJson(page);
+  await expect(json.getByText('Saved profile', { exact: true })).toBeVisible();
+  const stored = await editor.inputValue();
   expect(stored).toContain('"firstName": "Ada"');
   expect(stored).toContain('"remote": "any"'); // 存进去的是补全默认值后的版本
 });
@@ -46,8 +97,7 @@ test('saved answers: listed by question, edited or deleted, stored only with Sav
   const page = await context.newPage();
   await openOptions(page, extensionId);
   const answers = section(page, 'Saved answers');
-  const profile = section(page, 'Profile');
-  const editor = profile.locator('textarea');
+  const { json, editor, save: saveJson } = await openJson(page);
   await expect(answers.getByText('No profile yet: save one above first.')).toBeVisible();
 
   // Profile 那里存进去的答案，这里不用刷新就出现
@@ -56,7 +106,7 @@ test('saved answers: listed by question, edited or deleted, stored only with Sav
     answers: { 'which office would you prefer': 'New York', 'are you willing to travel': 'Yes, up to 25%' },
   };
   await editor.fill(JSON.stringify(withAnswers));
-  await profile.getByRole('button', { name: 'Save', exact: true }).click();
+  await saveJson.click();
   const form = page.getByRole('form', { name: 'Saved answers' });
   const office = form.getByRole('textbox', { name: 'which office would you prefer' });
   await expect(office).toHaveValue('New York');
@@ -83,23 +133,24 @@ test('saved answers: listed by question, edited or deleted, stored only with Sav
   await expect(editor).toHaveValue(/"which office would you prefer": "Remote"/);
   expect(await editor.inputValue()).not.toContain('travel');
   expect(await editor.inputValue()).toContain('"email": "ada@example.com"'); // 只换掉 answers，别的不动
-  await expect(profile.getByText('Saved profile', { exact: true })).toBeVisible();
+  await expect(json.getByText('Saved profile', { exact: true })).toBeVisible();
 
   await page.reload();
   await expect(office).toHaveValue('Remote');
   await expect(form.getByRole('textbox')).toHaveCount(1);
+  await openJson(page);
 
   // Profile 编辑器正在改的时候答案变了：不覆盖我在改的内容，提醒我
   await editor.fill(JSON.stringify({ ...withAnswers, personal: { ...withAnswers.personal, firstName: 'Augusta' } }));
   await office.fill('Hybrid');
   await save.click();
   await expect(answers.getByText('Saved.', { exact: true })).toBeVisible();
-  await expect(profile.getByText(/^The saved profile changed in the meantime/)).toBeVisible();
+  await expect(json.getByText(/^The saved profile changed in the meantime/)).toBeVisible();
   await expect(editor).toHaveValue(/Augusta/);
 
   // 反过来：这里正在改答案的时候 profile 变了：不覆盖我在改的，提醒我
   await office.fill('Onsite');
-  await profile.getByRole('button', { name: 'Save', exact: true }).click();
+  await saveJson.click();
   await expect(answers.getByText(/^Saved answers changed in the meantime/)).toBeVisible();
   await expect(office).toHaveValue('Onsite');
   await expect(form.getByRole('textbox')).toHaveCount(1);

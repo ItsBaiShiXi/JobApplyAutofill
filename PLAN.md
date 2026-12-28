@@ -65,7 +65,8 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   └── index.ts              # Generic 兜底：不写进 manifest，popup 的 “Fill this page” 按需注入
 │   ├── feed.content/
 │   │   └── index.ts              # Duet 的岗位网页：读里面的岗位 JSON，交给 background
-│   ├── options/                  # index.html + main.tsx：编辑 profile、上传简历、API key
+│   ├── options/                  # index.html + main.tsx：编辑 profile、上传简历、API key；#setup 是第一次使用的向导
+│   ├── practice/                 # 练习申请页（向导第 3 步）
 │   ├── sidepanel/                # index.html + main.tsx：队列面板 + 投递记录
 │   ├── jobs/                     # index.html + main.tsx：岗位页（jobs.html），大屏幕上看全部岗位
 │   └── popup/                    # index.html + main.tsx
@@ -835,7 +836,7 @@ UI 分五块：页内浮层是主要操作入口，side panel 管队列，岗位
 - content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点（或 Fill this page 放行过的网站）发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled（submitted 由 `confirmationPage` 经 background 按网址判断，或我在 side panel 里标）；`openOptions` 打开设置页；`fillPage` 只收扩展自己页面（popup）发来的
 | Side panel | `chrome.sidePanel`，在多个标签页之间保持打开 | 队列列表（按状态筛选）；导入 JSON / CSV；"Open next" 按钮；投递记录；导出 CSV |
 | 岗位页（2026-12-26） | `jobs.html`，从 side panel 或 popup 打开（已经开着就切过去），可以收藏 | 全部岗位的表格：备注、网站、简历、状态、加进来的日期；搜索、按状态筛选（默认 To do）、按列排序；Paste jobs、Open next；每条的按钮和 side panel 共用（`lib/ui/useQueue.ts`、`JobActions.tsx`），两边开着会互相更新。开着时扩展不会自己更新（见“自己更新”的条件） |
-| Options 页 | 独立页面 | 编辑 profile（表单 + 原始 JSON 两种模式）；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
+| Options 页 | 独立页面 | 编辑 profile（表单；原始 JSON 收在 Advanced 里）；没有 profile 时是第一次使用的向导；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
 | Popup | 工具栏图标 | Fill this page（没有专门 adapter 的网站）；今天已投数量、打开 side panel、全局启用/暂停 |
 
 快捷键（`commands`）：`Alt+Shift+F` 填当前页，`Alt+Shift+J` 打开队列中的下一个岗位（原计划 `Alt+Shift+N`，Chrome 不分配给扩展，见 Phase 4）。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted（Phase 4 已做）。
@@ -906,6 +907,13 @@ priority 1–3，1 最高。
 - [x] `wxt.config.ts`（权限见「技术选型与项目结构」）
 - [x] `utils/profile.ts`：zod schema + 默认值 + 导入导出 JSON；`utils/storage.ts`：用 `storage.defineItem` 定义 profile、文档；`utils/db.ts`：IndexedDB（API key、队列、投递记录）
 - [x] options 页：profile 编辑、简历上传存 base64、`pdfjs-dist` 抽文本、API key 输入
+- [x] 上手向导和 profile 表单（2026-12-27）：
+  - 装上以后还没有 profile 就自动打开设置页的 `#setup`（`lib/profile/openSetup.ts`）。放在设置页里而不是单独一页，这样“API key 只在 background 和 options 页访问”不用改
+  - 三步：Your details → Questions only you can answer → Try it；做到哪一步记在 `setupItem`
+  - 表单用 `lib/profile/draft.ts`：是非题没选就是 null，不预选；存的时候过一遍 `ProfileSchema`，错误标在对应的格子上
+  - 读简历：没有 API key 时只认格式固定的几项（`resumeText.ts`）；有 key 时我点了才发给 Claude（`resumeClaude.ts`），只发简历文字，简历里找不到原文的一律丢掉，只填空着的格子
+  - 练习页 `practice.html`（`lib/practice/`）：用真的浮层和通用 adapter，不写投递记录，Claude 的答案是写好的样例
+  - 调 Claude 的公共部分在 `lib/llm/call.ts`，答题和读简历共用
 - [x] Vitest 和一个加载 `.output/chrome-mv3` 的 Playwright 基础测试
 
 **Phase 1 · 填表引擎 + Greenhouse**

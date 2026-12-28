@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { chromium, type BrowserContext } from '@playwright/test';
 import type { ApplicationRecord } from '@/utils/db';
-import { EXTENSION_PATH, expect, openOptions, section, test } from './fixtures';
+import { closeSetupGuide, EXTENSION_PATH, expect, openOptions, section, test } from './fixtures';
 import {
   applicationRecord,
   backgroundWorker,
@@ -239,6 +239,7 @@ test('a newer build on disk is loaded once the application pages are closed', as
       return (globalThis as unknown as { chrome: { developerPrivate: Api } }).chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
     });
     await settings.close();
+    await closeSetupGuide(context); // 开着扩展页面时不会重新加载
     await routeHarness(context);
     const extensionId = new URL((await backgroundWorker(context)).url()).host;
     // 重新加载以后 Playwright 不一定认得新的 worker：从扩展自己的页面里问。问完就关掉，开着扩展页面时不会重新加载

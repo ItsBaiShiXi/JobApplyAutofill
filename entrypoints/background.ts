@@ -5,6 +5,7 @@ import { checkSubmittedTab, handleMessage } from '@/lib/background/handleMessage
 import { exportPagesIfDue } from '@/lib/background/autoExport';
 import { reloadIfRebuilt } from '@/lib/background/selfUpdate';
 import { refreshPagesBadge } from '@/lib/capture/badge';
+import { openSetupOnInstall } from '@/lib/profile/openSetup';
 
 // 消息路由；LLM 答题走长连接端口（Phase 3）；快捷键 Alt+Shift+F / Alt+Shift+J（lib/background/commands.ts）。
 // 队列的打开、导入、导出在 side panel 里（lib/queue/）。
@@ -22,6 +23,10 @@ export default defineBackground(() => {
   browser.runtime.onConnect.addListener((port) => handleAnswerPort(port));
   browser.commands.onCommand.addListener((command, tab) => {
     handleCommand(command, tab).catch((err: unknown) => console.error('[autofill] shortcut failed', command, err));
+  });
+  // 刚装上：打开向导（lib/profile/openSetup.ts）
+  browser.runtime.onInstalled.addListener(({ reason }) => {
+    openSetupOnInstall(reason).catch((err: unknown) => console.warn('[autofill] setup not opened', err));
   });
   // 标签页关了，忘掉在上面点过的 “Fill this page”
   browser.tabs.onRemoved.addListener((tabId) => {

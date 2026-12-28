@@ -1,8 +1,10 @@
 import { expect, test } from './fixtures';
+import { seedStorage } from './seed';
 
 const html = (body: string) => `<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`;
 
 test('the popup opens the settings page', async ({ context, extensionId }) => {
+  await seedStorage(context); // 没有 profile 时打开的是向导（setup.spec.ts）
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
   const [options] = await Promise.all([

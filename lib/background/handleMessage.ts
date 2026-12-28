@@ -10,6 +10,7 @@ import { announcePagesChange, refreshPagesBadge } from '@/lib/capture/badge';
 import { announceLearnedChange } from '@/lib/learn/changes';
 import { announceQueueChange } from '@/lib/queue/changes';
 import { companyHistory } from '@/lib/queue/companyHistory';
+import { openSettings } from '@/lib/profile/openSetup';
 import { openNext } from '@/lib/queue/open';
 import { addSubmitted, getApplication, getQueueItem, markSubmitted, savePage, upsertApplication } from '@/utils/db';
 import { MessageSchema, type Reply } from '@/utils/messages';
@@ -56,7 +57,7 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
     case 'jobsFeed':
       return importFeed(message.json, sender);
     case 'openOptions':
-      await browser.runtime.openOptionsPage();
+      await openSettings();
       return { ok: true };
     case 'fillPage':
       if (!fromExtensionPage(sender)) return { ok: false, error: 'only the extension popup can ask for this' };

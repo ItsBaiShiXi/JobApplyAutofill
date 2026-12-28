@@ -174,7 +174,7 @@ test('debug highlight outlines every field with its state', async ({ context, pa
   await expect(page.locator('#first_name')).not.toHaveAttribute('title');
 });
 
-test('without a profile, Fill is disabled and the panel links to Settings', async ({ context, page, extensionId }) => {
+test('without a profile, Fill is disabled and the panel links to the setup guide', async ({ context, page, extensionId }) => {
   await seedStorage(context, false);
   await page.goto(JOB_URL);
   const panel = page.getByRole('dialog', { name: 'Apply Autofill' });
@@ -185,7 +185,7 @@ test('without a profile, Fill is disabled and the panel links to Settings', asyn
     context.waitForEvent('page'),
     panel.getByRole('button', { name: 'Open Settings' }).click(),
   ]);
-  await expect(options).toHaveURL(`chrome-extension://${extensionId}/options.html`);
+  await expect(options).toHaveURL(`chrome-extension://${extensionId}/options.html#setup`);
 });
 
 test('the page cannot press Fill or Agree for me', async ({ context, page }) => {

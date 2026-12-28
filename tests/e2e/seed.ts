@@ -208,6 +208,24 @@ export async function applicationRecord(context: BrowserContext, url = JOB_URL):
 }
 
 
+/** 所有投递记录（看有没有多记） */
+export async function allApplications(context: BrowserContext): Promise<unknown[]> {
+  const worker = await backgroundWorker(context);
+  return worker.evaluate(
+    () =>
+      new Promise<unknown[]>((resolve, reject) => {
+        const open = indexedDB.open('apply-autofill');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          if (!open.result.objectStoreNames.contains('applications')) return resolve([]);
+          const all = open.result.transaction('applications').objectStore('applications').getAll();
+          all.onsuccess = () => resolve(all.result);
+          all.onerror = () => reject(all.error);
+        };
+      }),
+  );
+}
+
 /** 扩展自己的 IndexedDB 里自动存下来的页面（只要说明，不带 HTML），旧的在前 */
 export async function savedPages(context: BrowserContext): Promise<SavedPage[]> {
   const worker = await backgroundWorker(context);

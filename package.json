@@ -2,6 +2,7 @@
   "name": "apply-autofill",
   "version": "0.0.1",
   "private": true,
+  "license": "MIT",
   "description": "Autofill job applications on ATS pages (Greenhouse, Lever, Ashby, Workday)",
   "type": "module",
   "scripts": {

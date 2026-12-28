@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { openSettings } from '@/lib/profile/openSetup';
 import { openListPage } from '@/lib/queue/open';
 import { AppliedHere } from '@/lib/ui/AppliedHere';
 import { fillPageMessage } from '@/lib/ui/fillPageMessage';
 import { Keys, useShortcut } from '@/lib/ui/shortcuts';
 import { sendMessage, type Reply } from '@/utils/messages';
+import { profileItem } from '@/utils/storage';
 
 // “Fill this page”：没有专门 adapter 的网站（Workable、JazzHR、Breezy……）靠它挂浮层（Generic 兜底）。
 // 点工具栏图标打开 popup 时 Chrome 给了 activeTab，background 凭它注入（lib/background/fillPage.ts）。
@@ -16,6 +18,7 @@ export default function App() {
   const [status, setStatus] = useState('');
   // sidePanel.open 只能在我点按钮的那一下里调：窗口 id 先读好，点的时候不再 await 别的
   const [windowId, setWindowId] = useState<number>();
+  const [hasProfile, setHasProfile] = useState<boolean>(); // undefined = 还在读
   const fillKeys = useShortcut('fill-page');
   const nextKeys = useShortcut('open-next');
 
@@ -24,6 +27,7 @@ export default function App() {
       (w) => setWindowId(w.id),
       () => setWindowId(undefined),
     );
+    void profileItem.getValue().then((profile) => setHasProfile(profile !== null));
   }, []);
 
   function openQueue() {
@@ -106,9 +110,14 @@ export default function App() {
       <button
         type="button"
         className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50"
-        onClick={() => void browser.runtime.openOptionsPage()}
+        onClick={() =>
+          void openSettings().then(
+            () => window.close(),
+            (err: unknown) => setStatus(err instanceof Error ? err.message : String(err)),
+          )
+        }
       >
-        Settings
+        {hasProfile === false ? 'Finish setup' : 'Settings'}
       </button>
       {(fillKeys || nextKeys) && (
         <ul className="space-y-1 text-xs text-slate-500" aria-label="Shortcuts">

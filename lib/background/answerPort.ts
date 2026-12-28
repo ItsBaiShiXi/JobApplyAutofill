@@ -5,13 +5,14 @@
 // - 只替岗位所在的页面办事（sender.ts，和投递记录同一条规则）；请求按 AnswerRequestSchema 校验
 
 import type { Browser } from 'wxt/browser';
+import { createClient, describeError } from '@/lib/llm/call';
 import { getLlmModel } from '@/lib/llm/models';
 import { trustedTypes } from '@/lib/llm/trust';
 import { getApiKey, listApplications } from '@/utils/db';
 import { ANSWER_PORT, AnswerRequestSchema, type AnsweredType, type AnswerPortMessage, type AnswerReply, type AnswerRequest } from '@/utils/messages';
 import { parseProfile } from '@/utils/profile';
 import { getAutomation, getDoc, profileItem } from '@/utils/storage';
-import { answerQuestions, createClient, describeError, type AnswerInputs } from './llm';
+import { answerQuestions, type AnswerInputs } from './llm';
 import { speaksForJob } from './sender';
 
 type Inputs = Omit<AnswerInputs, 'onProgress' | 'signal' | 'now'>;

@@ -1,4 +1,5 @@
 import { storage } from 'wxt/utils/storage';
+import type { ProfileDraft } from '@/lib/profile/draft';
 import type { Profile } from './profile';
 
 // chrome.storage.local 里的数据：profile 和简历文件。
@@ -55,6 +56,10 @@ export const profileItem = storage.defineItem<Profile | null>('local:profile', {
   fallback: null,
   version: 1,
 });
+
+/** 第一次使用的向导填到哪了（设置页 #setup，lib/ui/profile/Setup.tsx）：中途关掉，下次接着填。null = 没在填 */
+export const setupItem = storage.defineItem<{ step: SetupStep; draft: ProfileDraft } | null>('local:setup', { fallback: null });
+export type SetupStep = 0 | 1 | 2;
 
 export type DocKind = 'resume' | 'cover_letter' | 'transcript';
 
