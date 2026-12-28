@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 记下我自己填的答案，content script 这边（lib/learn/learn.ts）：点 Next / Submit 时哪些题记下来等我确认、
 // 哪些算规则填错的问题、哪些不记（敏感题、同意类、薪资、和这家公司有关的、经历块、勾选框）。
-// 存进扩展 IndexedDB、background 收消息在 learned.test.ts；真的在页面上打字、点 Submit、在 side panel 里存进答案库在 e2e 的 pages.spec.ts 里测。
+// 存进扩展 IndexedDB、background 收消息在 learned.test.ts；真的在页面上打字、点 Submit、在设置页里存进答案库在 e2e 的 pages.spec.ts 里测。
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FieldDescriptor } from '@/lib/adapters/types';
 import type { FieldResult, FillReport } from '@/lib/fill/fillForm';

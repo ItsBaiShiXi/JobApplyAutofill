@@ -1,38 +1,39 @@
 import { useEffect, useState } from 'react';
+import { openApplications } from '@/lib/applications/open';
 import { openSettings } from '@/lib/profile/openSetup';
-import { openListPage } from '@/lib/queue/open';
 import { AppliedHere } from '@/lib/ui/AppliedHere';
 import { fillPageMessage } from '@/lib/ui/fillPageMessage';
 import { Keys, useShortcut } from '@/lib/ui/shortcuts';
 import { sendMessage, type Reply } from '@/utils/messages';
+import { listLearned } from '@/utils/db';
 import { profileItem } from '@/utils/storage';
+
+const SECONDARY = 'w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50';
 
 // “Fill this page”：没有专门 adapter 的网站（Workable、JazzHR、Breezy……）靠它挂浮层（Generic 兜底）。
 // 点工具栏图标打开 popup 时 Chrome 给了 activeTab，background 凭它注入（lib/background/fillPage.ts）。
 // 挂上了就关掉 popup，接着在页面上的面板里点 Fill；没挂上就在这里说为什么。
 // “I applied to this job” 记下在这一页上投的（lib/ui/AppliedHere.tsx）：LinkedIn、Indeed 站内投递这类扩展看不到的。
-// “Open job queue” 打开 side panel（岗位队列），“See all jobs” 打开岗位页（entrypoints/jobs），“See my applications” 打开投递页（entrypoints/applications）。下面写着两个快捷键现在的按键（lib/background/commands.ts）。
+// “See my applications” 打开投递页（entrypoints/applications）。下面写着快捷键现在的按键（lib/background/commands.ts）。
+// 有我在申请页上填过、等我确认的答案时提一句（lib/ui/LearnedAnswers.tsx，在设置页上）。
 // Phase 4 还会加上「今天已投数量、全局启用/暂停」
 export default function App() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  // sidePanel.open 只能在我点按钮的那一下里调：窗口 id 先读好，点的时候不再 await 别的
-  const [windowId, setWindowId] = useState<number>();
   const [hasProfile, setHasProfile] = useState<boolean>(); // undefined = 还在读
+  const [typed, setTyped] = useState(0); // 等我确认的答案
   const fillKeys = useShortcut('fill-page');
-  const nextKeys = useShortcut('open-next');
 
   useEffect(() => {
-    browser.windows.getCurrent().then(
-      (w) => setWindowId(w.id),
-      () => setWindowId(undefined),
-    );
     void profileItem.getValue().then((profile) => setHasProfile(profile !== null));
+    listLearned().then(
+      (answers) => setTyped(answers.length),
+      (err: unknown) => console.warn('[autofill] could not read the answers you typed', err),
+    );
   }, []);
 
-  function openQueue() {
-    if (windowId === undefined) return;
-    browser.sidePanel.open({ windowId }).then(
+  function open(page: () => Promise<void>) {
+    page().then(
       () => window.close(),
       (err: unknown) => setStatus(err instanceof Error ? err.message : String(err)),
     );
@@ -79,59 +80,21 @@ export default function App() {
         {status}
       </p>
       <AppliedHere />
-      <button
-        type="button"
-        disabled={windowId === undefined}
-        className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50 disabled:opacity-60"
-        onClick={openQueue}
-      >
-        Open job queue
+      <button type="button" className={SECONDARY} onClick={() => open(openApplications)}>
+        See my applications
       </button>
-      {(
-        [
-          ['/jobs.html', 'See all jobs'],
-          ['/applications.html', 'See my applications'],
-        ] as const
-      ).map(([page, label]) => (
-        <button
-          key={page}
-          type="button"
-          className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50"
-          onClick={() =>
-            void openListPage(page).then(
-              () => window.close(),
-              (err: unknown) => setStatus(err instanceof Error ? err.message : String(err)),
-            )
-          }
-        >
-          {label}
-        </button>
-      ))}
-      <button
-        type="button"
-        className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50"
-        onClick={() =>
-          void openSettings().then(
-            () => window.close(),
-            (err: unknown) => setStatus(err instanceof Error ? err.message : String(err)),
-          )
-        }
-      >
+      <button type="button" className={SECONDARY} onClick={() => open(openSettings)}>
         {hasProfile === false ? 'Finish setup' : 'Settings'}
       </button>
-      {(fillKeys || nextKeys) && (
-        <ul className="space-y-1 text-xs text-slate-500" aria-label="Shortcuts">
-          {fillKeys && (
-            <li>
-              <Keys keys={fillKeys} /> fills the form on this page
-            </li>
-          )}
-          {nextKeys && (
-            <li>
-              <Keys keys={nextKeys} /> opens the next job in the queue
-            </li>
-          )}
-        </ul>
+      {hasProfile && typed > 0 && (
+        <p className="text-xs text-slate-600">
+          {typed === 1 ? '1 answer you typed is' : `${typed} answers you typed are`} waiting in Settings: save the ones Fill should use next time.
+        </p>
+      )}
+      {fillKeys && (
+        <p className="text-xs text-slate-500">
+          <Keys keys={fillKeys} /> fills the form on this page
+        </p>
       )}
     </main>
   );

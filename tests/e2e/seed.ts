@@ -1,7 +1,7 @@
 // e2e 共用：往扩展的 storage 里放假 profile 和两份简历，读扩展 IndexedDB 里的投递记录。
 // 都经 background service worker 做（扩展自己的 storage 和 IndexedDB，页面碰不到）。
 // 还有：把 job-boards.greenhouse.io 换成本地的 harness 申请页（不访问外网）、读 harness 的 React state、
-// 打开 side panel 的队列页、往队列里导入岗位、读 / 写自动存下来的页面、读工具栏角标。
+// 打开投递页、读 / 写自动存下来的页面、读工具栏角标。
 import type { BrowserContext, Page, Worker } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,44 +37,10 @@ export async function routeHarness(context: BrowserContext): Promise<void> {
   });
 }
 
-/** 在标签页里打开 side panel 的队列页 */
-export async function openQueue(page: Page, extensionId: string): Promise<void> {
-  await page.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-  await expect(page.getByRole('heading', { name: 'Job queue' })).toBeVisible();
-}
-
-/** 经队列页的文件框导入一份岗位 JSON */
-export async function importJobs(page: Page, jobs: unknown): Promise<void> {
-  await page.getByLabel('Import jobs (JSON)…').setInputFiles({
-    name: 'jobs-2026-12-20.json',
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(jobs)),
-  });
-}
-
-type TabsApi = { create(props: { url?: string; active?: boolean }): Promise<{ id?: number }>; update(id: number, props: { url: string }): Promise<unknown> };
-
-/**
- * 扩展自己 tabs.create 开的标签页，第一个请求 Playwright 的 context.route 拦不到（会真的连到 Greenhouse）。
- * 测试里让 side panel 先开空白页、再导航过去：第二次导航 route 拦得到。真正的调用参数记在 __tabsCreated 里
- */
-export async function openTabsThroughRoutes(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const g = globalThis as unknown as { chrome: { tabs: TabsApi }; __tabsCreated: unknown[] };
-    const tabs = g.chrome.tabs;
-    const create = tabs.create.bind(tabs);
-    g.__tabsCreated = [];
-    tabs.create = async (props) => {
-      g.__tabsCreated.push(props);
-      const tab = await create({ ...props, url: 'about:blank' });
-      if (tab.id !== undefined && props.url) await tabs.update(tab.id, { url: props.url });
-      return tab;
-    };
-  });
-}
-
-export async function tabsCreated(page: Page): Promise<unknown[]> {
-  return page.evaluate(() => (globalThis as unknown as { __tabsCreated: unknown[] }).__tabsCreated);
+/** 打开投递页；第一次打开时扩展建好自己的库 */
+export async function openApplications(page: Page, extensionId: string): Promise<void> {
+  await page.goto(`chrome-extension://${extensionId}/applications.html`);
+  await expect(page.getByRole('heading', { name: 'My applications' })).toBeVisible();
 }
 
 /** harness 申请页的 React state（页面把它印在 #state 里） */
@@ -148,6 +114,16 @@ export async function setAutomation(context: BrowserContext, automation: Partial
   }, automation);
 }
 
+/** 设置页 Saved pages 的开关，默认关 */
+export async function setSettings(context: BrowserContext, settings: { savePages: boolean }): Promise<void> {
+  const worker = await backgroundWorker(context);
+  await worker.evaluate((data) => {
+    type StorageLocal = { set(items: Record<string, unknown>): Promise<void> };
+    const { chrome } = globalThis as unknown as { chrome: { storage: { local: StorageLocal } } };
+    return chrome.storage.local.set(data);
+  }, settings);
+}
+
 /** storage 里存着的 profile（options 页和答案库写的那份） */
 export async function savedProfile(context: BrowserContext): Promise<Record<string, unknown> | undefined> {
   const worker = await backgroundWorker(context);
@@ -187,62 +163,41 @@ export async function seedApplications(context: BrowserContext, records: Applica
   await expect.poll(put, { message: 'the extension creates its IndexedDB' }).toBe('written');
 }
 
-/** 扩展自己的 IndexedDB 里这个岗位的投递记录 */
-export async function applicationRecord(context: BrowserContext, url = JOB_URL): Promise<Record<string, unknown> | undefined> {
+/** 读扩展的一个表。库还不存在就当空的：不能替扩展建一个空库，读完也要关掉，不然扩展自己打开时会被挡住 */
+async function readStore(context: BrowserContext, store: 'applications' | 'pages'): Promise<unknown[]> {
   const worker = await backgroundWorker(context);
   return worker.evaluate(
-    (id) =>
-      new Promise<Record<string, unknown> | undefined>((resolve, reject) => {
-        const open = indexedDB.open('apply-autofill');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          if (!db.objectStoreNames.contains('applications')) return resolve(undefined);
-          const get = db.transaction('applications').objectStore('applications').get(id);
-          get.onsuccess = () => resolve(get.result as Record<string, unknown> | undefined);
-          get.onerror = () => reject(get.error);
-        };
-      }),
-    url,
-  );
-}
-
-
-/** 所有投递记录（看有没有多记） */
-export async function allApplications(context: BrowserContext): Promise<unknown[]> {
-  const worker = await backgroundWorker(context);
-  return worker.evaluate(
-    () =>
+    (name) =>
       new Promise<unknown[]>((resolve, reject) => {
         const open = indexedDB.open('apply-autofill');
-        open.onerror = () => reject(open.error);
+        open.onupgradeneeded = () => open.transaction?.abort(); // 库还不存在
+        open.onerror = () => (open.error?.name === 'AbortError' ? resolve([]) : reject(open.error));
         open.onsuccess = () => {
-          if (!open.result.objectStoreNames.contains('applications')) return resolve([]);
-          const all = open.result.transaction('applications').objectStore('applications').getAll();
-          all.onsuccess = () => resolve(all.result);
+          const db = open.result;
+          const all = db.transaction(name).objectStore(name).getAll();
+          all.onsuccess = () => {
+            db.close();
+            resolve(all.result);
+          };
           all.onerror = () => reject(all.error);
         };
       }),
+    store,
   );
 }
 
-/** 扩展自己的 IndexedDB 里自动存下来的页面（只要说明，不带 HTML），旧的在前 */
+/** 这个岗位的投递记录 */
+export async function applicationRecord(context: BrowserContext, url = JOB_URL): Promise<Record<string, unknown> | undefined> {
+  const all = (await readStore(context, 'applications')) as Record<string, unknown>[];
+  return all.find((r) => r.id === url);
+}
+
+/** 所有投递记录（看有没有多记） */
+export const allApplications = (context: BrowserContext): Promise<unknown[]> => readStore(context, 'applications');
+
+/** 自动存下来的页面（只要说明，不带 HTML），旧的在前 */
 export async function savedPages(context: BrowserContext): Promise<SavedPage[]> {
-  const worker = await backgroundWorker(context);
-  return worker.evaluate(
-    () =>
-      new Promise<SavedPage[]>((resolve, reject) => {
-        const open = indexedDB.open('apply-autofill');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          if (!db.objectStoreNames.contains('pages')) return resolve([]);
-          const all = db.transaction('pages').objectStore('pages').getAll();
-          all.onsuccess = () => resolve(all.result as SavedPage[]);
-          all.onerror = () => reject(all.error);
-        };
-      }),
-  );
+  return (await readStore(context, 'pages')) as SavedPage[];
 }
 
 /**

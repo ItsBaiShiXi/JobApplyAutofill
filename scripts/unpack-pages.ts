@@ -1,5 +1,5 @@
 // 拆开扩展导出的申请页（apply-autofill-pages-*.json.gz，lib/capture/exportPages.ts），`npm run pages` 一条命令全做完：
-//   1. 去 下载/apply-autofill/（扩展自动导出到这里）和 下载/（side panel 里手动导出的）找还没拆过的文件，一个个拆开：
+//   1. 去 下载/apply-autofill/（扩展自动导出到这里）和 下载/（设置页里手动导出的）找还没拆过的文件，一个个拆开：
 //      每一份页面写成一个 .html（和 save-page.js 存的一样，能交给 scrub-fixture.ts），加 summary.md 和 pages.json（说明，不带 HTML）
 //   2. 把所有拆过的合在一起写 private/pages/SUMMARY.md：哪些题出了问题，按出现在几次申请里排。改 adapter 从这里看起
 // 只读下载文件夹，不删、不动里面的文件。

@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { exportApplicationsCsv } from '@/lib/background/autoExport';
-import { announceQueueChange, onQueueChange } from '@/lib/queue/changes';
+import { announceApplicationsChange, onApplicationsChange } from '@/lib/applications/changes';
 import { listApplications, type ApplicationRecord } from '@/utils/db';
 import { errorMessage, type StatusMessage } from './components';
 
@@ -41,7 +41,7 @@ export function useApplications(): Applications {
 
   useEffect(() => {
     void reload();
-    const stop = onQueueChange(() => void reload());
+    const stop = onApplicationsChange(() => void reload());
     const onVisibility = () => {
       if (document.visibilityState === 'visible') void reload();
       else if (csvStale.current) {
@@ -62,7 +62,7 @@ export function useApplications(): Applications {
         const { text, undo } = await action();
         setMessage({ tone: 'ok', text });
         setUndoLast(() => undo);
-        announceQueueChange();
+        announceApplicationsChange();
         csvStale.current = true;
         await reload();
         requestAnimationFrame(() => {

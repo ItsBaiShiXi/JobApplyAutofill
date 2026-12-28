@@ -1,6 +1,6 @@
 // 提交成功了没有：网址会变的（Greenhouse、Lever）看确认页的网址（submitted.ts）；网址不变的（Ashby、Workday、别的网站）看这里。
 // 我自己点了 Submit 之后的一分钟里，页面上出现了“提交成功”才算：点之前就有的字不算，点了没成功（必填题空着）也不算。
-// 只听、只看，不点任何按钮。标错了 side panel 里有 Undo submitted。
+// 只听、只看，不点任何按钮。标错了投递页上有 Not submitted。
 
 import type { AtsAdapter } from '@/lib/adapters/types';
 import type { OverlayEnv } from '@/lib/overlay/dom';

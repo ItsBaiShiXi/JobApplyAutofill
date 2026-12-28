@@ -1,5 +1,5 @@
 // 支持的 ATS 及其域名：wxt.config.ts 的 host_permissions、content script 的 matches、
-// 队列导入时按 URL 推断 ATS，都从这一份清单派生，改域名只改这里。
+// 按 URL 推断 ATS（atsFromUrl），都从这一份清单派生，改域名只改这里。
 // 只投美国岗位，不加欧洲域名（job-boards.eu.greenhouse.io、jobs.eu.lever.co）。
 
 export type KnownAts = 'greenhouse' | 'lever' | 'ashby' | 'workday';

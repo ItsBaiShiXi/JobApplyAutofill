@@ -1,5 +1,5 @@
 // 我点 Next / Submit 的那一下（lib/capture/watch.ts 发现的），看我自己填了、改了哪些题（PLAN「字段映射与 LLM 答题 → 记下我自己填的答案」）：
-//   - Fill 没填、我自己填的（或者没点 Fill、我全自己填的）：Fill 下次会查答案库的题，记下来等我在 side panel 里确认
+//   - Fill 没填、我自己填的（或者没点 Fill、我全自己填的）：Fill 下次会查答案库的题，记下来等我在设置页里确认
 //   - Fill 从答案库 / Claude 的答案填的，我改掉了（没点 Fill、我填的和答案库里的不一样也算）：也记下来，确认后换掉答案库里的
 //   - Fill 照规则 / profile 填的，我改掉了：答案库管不到（规则有值时不查答案库），记成要修的问题（corrected），跟着页面存下来
 // 不记：上传、勾选框、多选、经历 / 教育块里的题（照 profile 填）、页面上本来就有的值、同意类、薪资、
@@ -24,7 +24,7 @@ export type LearnResult = { answers: LearnedInput[]; corrections: PageProblem[] 
 
 /** 和 utils/messages.ts 里 learnAnswers 的上限一样 */
 export const MAX_LEARNED = 60;
-/** 显示在 side panel 的提醒里（“City” went wrong on 3 applications (…)），所以对我说 you */
+/** 显示在设置页的提醒里（“City” went wrong on 3 applications (…)），所以对我说 you */
 export const CORRECTED_REASON = 'you changed what Fill wrote from a rule or the profile';
 
 export function answersToLearn({

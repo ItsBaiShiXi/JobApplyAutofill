@@ -130,12 +130,11 @@ export function DocumentsSection() {
       setDraft(null);
       if (preview?.id === draft.originalId) setPreview(null);
       await refresh();
-      const refCount = renamedReferences ? renamedReferences.queue + renamedReferences.applications : 0;
-      const refs = !renamedReferences
+      const refs = renamedReferences === null
         ? ''
-        : refCount === 0
+        : renamedReferences === 0
           ? ` Renamed from "${draft.originalId}".`
-          : ` Renamed from "${draft.originalId}"; updated ${renamedReferences.queue} queued job(s) and ${renamedReferences.applications} application record(s) that used it.`;
+          : ` Renamed from "${draft.originalId}"; updated ${renamedReferences} application record(s) that used it.`;
       setMessage({ tone: 'ok', text: `Updated "${doc.id}".${refs}` });
     } catch (e) {
       setMessage({ tone: 'error', text: `Update failed: ${errorMessage(e)}` });

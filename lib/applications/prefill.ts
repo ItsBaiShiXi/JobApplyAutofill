@@ -1,7 +1,7 @@
-// “I applied to this job” 的表单先填什么：这一页上认出来的岗位，加上扩展已经知道的（投递记录、队列）。
+// “I applied to this job” 的表单先填什么：这一页上认出来的岗位，加上扩展已经知道的（投递记录）。
 // 只在扩展页面里用：投递记录在扩展的 IndexedDB 里。
 
-import { getApplication, getQueueItem, lastFilledOn, type ApplicationRecord } from '@/utils/db';
+import { getApplication, lastFilledOn, type ApplicationRecord } from '@/utils/db';
 import { pickFrame, readJobPage, type PageFrame } from './readPage';
 import { guessSource, sourceOf, type ApplicationSource } from './source';
 
@@ -30,11 +30,6 @@ export async function prefillFrom(
   if (record) {
     const { url, company, title } = record;
     return { url, company, title, source: sourceOf(record) ?? guessSource(url, openerUrl), record };
-  }
-  const queued = page.url ? await getQueueItem(page.url) : undefined;
-  if (queued) {
-    const { company, title } = queued;
-    return { url: page.url, company, title, source: queued.source === 'duet' ? 'duet' : guessSource(page.url, openerUrl) };
   }
   // “Thank you for applying” 那一页的标题不是职位，网址也不是岗位的：空着，不拿它充数
   const { url, company, title } = page.confirmation ? { url: '', company: '', title: '' } : page;

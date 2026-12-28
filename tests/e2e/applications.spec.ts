@@ -130,9 +130,7 @@ test('filled but not submitted: mark it, or remove it and undo', async ({ contex
 
 test('"Not submitted" on a wrong one, and a second page follows', async ({ context, extensionId, page }) => {
   const other = await context.newPage();
-  await other.goto(`chrome-extension://${extensionId}/jobs.html`);
-  await other.getByRole('link', { name: 'Applications' }).click();
-  await expect(other.getByRole('link', { name: 'Applications' })).toHaveAttribute('aria-current', 'page');
+  await other.goto(`chrome-extension://${extensionId}/applications.html`);
   await expect(tile(other, 'Applied')).toContainText('4');
   await page.getByRole('button', { name: 'Not submitted Engineer at Company 1' }).click();
   await expect(page.getByText('Engineer at Company 1: back to filled, not submitted.')).toBeVisible();

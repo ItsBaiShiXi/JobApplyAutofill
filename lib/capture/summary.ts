@@ -1,4 +1,4 @@
-// 存下来的页面里的问题汇总，和什么时候提醒我导出（background 设工具栏角标、side panel 显示提示都用这里）。
+// 存下来的页面里的问题汇总，和什么时候提醒我导出（background 设工具栏角标、设置页显示提示都用这里）。
 // 提醒两种：上次导出以后又存了 REMIND_AFTER 份；或者同一个“写的时候出错”或“填了被我改掉”的问题在 REPEAT_JOBS 次不同的申请里都出现了。
 
 import { normLabel } from '@/lib/mapping/rules';

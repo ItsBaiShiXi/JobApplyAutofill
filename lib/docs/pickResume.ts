@@ -1,6 +1,6 @@
-// 按岗位标题自动挑简历。优先级：队列条目指定的 resumeId → 标题命中 tags 最多的那份 → tags 带 default 的那份。
+// 按岗位标题自动挑简历。优先级：标题命中 tags 最多的那份 → tags 带 default 的那份。
 // 每份简历的 tags 兼作标题关键词。拿不准（没命中、没有唯一的 default、简历又不止一份）就返回 undefined，
-// 浮层让我自己选。队列指定的简历不存在时照常自动挑；调用方比较 reason 就知道没用上队列指定的那份。
+// 浮层让我自己选。
 
 import { normText } from '@/lib/engine/pickOption';
 import type { DocMeta } from '@/utils/storage';
@@ -9,8 +9,8 @@ export const DEFAULT_TAG = 'default';
 
 export type ResumeChoice = {
   id: string;
-  /** queue：队列条目指定的；title：标题命中 tags 最多；default：没命中或平手，用默认那份；only：只有这一份简历 */
-  reason: 'queue' | 'title' | 'default' | 'only';
+  /** title：标题命中 tags 最多；default：没命中或平手，用默认那份；only：只有这一份简历 */
+  reason: 'title' | 'default' | 'only';
   /** 标题命中的 tags（reason 为 title 时非空），浮层显示成 "matched: robotics" */
   matched: string[];
 };
@@ -36,11 +36,8 @@ export function tagMatches(tag: string, titleWords: readonly string[]): boolean 
 
 const isDefaultTag = (tag: string) => normText(tag) === DEFAULT_TAG;
 
-export function pickResume(docs: readonly DocMeta[], job: { title: string; resumeId?: string }): ResumeChoice | undefined {
+export function pickResume(docs: readonly DocMeta[], job: { title: string }): ResumeChoice | undefined {
   const resumes = docs.filter((doc) => doc.kind === 'resume');
-
-  const requested = job.resumeId ? resumes.find((doc) => doc.id === job.resumeId) : undefined;
-  if (requested) return { id: requested.id, reason: 'queue', matched: [] };
 
   const titleWords = words(job.title);
   const scored = resumes.map((doc) => ({

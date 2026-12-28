@@ -69,16 +69,7 @@ describe('pickResume by title', () => {
   });
 });
 
-describe('pickResume: queue, ties and missing defaults', () => {
-  it('the resume named by the queue item wins over the title', () => {
-    expect(pick('Robotics Software Engineer', 'resume-swe')).toEqual({ id: 'resume-swe', reason: 'queue', matched: [] });
-  });
-
-  it('a queue resume that no longer exists is ignored, and the title decides', () => {
-    expect(pick('Robotics Software Engineer', 'resume-old')).toMatchObject({ id: 'resume-robotics', reason: 'title' });
-    expect(pick('Robotics Software Engineer', 'cover-letter')).toMatchObject({ id: 'resume-robotics', reason: 'title' });
-  });
-
+describe('pickResume: ties and missing defaults', () => {
   it('a tie on matched tags falls back to the default resume', () => {
     const docs = [SWE, doc('resume-ml', ['machine learning']), doc('resume-robotics', ['robotics'])];
     expect(pickResume(docs, { title: 'Machine Learning Engineer, Robotics' })).toEqual({

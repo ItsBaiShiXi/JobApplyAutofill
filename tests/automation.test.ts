@@ -1,5 +1,5 @@
 // 不用我点的那些事（设置页 Automation，utils/storage.ts），background 这边：
-// 从队列打开的岗位自动 Fill、提交后标 submitted / 打开下一个、重复填过的答案自动进答案库、
+// 填到一半的多步表单接着填、提交后标 submitted、重复填过的答案自动进答案库、
 // 哪些题型可以不经 Review 直接写、自动导出、有新的构建时自己重新加载，还有 `npm run pages` 拆导出的文件。
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
@@ -21,8 +21,6 @@ import { TRUST_AFTER, trustedTypes } from '@/lib/llm/trust';
 import { answerKey } from '@/lib/mapping/rules';
 import {
   getApplication,
-  getQueueItem,
-  importQueue,
   listLearned,
   listPages,
   resetDbConnectionForTests,
@@ -30,7 +28,6 @@ import {
   upsertApplication,
   type ApplicationInput,
   type ApplicationRecord,
-  type QueueItem,
   type SavedPageInput,
 } from '@/utils/db';
 import type { Message, Reply } from '@/utils/messages';
@@ -45,18 +42,6 @@ const from = (url: string): Browser.runtime.MessageSender => ({ id: fakeBrowser.
 const send = (message: Message, url = message.type === 'openOptions' ? JOB : (message as { url: string }).url): Promise<Reply> =>
   handleMessage(message, from(url));
 const turn = (changes: Partial<Automation>) => setAutomation({ ...AUTOMATION_DEFAULTS, ...changes });
-
-const queued = (url: string, overrides: Partial<QueueItem> = {}): QueueItem => ({
-  id: url.replace(/\/application$/, ''),
-  url,
-  company: 'Acme',
-  title: 'Engineer',
-  priority: 2,
-  source: 'duet',
-  status: 'queued',
-  addedAt: 1,
-  ...overrides,
-});
 
 const application = (url: string, overrides: Partial<ApplicationInput> = {}): ApplicationInput => ({
   url,
@@ -84,36 +69,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('queuedResume: should the panel press Fill by itself?', () => {
-  const autoFill = async (url: string) => {
-    const reply = await send({ type: 'queuedResume', url });
-    return reply.ok && reply.autoFill === true;
+describe('unfinished: should the panel go on by itself?', () => {
+  const WORKDAY = 'https://acme.wd5.myworkdayjobs.com/Careers/job/Engineer_R1/apply/applyManually';
+  const step = (name: string, overrides: Partial<ApplicationInput> = {}) => application(WORKDAY, { step: name, ...overrides });
+  const keepFilling = async (url: string) => {
+    const reply = await send({ type: 'unfinished', url });
+    return reply.ok && reply.keepFilling;
   };
 
-  it('yes for a job I opened from the queue, once', async () => {
-    await importQueue([queued(JOB, { status: 'opened' }), queued(NEXT)]);
-    expect(await autoFill(JOB)).toBe(true);
-    expect(await autoFill(NEXT)).toBe(false); // 在队列里，但不是从队列打开的
-    expect(await autoFill('https://job-boards.greenhouse.io/acme/jobs/3')).toBe(false); // 自己逛到的
-    await upsertApplication(application(JOB));
-    expect(await autoFill(JOB)).toBe(false); // 填过了：再打开不重新传简历
-  });
-
   it('continues a multi-step application after a reload, until it is submitted or half a day old', async () => {
-    const workday = 'https://acme.wd5.myworkdayjobs.com/Careers/job/Engineer_R1/apply/applyManually';
-    await upsertApplication(application(workday, { step: 'My Information' } as Partial<ApplicationInput>));
-    expect(await autoFill(workday)).toBe(true);
-    await upsertApplication(application(workday, { step: 'My Information' } as Partial<ApplicationInput>), Date.now() - 13 * 3600_000);
-    expect(await autoFill(workday)).toBe(false);
-    await upsertApplication(application(workday, { step: 'Review', status: 'submitted' } as Partial<ApplicationInput>));
-    expect(await autoFill(workday)).toBe(false);
+    expect(await keepFilling(WORKDAY)).toBe(false); // 没填过：等我点 Fill
+    await upsertApplication(step('My Information'));
+    expect(await keepFilling(WORKDAY)).toBe(true);
+    await upsertApplication(step('My Information'), Date.now() - 13 * 3600_000);
+    expect(await keepFilling(WORKDAY)).toBe(false);
+    await upsertApplication(step('Review', { status: 'submitted' }));
+    expect(await keepFilling(WORKDAY)).toBe(false);
   });
 
-  it('no when it is turned off', async () => {
-    await importQueue([queued(JOB, { status: 'opened' })]);
-    expect(await autoFill(JOB)).toBe(true);
-    await turn({ fillQueued: false });
-    expect(await autoFill(JOB)).toBe(false);
+  it('never fills a one-page form again, which would upload the resume again', async () => {
+    await upsertApplication(application(JOB));
+    expect(await keepFilling(JOB)).toBe(false);
+  });
+
+  it('no when it is turned off, and no answer for another site', async () => {
+    await upsertApplication(step('My Information'));
+    expect(await send({ type: 'unfinished', url: WORKDAY }, 'https://evil.example/')).toMatchObject({ ok: false });
+    await turn({ keepFilling: false });
+    expect(await keepFilling(WORKDAY)).toBe(false);
   });
 });
 
@@ -129,27 +112,6 @@ describe('submittedHere (Ashby, Workday, other sites)', () => {
     expect(await getApplication(ASHBY)).toMatchObject({ status: 'submitted' });
   });
 
-  it('opens the next job only when I turned that on and the job came from the queue', async () => {
-    const create = vi.spyOn(fakeBrowser.tabs, 'create');
-    await importQueue([queued(ASHBY, { status: 'opened' }), queued(NEXT)]);
-    await upsertApplication(application(ASHBY));
-    await submitted(ASHBY);
-    expect(create).not.toHaveBeenCalled(); // 默认关
-
-    await turn({ openNext: true });
-    await upsertApplication(application(JOB)); // 不在队列里
-    await submitted(JOB);
-    expect(create).not.toHaveBeenCalled();
-
-    const third = ASHBY.replace('1fc309c8', '2fc309c8');
-    await importQueue([queued(third, { status: 'opened' })]);
-    await upsertApplication(application(third));
-    await submitted(third);
-    expect(create).toHaveBeenCalledExactlyOnceWith({ url: NEXT, active: true });
-    expect(await getQueueItem(NEXT)).toMatchObject({ status: 'opened' });
-    await submitted(third); // 同一次提交报告两遍
-    expect(create).toHaveBeenCalledOnce();
-  });
 });
 
 describe('answers typed in several applications', () => {
@@ -228,7 +190,7 @@ const page = (n: number, overrides: Partial<SavedPageInput> = {}): SavedPageInpu
 
 describe('automatic export', () => {
   /** 假的 downloads / offscreen；离屏页面直接用真的 answerOffscreen 回答 */
-  function chromeStubs(state: 'complete' | 'interrupted' = 'complete') {
+  async function chromeStubs(state: 'complete' | 'interrupted' = 'complete') {
     const download = vi.fn(async (_options: { url: string; filename: string; conflictAction: string; saveAs: boolean }) => 1);
     const offscreen = { createDocument: vi.fn(async () => {}), closeDocument: vi.fn(async () => {}) };
     Object.assign(fakeBrowser, {
@@ -242,6 +204,7 @@ describe('automatic export', () => {
         }) as never,
     );
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:pages');
+    await turn({ exportFiles: true }); // 默认关
     return { download, offscreen };
   }
 
@@ -255,7 +218,7 @@ describe('automatic export', () => {
   });
 
   it('downloads the pages without asking and marks them exported; the next call has nothing to do', async () => {
-    const { download, offscreen } = chromeStubs();
+    const { download, offscreen } = await chromeStubs();
     await savePage(page(1), 1);
     await savePage(page(2), 2);
     expect(await Promise.all([exportPagesIfDue(), exportPagesIfDue()])).toEqual([2, 2]); // 同时叫两次只导出一次
@@ -272,7 +235,7 @@ describe('automatic export', () => {
   });
 
   it('a failed download leaves the pages as new and waits an hour before trying again', async () => {
-    const { download, offscreen } = chromeStubs('interrupted');
+    const { download, offscreen } = await chromeStubs('interrupted');
     await savePage(page(1), 1);
     const now = Date.now();
     expect(await exportPagesIfDue(now)).toBe(0);
@@ -280,13 +243,13 @@ describe('automatic export', () => {
     expect(offscreen.closeDocument).toHaveBeenCalledTimes(2);
     await exportPagesIfDue(now + 1000);
     expect(download).toHaveBeenCalledOnce();
-    chromeStubs();
+    await chromeStubs();
     expect(await exportPagesIfDue(now + 61 * 60_000)).toBe(1);
   });
 
-  it('writes nothing when it is turned off', async () => {
-    const { download } = chromeStubs();
-    await turn({ exportFiles: false });
+  it('writes nothing until it is turned on', async () => {
+    const { download } = await chromeStubs();
+    await setAutomation({} as Automation); // 没设过：默认关
     await savePage(page(1), 1);
     await upsertApplication(application(JOB));
     expect(await exportPagesIfDue()).toBe(0);
@@ -295,7 +258,7 @@ describe('automatic export', () => {
   });
 
   it('a submission rewrites applications.csv in place', async () => {
-    const { download } = chromeStubs();
+    const { download } = await chromeStubs();
     await upsertApplication(application(JOB, { company: 'Acmé, Inc.' }));
     await send({ type: 'submittedHere', url: JOB });
     await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
@@ -347,7 +310,7 @@ describe('reloadIfRebuilt', () => {
     ['a development build', { running: '' }],
     ['a build without a time', { onDisk: null }],
     ['an application page open', { tabs: 1 }],
-    ['the side panel or settings open', { contexts: 1 }],
+    ['the Applications page or settings open', { contexts: 1 }],
     ['an application form inside a company site', { embedded: 'answers' as const }],
     ['such a tab that Chrome has frozen', { embedded: 'frozen' as const }],
   ])('stays with %s', async (_name, options) => {

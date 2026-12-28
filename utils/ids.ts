@@ -1,4 +1,4 @@
-// QueueItem.id 和 ApplicationRecord.id 都用 jobKey()，保证同一个岗位在两边是同一个 key。
+// ApplicationRecord.id 用 jobKey()，保证同一个岗位从哪打开都是同一个 key。
 // key 直接用归一化后的 URL（可读、不会碰撞、不需要异步的 hash）。
 
 import { atsFromUrl } from '@/lib/adapters/ats';

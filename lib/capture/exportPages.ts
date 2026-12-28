@@ -1,4 +1,4 @@
-// 导出存下来的页面（side panel 的 Export saved pages）：一个 .json.gz 文件，里面是问题汇总和每一份页面的 HTML。
+// 导出存下来的页面（设置页的 Export saved pages）：一个 .json.gz 文件，里面是问题汇总和每一份页面的 HTML。
 // 文件里有我填进去的真实信息：放进 private/，用 scripts/unpack-pages.ts 拆开；做成 fixture 之前照常换成假数据。
 
 import type { SavedPage } from '@/utils/db';

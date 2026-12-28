@@ -6,7 +6,7 @@ Dec 7, 2026 · @sz
 
 ## 目标与范围
 
-做一个自用的 Chrome MV3 扩展：打开申请页后一键填完所有字段，并上传简历；最后由我检查、手动点 Submit。岗位搜索交给 Claude Duet，扩展只负责“填”和“记”。
+做一个轻量的 Chrome MV3 扩展：打开申请页后一键填完所有字段，并上传简历；最后由我检查、手动点 Submit。扩展只负责“填”和“记”，不找岗位、不推荐岗位。
 
 **做：**
 
@@ -14,10 +14,11 @@ Dec 7, 2026 · @sz
 - 填写个人信息、教育、工作经历、链接、工作授权、EEO 等固定字段
 - 从扩展内部上传简历 PDF 和 cover letter，不依赖本地文件选择框
 - 对自由文本题调用 Claude API 生成草稿；初期全部由我审阅，随着确认过的答案积累，按题型逐步放开自动写入
-- 消费 Duet 产出的岗位队列，逐个打开、填写，并回写投递状态
+- 记下投过的每个岗位：什么时候、哪家、后来怎么样
 
 **不做：**
 
+- 不推荐岗位、不管理待投的岗位（2026-12-27 定，见「岗位从哪来、记录到哪去」）
 - 不自动点击 Submit，不绕过 CAPTCHA，也不批量无人值守投递
 - 不自动注册 ATS 账号、不存账号密码（Workday 账号由我手动登录）
 - 不让 LLM 驱动点击和导航（通用 agent 式的“看页面再决定点哪里”）；定位字段走确定性的 adapter，LLM 只负责答题
@@ -30,23 +31,21 @@ Dec 7, 2026 · @sz
 
 ## 整体架构
 
-整个系统分三层：Duet 产出岗位队列，扩展负责打开和填写，我负责最后一步。扩展内部只有 background 能联网调用 Claude API、读写队列和记录；content script 只碰页面和 `chrome.storage.local`。
+扩展负责填写和记录，我负责打开岗位和最后一步。扩展内部只有 background 能联网调用 Claude API、写投递记录；content script 只碰页面和 `chrome.storage.local`。
 
-*Diagram: 搜索交给 Duet，扩展只负责填表和记录，提交由我完成 (整体架构 · Duet、扩展三层、Claude API、人工提交)*
-
-消息只在两个方向流动：background 打开标签页；content script 把待答题和投递记录发回 background。
+content script 把待答题和投递记录发给 background，background 把答案发回去。
 
 ## 技术选型与项目结构
 
-技术栈选 TypeScript + WXT（基于 Vite 的扩展框架），UI 用 React（`@wxt-dev/module-react`）。存储分两处：profile 和简历用 WXT 自带的 storage（底层是 `chrome.storage.local`），队列和投递记录用扩展自己的 IndexedDB（`idb` 库）。content script 保持原生 DOM 操作，不引入 React；浮层用 WXT 的 `createShadowRootUi` 挂在 Shadow DOM 里。
+技术栈选 TypeScript + WXT（基于 Vite 的扩展框架），UI 用 React（`@wxt-dev/module-react`）。存储分两处：profile 和简历用 WXT 自带的 storage（底层是 `chrome.storage.local`），投递记录用扩展自己的 IndexedDB（`idb` 库）。content script 保持原生 DOM 操作，不引入 React；浮层用 WXT 的 `createShadowRootUi` 挂在 Shadow DOM 里。
 
 | 层 | 选择 | 理由 |
 | --- | --- | --- |
 | 扩展规范 | Manifest V3 | Chrome 现行标准；background 跑在 service worker 里 |
 | 框架 | WXT | 基于 Vite；`wxt` dev 会自动打开一个已加载扩展的浏览器并热更新；按文件约定生成 manifest；自带 storage 封装和 content script 的 Shadow DOM UI 工具；维护活跃 |
 | 语言 | TypeScript strict | adapter 多、字段多，类型能防低级错误 |
-| UI | React + Tailwind（`@wxt-dev/module-react`） | 只用在 popup、options、side panel、岗位页 |
-| 存储 | WXT storage（`local:` 前缀）+ IndexedDB（`idb`） | profile 和简历（base64）放 storage.local，content script 能直接读；队列、投递记录和 API key 放扩展自己的 IndexedDB，content script 读不到 |
+| UI | React + Tailwind（`@wxt-dev/module-react`） | 只用在 popup、options、投递页 |
+| 存储 | WXT storage（`local:` 前缀）+ IndexedDB（`idb`） | profile 和简历（base64）放 storage.local，content script 能直接读；投递记录和 API key 放扩展自己的 IndexedDB，content script 读不到 |
 | LLM | Claude API（官方 SDK `@anthropic-ai/sdk`，流式，只从 background 发出） | key 不暴露给页面；SDK 只打进 background.js，content script 里没有 |
 | 测试 | Vitest（配 WXT 的测试插件）+ Playwright（加载 `.output/chrome-mv3-e2e`，和日常用的构建分开） | 单元测字段匹配，E2E 测真实表单 fixture |
 
@@ -58,28 +57,24 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 ├── CLAUDE.md
 ├── wxt.config.ts                 # manifest 字段、模块、权限
 ├── entrypoints/                  # 这里的每个文件/文件夹都会被当成入口，普通模块不要放这里
-│   ├── background.ts             # defineBackground：消息路由、LLM 调用、队列调度
+│   ├── background.ts             # defineBackground：消息路由、LLM 调用
 │   ├── ats.content/
 │   │   └── index.ts              # defineContentScript：检测 ATS → 挂浮层 → 等用户点 Fill
 │   ├── generic.content/
 │   │   └── index.ts              # Generic 兜底：不写进 manifest，popup 的 “Fill this page” 按需注入
-│   ├── feed.content/
-│   │   └── index.ts              # Duet 的岗位网页：读里面的岗位 JSON，交给 background
 │   ├── options/                  # index.html + main.tsx：编辑 profile、上传简历、API key；#setup 是第一次使用的向导
 │   ├── practice/                 # 练习申请页（向导第 3 步）
-│   ├── sidepanel/                # index.html + main.tsx：队列面板 + 投递记录
-│   ├── jobs/                     # index.html + main.tsx：岗位页（jobs.html），大屏幕上看全部岗位
+│   ├── applications/             # 投递页（applications.html）：投了几个、进展、来源、导出 CSV
 │   └── popup/                    # index.html + main.tsx
 ├── lib/
-│   ├── applications/             # 投递记录：从哪来的（source）、从页面上认出岗位（readPage）、表单先填什么（prefill）
+│   ├── applications/             # 投递记录：从哪来的（source）、从页面上认出岗位（readPage）、表单先填什么（prefill）、统计、导出 CSV、同公司提醒
 │   ├── background/
 │   │   ├── handleMessage.ts      # 消息路由：校验发送方和内容，写投递记录、打开 options 页
 │   │   ├── fillPage.ts           # “Fill this page”：executeScript 注入 generic.content，记下放行的网站
 │   │   ├── sender.ts             # 消息是不是岗位所在页面发的（投递记录和答题共用）
 │   │   ├── answerPort.ts         # 答题端口：校验请求、发进度和心跳、页面断开就取消
 │   │   ├── llm.ts                # 调 Claude：普通题 / 敏感题两次并行调用，结果按题序拼回
-│   │   ├── llmCache.ts           # 答过的题的缓存（storage.local，300 条，30 天）
-│   │   └── queue.ts              # 岗位队列：导入、开 tab、状态更新
+│   │   └── llmCache.ts           # 答过的题的缓存（storage.local，300 条，30 天）
 │   ├── llm/
 │   │   ├── models.ts             # 可选模型、价格、设置页选的模型
 │   │   ├── prompt.ts             # 哪些题交给 LLM、给模型看什么、答案逐题对回
@@ -111,19 +106,19 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   │   ├── fillForm.ts           # 点 Fill 之后的流程：上传简历 → 找题 → 定值 → 写入，最多扫 3 遍
 │   │   └── record.ts             # FillReport → 投递记录
 │   ├── capture/                  # 自动存页面：什么时候存（watch）、存什么（serialize）、要修的问题、汇总和提醒、导出
-│   ├── learn/                    # 点 Next / Submit 时记下我自己填、改过的答案，等我在 side panel 里确认
+│   ├── learn/                    # 点 Next / Submit 时记下我自己填、改过的答案，等我在设置页里确认
 │   └── overlay/                  # 浮层 UI（原生 DOM）：Fill / Review / Mark submitted；highlight.ts 是 debug 高亮
 │                                 # attach.ts 挂浮层（两个 content script 共用），overlay.css 只作用于 Shadow DOM 内
 ├── utils/                        # WXT 会自动导入这里的导出
 │   ├── storage.ts                # storage.defineItem：profile、文档
 │   ├── profile.ts                # Profile 类型 + zod schema
-│   ├── db.ts                     # 扩展自己的 IndexedDB（idb）：队列、投递记录、API key、自动存下来的页面、等我确认的答案
+│   ├── db.ts                     # 扩展自己的 IndexedDB（idb）：投递记录、API key、自动存下来的页面、等我确认的答案
 │   └── messages.ts               # content / popup ↔ background 消息类型
 ├── fixtures/                     # 保存下来的各 ATS 表单 HTML
 └── tests/
 ```
 
-配置关键项。manifest 字段写在 `wxt.config.ts`，content script 的匹配规则写在它自己的入口文件里，WXT 构建时合并成最终的 manifest；options、sidepanel、popup 按目录名自动注册。
+配置关键项。manifest 字段写在 `wxt.config.ts`，content script 的匹配规则写在它自己的入口文件里，WXT 构建时合并成最终的 manifest；options、applications、popup 按目录名自动注册。
 
 ```ts
 // wxt.config.ts
@@ -135,7 +130,7 @@ export default defineConfig({
     name: "Apply Autofill",
     // activeTab：我点工具栏图标时临时放行当前标签页，“Fill this page” 靠它注入 Generic 兜底
     // downloads、offscreen：存下来的页面和 applications.csv 自动写进下载文件夹
-    permissions: ["storage", "unlimitedStorage", "tabs", "sidePanel", "scripting", "activeTab", "downloads", "offscreen"],
+    permissions: ["storage", "unlimitedStorage", "tabs", "scripting", "activeTab", "downloads", "offscreen"],
     host_permissions: [
       "https://boards.greenhouse.io/*", "https://job-boards.greenhouse.io/*",
       "https://jobs.lever.co/*", "https://jobs.ashbyhq.com/*",
@@ -176,7 +171,7 @@ export default defineContentScript({
 
 ## 数据模型
 
-一共四类数据：Profile（我是谁）、Documents（简历文件）、Queue（要投的岗位）、Applications（投递记录），另外还有单独存放的 API key 和自动存下来的申请页（Saved pages）。Profile 用 zod 定义 schema，options 页编辑，可以导出导入 JSON 备份。
+一共三类数据：Profile（我是谁）、Documents（简历文件）、Applications（投递记录），另外还有单独存放的 API key 和自动存下来的申请页（Saved pages）。Profile 用 zod 定义 schema，options 页编辑，可以导出导入 JSON 备份。
 
 **Profile**（`chrome.storage.local`，key = `profile`）：
 
@@ -236,11 +231,11 @@ type StoredDoc = {
 };
 ```
 
-现在有两份简历：`resume-swe`（Version A，通用软件岗）和 `resume-robotics`（Version B，机器人 / 自动驾驶 / 仿真类岗位）。ID、类型、上传文件名、tags 保存后都能在 options 页改，改 ID 时队列和投递记录里的引用会一起更新。
+现在有两份简历：`resume-swe`（Version A，通用软件岗）和 `resume-robotics`（Version B，机器人 / 自动驾驶 / 仿真类岗位）。ID、类型、上传文件名、tags 保存后都能在 options 页改，改 ID 时投递记录里的引用会一起更新。
 
 **按岗位标题自动挑简历**（`lib/docs/pickResume.ts`）：
 
-- 优先级：队列条目指定的 `resumeId` → 按岗位标题自动挑 → 默认简历；队列指定的那份已经删掉了，就照常自动挑
+- 优先级：按岗位标题自动挑 → 默认简历
 - 每份简历的 tags 兼作标题关键词：不区分大小写，按单词前缀匹配（`robot` 能命中 "Robotics"），多词 tag 按短语匹配，要连续出现（`motion planning`）；不到 4 个字母的词只认整词（`ai` 不命中 "Airbnb"）；命中 tag 最多的那份胜出
 - 都没命中，或者最多的几份平手：用 tags 里带 `default` 的那份；没有 `default` 时，只有一份简历就用它，否则不挑（`default` 不止一份也算拿不准），由我在浮层里选
 - 只看类型是 resume 的文档，cover letter 的 tags 不参与
@@ -249,33 +244,15 @@ type StoredDoc = {
 
 **API key**（扩展自己的 IndexedDB，store `secrets`）：只有 background 和 options 页能访问。页面本身读不到 content script 的数据，但 content script 和页面共用一个渲染进程，渲染进程一旦被攻破，content script 能读的东西都可能泄露；`chrome.storage.local` 对 content script 开放，所以 key 不放那里。
 
-**Queue item**（IndexedDB store `queue`）：
-
-```ts
-type QueueItem = {
-  id: string;                 // jobKey(url)：归一化 URL（去掉 utm_* 等跟踪参数），用来去重；和 ApplicationRecord.id 用同一个函数
-                              // Greenhouse 的直链、boards. 旧链接、内嵌 iframe 链接先统一成 https://job-boards.greenhouse.io/<公司>/jobs/<id>
-  url: string;
-  company: string; title: string; location?: string;
-  ats?: "greenhouse" | "lever" | "ashby" | "workday" | "other";  // 导入时按 URL 推断
-  resumeId?: string;          // 指定用哪份简历
-  priority: number;
-  source: "duet" | "manual";
-  status: "queued" | "opened" | "filled" | "submitted" | "skipped" | "error";
-  beforeSubmitted?: QueueItem["status"];  // 标成 submitted 之前的状态，撤回时恢复
-  notes?: string;
-  addedAt: number;
-};
-```
-
 **Application record**（IndexedDB store `applications`）：
 
 ```ts
 type QuestionType = "why_company" | "why_role" | "experience_with_x" | "availability" | "sensitive" | "other";
 
 type ApplicationRecord = {
-  id: string;                 // jobKey(url)；同一页面重复点 Fill 时 upsert 这一条，不新增
-  queueId?: string;
+  id: string;                 // jobKey(url)：归一化 URL（去掉 utm_* 等跟踪参数）；同一页面重复点 Fill 时 upsert 这一条，不新增
+                              // Greenhouse 的直链、boards. 旧链接、内嵌 iframe 链接先统一成 https://job-boards.greenhouse.io/<公司>/jobs/<id>
+  queueId?: string;           // 只有 2026-12-27 以前从岗位队列来的老记录才有
   url: string; company: string; title: string; ats: string;
   companyKey: string;         // 归一化公司名（小写、去掉 Inc / LLC / 标点），用于同公司计数
   resumeId: string;
@@ -290,7 +267,7 @@ type ApplicationRecord = {
   }[];
   submittedAt?: number;
   status: "filled" | "submitted";
-  source?: "duet" | "linkedin" | "indeed" | "friend" | "recruiter" | "other";  // 认不出、我也没选的没有
+  source?: "duet" | "linkedin" | "indeed" | "friend" | "recruiter" | "other";  // 认不出、我也没选的没有；duet 只在老记录里
   notes?: string;
   addedBy?: "submit" | "me";  // 没经 Fill 的：看到提交成功收进来的 / 我自己加的
   progress?: { stage: "assessment" | "interview" | "offer" | "rejected"; at: number }[];  // 投出去以后走过的每一步；没有 = 还在等
@@ -316,7 +293,7 @@ type SavedPage = {
 // IndexedDB 索引：fingerprint
 ```
 
-**Learned answer**（IndexedDB store `learned`，2026-12-25 数据库升到第 3 版）：我在申请页上自己填、改过的答案，等我在 side panel 里确认（见「字段映射与 LLM 答题 → 记下我自己填的答案」）。
+**Learned answer**（IndexedDB store `learned`，2026-12-25 数据库升到第 3 版）：我在申请页上自己填、改过的答案，等我在设置页里确认（见「字段映射与 LLM 答题 → 记下我自己填的答案」）。
 
 ```ts
 type LearnedAnswer = {
@@ -475,7 +452,6 @@ export interface AtsAdapter {
 
 1. `detect` 选出 adapter，等申请表出来再挂浮层（站内跳转换了岗位就重来）；JD 页上什么都不挂
    - 原计划在 Lever / Ashby 的 JD 页上显示 "Open application"，2026-12-19 决定不做：页面自己的 Apply 按钮就能进申请表，进去后浮层自己出来
-   - 队列里导入的 JD 链接在导入时补成申请表地址（见「与 Duet 搜索 / tracker 集成」）
 2. 先上传简历，等页面显示出文件名（最多 10 秒）；页面已经显示这个文件名、或上传框里已有文件，就不重复上传
 3. `collectFields` 找题，每题走 `fieldMatcher`（adapter 认出的 `profileKey` → autocomplete → 题目规则 → 答案库），按题型写入：文本框 `setText`，原生下拉和 react-select 先读全部选项挑（strict），挑不出来的文字值再拿值去搜（城市、学校）；radio 按选项挑，单个 checkbox 按布尔值
 4. 已经有值的题不动（ATS 从简历里解析出来的值可能比我的更准；以后覆盖前在 Review 里提示）；再点一次 Fill，上次填的都算“已有值”。会读上传的简历再回填的页面（adapter 有 `resumeParsing`，目前是 Lever）：先填别的题，再等页面读完简历（最多 10 秒，一次 Fill 只等一回），然后核对填好的题，页面改了的写回我们的值（浮层列在 "Changed by the page after reading your resume, written back" 里；我自己先填的题不碰）。读完简历会改写的题（`afterResumeParse`，Lever 的 Current location）放到最后，解析写了值就保留；超时就不填，提示再点一次 Fill
@@ -657,7 +633,7 @@ export interface AtsAdapter {
 - 规则可以限定字段类型（`kinds`），`fieldMatcher` 再统一做**类型兼容检查**：布尔字段只能写进 Yes/No 一类的选择题，字符串字段只能写进 text / textarea / select / combobox。比如 "Do you have a bachelor's degree?" 是 Yes/No 题，不会被填成学位名称
 - 选项匹配（`pickOption` / `pickBoolean`）有歧义就放弃，不猜
 - 单元测试除了正例，还要有一组“不该命中”的反例，例如 "Describe your open source contributions"、"How do you embrace feedback?"、"Do you have a bachelor's degree?"、"Would you like to receive emails about future roles?"、"Will you require relocation assistance?"
-- 闭环：Review 里确认过的答案进答案库，下次同一题直接复用；我自己填的答案在 side panel 里确认后也进答案库（见下面的“记下我自己填的答案”）；每周把出现最多的 `unfilledLabels` 补进规则
+- 闭环：Review 里确认过的答案进答案库，下次同一题直接复用；我自己填的答案在设置页里确认后也进答案库（见下面的“记下我自己填的答案”）；每周把出现最多的 `unfilledLabels` 补进规则
 
 **匹配顺序（`mapping/fieldMatcher.ts`）**：按可靠程度依次试，前一层认出来就不再往下：
 
@@ -776,7 +752,7 @@ export const sensitiveCategory = (label: string): SensitiveCategory | undefined 
   - 答案库或 Claude 的答案，我改掉了（没点 Fill、我填的和答案库里的不一样也算）：记成 corrected，带上原来的答案
   - Fill 照规则 / profile 填的，我改掉了：答案库管不到（规则有值时不查答案库），不记答案，记成要修的问题（`corrected`），跟着这一页存下来（见「测试与调试 → 自动存页面」）
   - 不记：敏感题（工作授权、EEO、背景调查：只按 profile 里的事实答，比 Review 还严，确认了也不进答案库）、同意类、薪资、和这家公司 / 岗位有关的、上传、勾选框、多选、经历 / 教育块、页面本来就有而我没动的值。background 收到后（`learnAnswers`，只收这个岗位自己页面发来的）再挡一遍敏感题，答案库里已经是这个答案的不记
-  - side panel 顶上 “Answers you typed (N)”：每条有题目、我的答案、原来的答案（corrected）、哪几家公司 · 几次申请；勾上的点 “Save ticked to my answers” 存进答案库（和 Review 存的一样，下次 Fill 直接填），“Discard ticked” 丢掉。同样的答案在 2 次以上申请里填过的默认勾上。没有待确认的就不显示
+  - 设置页最上面的 “Answers you typed (N)”：每条有题目、我的答案、原来的答案（corrected）、哪几家公司 · 几次申请；勾上的点 “Save ticked to my answers” 存进答案库（和 Review 存的一样，下次 Fill 直接填），“Discard ticked” 丢掉。同样的答案在 2 次以上申请里填过的默认勾上。没有待确认的就不显示；有的话 popup 里提一句
 - 设置页 “Saved answers”：按题目列出每条答案，可以改、可以删，点 Save changes 才存（存的时候重新读一遍 profile，只换 answers）；Discard changes 换回存着的。profile 在别处变了（申请页上存了新答案、上面的 JSON 编辑器存了）：没有未保存的修改就跟着刷新，有就提示，不偷偷覆盖。Profile 的 JSON 编辑器同样跟着 storage 刷新，免得拿旧内容盖掉新存的答案
 
 **Review 面板**（`lib/overlay/review.ts`，2026-12-19 完成）：LLM 答案不会直接写进页面，而是先在浮层的 “Answers from Claude” 里列出来，我点 "Apply answers" 之后才写入页面。
@@ -807,23 +783,25 @@ L2 的实现（`lib/llm/trust.ts`，background 算好随答案一起给浮层）
 
 | 开关 | 默认 | 行为 |
 | --- | --- | --- |
-| Fill jobs I open from the queue | 开 | 从队列打开、还没填过的岗位，页面消停 1.2 秒后自己按 Fill（`lib/fill/quiet.ts`：等页面自己的重画过去）。自己逛到的申请页不自动填：Fill 会上传简历，得是我决定要投的。这个岗位已经交过、同一家公司投得太多时不自动填，先让我看提醒。Workday 填过几步后刷新或重新登录，12 小时内接着自动填 |
-| Open the next job after I submit one | 关 | 队列里的岗位标成 submitted 后打开下一个。默认关：打开就会自动填，等于我没点就把简历传给下一家 |
-| Save answers I type in 2 or more applications | 开 | 同样的答案在 2 次申请里填过，直接进答案库；只填过一次的照样在 side panel 里等 |
+| Keep filling an application I started | 开 | 分好几步的（Workday）填过几步后刷新或重新登录，12 小时内页面消停 1.2 秒后自己接着填（`lib/fill/quiet.ts`：等页面自己的重画过去）。没点过 Fill 的申请页不自动填：Fill 会上传简历，得是我决定要投的。同一家公司投得太多时不自动填，先让我看提醒 |
+| Save answers I type in 2 or more applications | 开 | 同样的答案在 2 次申请里填过，直接进答案库；只填过一次的照样在设置页里等 |
 | Write the kinds of answers I rarely change | 开 | 上面的 L2 |
-| Export files by themselves | 开 | 见「测试与调试 → 自动存页面」 |
+| Export files by themselves | 关 | 见「测试与调试 → 自动存页面」 |
 
-**提交成功的识别**（`lib/fill/submitWatch.ts`）：网址会变的（Greenhouse、Lever）照旧看确认页网址；网址不变的，我点 Submit 之后的一分钟里看页面：Ashby 看固定的容器 `.ashby-application-form-success-container`；Workday 看新出现的成功提示（没有真实样本，按常见说法认）；Generic 还要求申请表不见了。点之前就有的字不算。提交后整页跳走的 Generic 网站认不出来，在 side panel 里手动标。
+**给别人用的默认值**（2026-12-27）：自动存申请页、自动导出文件默认都关。
+- 以前就在用的不变：`lib/background/keepSettings.ts` 在后台启动时看一次，已经有 profile 的，没设过的两项写成“开”，自己关过的不动；没有 profile 的是新用户，记下看过了
+
+**提交成功的识别**（`lib/fill/submitWatch.ts`）：网址会变的（Greenhouse、Lever）照旧看确认页网址；网址不变的，我点 Submit 之后的一分钟里看页面：Ashby 看固定的容器 `.ashby-application-form-success-container`；Workday 看新出现的成功提示（没有真实样本，按常见说法认）；Generic 还要求申请表不见了。点之前就有的字不算。提交后整页跳走的 Generic 网站由 background 看新的一页（见 Phase 4“收录所有投递”）；还是认不出来的，在投递页或 popup 里手动记。
 
 **新构建自动生效**（`lib/background/selfUpdate.ts`）：`npm run build` 之后，扩展发现硬盘上的 manifest 构建时间更新了，就在没有申请页、也没有扩展页面开着时自己重新加载（关掉标签页、后台醒来时各看一次）。前提是 chrome://extensions 的开发者模式开着（关着的话 Chrome 本来就会停用 unpacked 扩展）。
 
 ## UI
 
-UI 分五块：页内浮层是主要操作入口，side panel 管队列，岗位页在大屏幕上看全部岗位，options 页管资料，popup 只放快捷开关。
+UI 分四块：页内浮层是主要操作入口，投递页看投过的岗位，options 页管资料，popup 只放几个入口。
 
 | 界面 | 位置 | 功能 |
 | --- | --- | --- |
-| 页内浮层 | content script 挂一个 Shadow DOM 容器到页面右下角，样式不会和页面互相污染 | 显示检测到的 ATS 和岗位；简历下拉选择（默认是自动挑的那份，显示理由）；按钮 Fill / Review answers（Mark submitted 和 Skip 在 side panel 里）；填完后显示“已填 N 个，未填 M 个”，点未填项会滚动到对应字段并高亮 |
+| 页内浮层 | content script 挂一个 Shadow DOM 容器到页面右下角，样式不会和页面互相污染 | 显示检测到的 ATS 和岗位；简历下拉选择（默认是自动挑的那份，显示理由）；按钮 Fill / Review answers（Mark submitted 在投递页里）；填完后显示“已填 N 个，未填 M 个”，点未填项会滚动到对应字段并高亮 |
 
 浮层的实现（Phase 1，`lib/overlay/`）：
 
@@ -833,65 +811,21 @@ UI 分五块：页内浮层是主要操作入口，side panel 管队列，岗位
 - 面板内容：岗位和公司、简历下拉 + 理由、Fill（没有 profile 时禁用，显示 “Open Settings”）、Highlight fields 开关、`role="status"` 的统计（“Filled N · already had a value K · not filled M”）、简历上传结果、没填的题和填了的敏感题两个列表；点列表里的题会滚过去、聚焦、闪几下（尊重 prefers-reduced-motion）
 - Shadow DOM 是 open 的，页面脚本摸得到按钮：按钮只响应 `isTrusted` 的真实点击，页面不能替我点 Fill 把 profile 填进去读走
 - debug 高亮（`highlight.ts`）：页面里加一个 `<style>`，字段上加 `data-autofill-state` 和 `title`（题目 + 状态 + profile key / 原因），关掉时原样还原。Fill 之前标“认出来了”（紫），之后按结果：绿实线 = 填了，灰点线 = 本来有值，红虚线 = 没填；蓝色留给 Phase 3 的 LLM 答案。状态不只靠颜色，线型和 title 都不同
-- content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点（或 Fill this page 放行过的网站）发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled（submitted 由 `confirmationPage` 经 background 按网址判断，或我在 side panel 里标）；`openOptions` 打开设置页；`fillPage` 只收扩展自己页面（popup）发来的
-| Side panel | `chrome.sidePanel`，在多个标签页之间保持打开 | 队列列表（按状态筛选）；导入 JSON / CSV；"Open next" 按钮；投递记录；导出 CSV |
-| 岗位页（2026-12-26） | `jobs.html`，从 side panel 或 popup 打开（已经开着就切过去），可以收藏 | 全部岗位的表格：备注、网站、简历、状态、加进来的日期；搜索、按状态筛选（默认 To do）、按列排序；Paste jobs、Open next；每条的按钮和 side panel 共用（`lib/ui/useQueue.ts`、`JobActions.tsx`），两边开着会互相更新。开着时扩展不会自己更新（见“自己更新”的条件） |
+- content script ↔ background 的消息在 `utils/messages.ts`（zod 校验）：`recordFill` 只接受本扩展、ATS 站点（或 Fill this page 放行过的网站）发来的、记的是同一个站点上的岗位（按 origin 比：站内跳转之后 Chrome 给的 `sender.url` 还是旧网址），状态只能是 filled（submitted 由 `confirmationPage` 经 background 按网址判断，或我在投递页里标）；`openOptions` 打开设置页；`fillPage` 只收扩展自己页面（popup）发来的
+| 投递页（2026-12-27） | `applications.html`，从 popup 打开（已经开着就切过去），可以收藏 | 总数、每天投几个的图、按来源的回复率、全部投递的列表；改来源和进展、Add application、Export as CSV。开着时扩展不会自己更新 |
 | Options 页 | 独立页面 | 编辑 profile（表单；原始 JSON 收在 Advanced 里）；没有 profile 时是第一次使用的向导；上传和管理多份简历；设置 API key；编辑答案库；每个 ATS 的开关 |
-| Popup | 工具栏图标 | Fill this page（没有专门 adapter 的网站）；今天已投数量、打开 side panel、全局启用/暂停 |
+| Popup | 工具栏图标 | Fill this page（没有专门 adapter 的网站）、I applied to this job、See my applications、Settings；有答案等着确认时提一句 |
 
-快捷键（`commands`）：`Alt+Shift+F` 填当前页，`Alt+Shift+J` 打开队列中的下一个岗位（原计划 `Alt+Shift+N`，Chrome 不分配给扩展，见 Phase 4）。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted（Phase 4 已做）。
+快捷键（`commands`）：`Alt+Shift+F` 填当前页。提交后很多 ATS 会跳到确认页（如 Greenhouse 的 `/confirmation`，Lever 的 `/thanks`），检测这个 URL 自动标记为 submitted，省掉手点 Mark submitted（Phase 4 已做）。
 
-## 与 Duet 搜索 / tracker 集成
+## 岗位从哪来、记录到哪去
 
-两边只通过文件交换数据：Duet 产出一个固定格式的岗位 JSON，扩展导入；扩展导出投递记录 CSV，下次搜索时交给 Duet 去重。v1 不做自动同步，先把格式定死。
+**扩展不管找岗位**（2026-12-27 定）：它是轻量的填表工具，岗位从哪找都行，打开申请页就能用。
+- 以前有过岗位队列（side panel、岗位页、JSON / 粘贴导入、从 Claude Duet 的网页自动读、Alt+Shift+J），这天全部删掉：自己没有推荐能力，别人也用不上，还让它看起来像 Simplify 那类找工作的产品。代码在 git 里（最后一版是 804cf9d）
+- 以前装过的，浏览器里 `queue` 那个表原样留着，不读也不删；新装的不建
+- 老记录里有 `queueId` 或来源是 `duet` 的照样显示 “Claude Duet”，新记录选不到这一项
 
-**队列导入格式**（`jobs-YYYY-MM-DD.json`）：
-
-```json
-[
-  {
-    "url": "https://job-boards.greenhouse.io/acme/jobs/1234567",
-    "company": "Acme",
-    "title": "Software Engineer, New Grad",
-    "location": "San Francisco, CA",
-    "resume": "resume-swe",
-    "priority": 1,
-    "notes": "要求 Go，简历里提 distributed systems 项目"
-  }
-]
-```
-
-导入时：按 `jobKey(url)` 去重（队列里已有的那条不动）；按 URL 推断 `ats`；已经在 applications 里的 URL 按投递记录标成 `filled` / `submitted`（原计划标 `skipped`，2026-12-20 改了：照实显示投到哪一步，Open next 照样不会再打开）。没写 `/apply` 后缀的 Lever 链接自动补上；Ashby 的 Overview 链接同样补上 `/application`。只收 http(s) 链接；坏的那条单独报出来（“Job 4: url: must be an http(s) link”），不影响别的。
-
-**粘贴导入**（2026-12-26，`lib/queue/pasteJobs.ts`）：Duet 每天的推送在它的聊天里，复制整条消息，在 side panel 或岗位页点 Paste jobs（或按 Ctrl+V）。
-
-- 认三种内容：上面的 JSON（可以包在代码块里）、从聊天里选中复制的网页格式、Markdown。
-- 一条 = 列表里的一项，链接文字是“公司 · 职位”，后面跟“【投 Version A/B】地点，薪资……”。Version A → `resume-swe`，B → `resume-robotics`；说明整段进备注。
-- 不猜：没有链接的、分不清公司和职位的单独报出来（“Job 3: no link: …”），别的照常导入。去重、校验、补申请页链接和 JSON 导入走同一段代码。
-- 复制来的 HTML 只用 DOMParser 读文字和链接，不放进页面。读剪贴板用 `clipboardRead` 权限，只在我点按钮时读。
-
-**从 Duet 的网页自动读**（2026-12-26，`lib/queue/feed.ts`）：Duet 的定时任务能不经确认更新同一个 claude.ai 私人网页，网址不变（它自己测过；Drive、GitHub、自定义 MCP、开 Claude Code 会话都不行）。
-
-- 网页里放一段 `<script type="application/json" id="jobs-data">`，内容就是上面的 JSON。
-- 我在岗位页上存一次链接（`local:jobsFeed`）。打开或切回岗位页 / side panel 时，超过一小时没读过就在后台标签页打开它，读完自己关掉，最多等 45 秒；也可以点 Read now。我自己打开那个网页也会读。
-- 网页内容在 `*.claudeusercontent.com` 的沙箱 iframe 里，`feed.content` 在那里读；不碰 claude.ai 本身，没有它的权限。
-- background 只收我存了链接的那个标签页发来的（`lib/background/importFeed.ts`）：别的 claude.ai 网页带着同样的数据也进不了队列。
-- 读过的岗位记着（`local:jobsFeedSeen`）：我移除了的不会又加回来。
-- 粘贴导入留着，读不到时用它。
-
-**给 Duet 的搜索 prompt 模板**：
-
-```
-帮我找本周新发布的岗位：{角色，如 new grad SWE / robotics software engineer}，地点 {Bay Area / Remote US}。
-只要申请链接在 Greenhouse、Lever、Ashby 上的岗位（Workday 单独列在最后）。
-排除我已投过的（见附件 applications.csv）。
-输出为 JSON 数组，字段：url, company, title, location, resume, priority, notes。
-url 必须是 ATS 的直接申请页链接，不要给 LinkedIn 或公司官网的中转页。
-resume 从 [resume-swe, resume-robotics] 里选：机器人、自动驾驶、感知、控制、仿真类岗位用 resume-robotics，其余用 resume-swe；拿不准就不写这个字段（扩展会按标题自动挑）。
-priority 1–3，1 最高。
-```
-
-**状态回写**：side panel 的 "Export" 导出 `applications.csv`（company, title, url, ats, resume, status, filledAt, submittedAt, unfilled\_count；url 是 jobKey）。这份 CSV 同时也是 tracker；如果以后想在 Google Sheet 里维护，v2 再加一个往 Sheet 追加行的同步。
+**投递记录导出**：投递页的 “Export as CSV”，或者打开自动导出，得到 `applications.csv`（列见 Phase 4）。拿去别的地方去重、统计都行；如果以后想在 Google Sheet 里维护，v2 再加一个往 Sheet 追加行的同步。
 
 ## 分阶段里程碑与任务清单
 
@@ -966,6 +900,8 @@ priority 1–3，1 最高。
 - [x] 记下我自己填、改过的答案（2026-12-25 完成，规则见上面的“记下我自己填的答案”）：点 Next / Submit 时比对，typed / corrected 的答案经 background 存进 IndexedDB 的 `learned`，side panel 里勾上存进答案库；规则 / profile 的值被我改掉的跟着页面存成 `corrected` 问题。e2e：harness 上我自己选了办公室、改了名字、填了 Why Acme / 重罪 / 薪资，点 Submit → side panel 里只有办公室一条（默认不勾），勾上存进答案库，重新打开页面 Fill 直接填上；存下来的页面上有 First Name 的 corrected 问题
 
 **Phase 4 · 队列 + Side panel**
+
+> 2026-12-27：岗位队列、side panel、岗位页、Alt+Shift+J 都删掉了（原因见「岗位从哪来、记录到哪去」），下面提到它们的是当时的记录。留下来的：确认页识别、收录所有投递、投递页、CSV（按钮在投递页）、Alt+Shift+F、同公司提醒；代码从 `lib/queue/` 搬到了 `lib/applications/`。
 
 - [x] side panel：队列列表、导入 JSON、Open next、按状态筛选（2026-12-20 完成）
   - 导入在 `lib/queue/importJobs.ts`，打开在 `lib/queue/open.ts`（新标签页，状态记成 opened；快捷键 Alt+Shift+J 也走这里），队列读写在 `utils/db.ts`
@@ -1054,9 +990,9 @@ priority 1–3，1 最高。
 - 存在扩展自己的 IndexedDB（数据库第 2 版起：`pages` 放说明，`pageHtml` 放 HTML），经 background 写，content script 不碰 IndexedDB
 - 存几份：导出过的只留最近的，总数不超过 100；没导出的不删，攒到 200 份还没导出才删最旧的（提醒以后几天没空导出也不丢）
 - 自动导出（2026-12-26，`lib/background/autoExport.ts`）：到了下面该提醒的程度，或者没导出的里面最早的一份放了一天，扩展自己写一个文件到 下载/`apply-autofill/`，不弹窗；失败了隔一小时再试，页面不算导出过。每次有岗位标成 submitted，同一个文件夹里的 `applications.csv` 也重写一遍
-- 提醒（自动导出关着或失败了才看得到）：上次导出以后又存了 100 份，或者同一个 `failed` / `corrected` 问题在 3 次不同的申请里都出现了，工具栏图标上显示 “!”（鼠标放上去说为什么），side panel 的 Export 里也写着。不弹系统通知。规则不认得的题很常见（Claude 会答），不提前提醒
-- 导出：side panel → Export saved pages，下载 `apply-autofill-pages-<日期>-<时分>.json.gz`（问题汇总 + 每一份页面），导出以后提醒清掉。文件里有我填的真实信息：`npm run pages` 自己去下载文件夹里找还没拆过的，拆到 `private/pages/<文件名>/`（每份一个 .html、`summary.md`、`pages.json`），再把所有拆过的汇总成 `private/pages/SUMMARY.md`，按出现在几次申请里排；做成 fixture 之前照常用 `scrub-fixture.ts` 换成假数据
-- 设置 → Saved pages 可以关（默认开）
+- 提醒（自动导出关着或失败了才看得到）：上次导出以后又存了 100 份，或者同一个 `failed` / `corrected` 问题在 3 次不同的申请里都出现了，工具栏图标上显示 “!”（鼠标放上去说为什么），设置页的 Saved pages 里也写着。不弹系统通知。规则不认得的题很常见（Claude 会答），不提前提醒
+- 导出：设置 → Saved pages → Export saved pages，下载 `apply-autofill-pages-<日期>-<时分>.json.gz`（问题汇总 + 每一份页面），导出以后提醒清掉。文件里有我填的真实信息：`npm run pages` 自己去下载文件夹里找还没拆过的，拆到 `private/pages/<文件名>/`（每份一个 .html、`summary.md`、`pages.json`），再把所有拆过的汇总成 `private/pages/SUMMARY.md`，按出现在几次申请里排；做成 fixture 之前照常用 `scrub-fixture.ts` 换成假数据
+- 设置 → Saved pages 开关（2026-12-27 起默认关，以前就在用的保持开着）
 
 **三层测试**：
 
@@ -1076,7 +1012,7 @@ priority 1–3，1 最高。
 - MV3 service worker 大约 30 秒空闲就会被回收 → 不要在 background 里用全局变量存状态，状态全部放 storage 或 IndexedDB
 - `all_frames` 会在页面的每个 iframe 里都注入一次 → 入口处先用 `detect` 判断，不匹配就直接 return，浮层只在表单所在的 frame 里挂
 - 必填标记有时写在 label 外面（用 `aria-required` 或一个单独的 `*` span）→ `required` 要合并多个来源判断
-- 各家提交后的确认页 URL 不统一 → 自动标记 submitted 只收在真实确认页上见过的格式（Phase 4 用搜索引擎收录的确认页核对过），认不出来的在 side panel 里手动标；第一次真实投递时再确认一遍
+- 各家提交后的确认页 URL 不统一 → 自动标记 submitted 只收在真实确认页上见过的格式（Phase 4 用搜索引擎收录的确认页核对过），认不出来的在投递页里手动标；第一次真实投递时再确认一遍
 
 ## 风险、合规与安全
 
@@ -1086,8 +1022,8 @@ priority 1–3，1 最高。
 | --- | --- | --- |
 | LLM 编造经历或数字 | 面试时露馅，或者背调出问题 | prompt 限定只能用 profile 和简历里的内容；不确定就返回 `needs_input`；所有答案先进 Review 再写入 |
 | 工作授权 / sponsorship 答错 | 被直接筛掉，或者事后 offer 被撤回 | 规则优先，取值来自 profile.workAuth；规则认不出的交给 LLM 时只给固定事实，并强制进 Review、标“敏感”；选项匹配有歧义就放弃 |
-| 同一家公司投多个岗位 / 重复投递 | 招聘方观感差，部分公司限制投递数量 | 导入时按 URL 去重；按公司名统计 30 天内的投递数，超过 3 个时在浮层里警告 |
-| 网站 ToS / 反自动化 | 账号被限制 | 不自动提交、不碰 CAPTCHA、不做无人值守的批量操作；只填我自己点 Fill、或自己从队列打开的岗位，每一份都由我提交 |
+| 同一家公司投多个岗位 / 重复投递 | 招聘方观感差，部分公司限制投递数量 | 同一个岗位只记一条，已经投过的在浮层里说；按公司名统计 30 天内的投递数，超过 3 个时在浮层里警告 |
+| 网站 ToS / 反自动化 | 账号被限制 | 不自动提交、不碰 CAPTCHA、不做无人值守的批量操作；只填我自己点过 Fill 的岗位，每一份都由我提交 |
 | API key 泄露 | 被盗刷 | key 存扩展自己的 IndexedDB（content script 读不到），只在 background 里使用；在 Anthropic Console 里设月度花费上限 |
 | 个人信息泄露 | 隐私风险 | profile 只存在本地；`host_permissions` 只列需要的域名；不加任何遥测；导出的 JSON 备份不要提交到公开仓库 |
 | ATS 改版导致选择器失效 | 填表静默失败 | 每次填表都写 `unfilledLabels`；浮层明确显示未填数量；fixture 测试定期重跑 |

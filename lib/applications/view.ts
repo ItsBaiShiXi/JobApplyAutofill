@@ -1,6 +1,5 @@
 // Applications 页的列表：筛选和排序。
 
-import { matchesWords } from '@/lib/queue/view';
 import type { ApplicationRecord } from '@/utils/db';
 import { STAGES, currentStage, type Stage } from './progress';
 import { SOURCE_LABEL, SOURCES, sourceOf } from './source';
@@ -16,9 +15,12 @@ export function matchesFilter(record: ApplicationRecord, filter: ApplicationFilt
   return (currentStage(record) ?? 'waiting') === filter;
 }
 
+/** 每个词都要出现在某一处，不分大小写 */
 export function matchesSearch(record: ApplicationRecord, query: string): boolean {
   const source = sourceOf(record);
-  return matchesWords([record.company, record.title, record.notes, source && SOURCE_LABEL[source], record.resumeId, record.url], query);
+  const texts = [record.company, record.title, record.notes, source && SOURCE_LABEL[source], record.resumeId, record.url];
+  const haystack = texts.join('\n').toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((word) => haystack.includes(word));
 }
 
 export type ApplicationSortKey = 'company' | 'applied' | 'source' | 'progress';

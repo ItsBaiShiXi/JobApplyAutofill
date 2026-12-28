@@ -1,6 +1,8 @@
 # Apply Autofill
 
-一个自用的 Chrome 扩展：打开招聘网站的申请页后，自动填写表单、上传简历。检查内容、点 Next 和 Submit 永远由你自己来。
+一个轻量的 Chrome 扩展，专门帮你填求职申请表：打开申请页，点一下就填好、传好简历，投过的岗位自动记下来。检查内容、点 Next 和 Submit 永远由你自己来。
+
+它不推荐岗位。岗位在哪找都行，打开申请页就能用。
 
 - 自动出现填表面板的网站：Greenhouse、Lever、Ashby、Workday
 - 其他网站：点工具栏图标里的 **Fill this page**
@@ -56,37 +58,27 @@ npm run build
 1. 打开一个岗位的申请页，右下角会出现 Autofill 面板。
 2. 看一下选的简历对不对，点 **Fill**（快捷键 Alt+Shift+F）。
 3. 检查整页，补上没填的题。面板里列着它们，点一下就跳过去。
-4. 自己点 Next / Submit。
+4. 自己点 Next / Submit。Workday 这种分好几步的，点过一次 Fill，后面每一步会接着填。
 
-有一批岗位要投时，用岗位队列：
+你自己填的答案也会记着：工具栏图标里提示有答案等着时，到 **Settings** 最上面的 **Answers you typed** 勾上要留的，下次直接填。工作授权、薪资这类题不会记。
 
-1. 点工具栏图标里的 **Open job queue**，侧边栏会打开。
-2. 点 **Import jobs (JSON)…** 导入岗位，格式见 [PLAN.md](PLAN.md) 的“与 Duet 搜索 / tracker 集成”。
-3. 点 **Open next**（快捷键 Alt+Shift+J），从队列打开的申请页会自己填好。
+## 记录投递
 
-岗位还有两种进队列的办法，都在岗位页上（点工具栏图标里的 **See all jobs**，可以收藏）：
-
-- **从 Claude Duet 的网页自动读**：让 Duet 每天更新同一个 claude.ai 私人网页，把链接存进 “Jobs page from Claude Duet”。以后打开岗位页或侧边栏就会自己读，最多一小时一次。这个 Chrome 要在 claude.ai 网站上登录和 Duet 同一个账号。
-- **粘贴**：在 Duet 里复制整条职位推送，点 **Paste jobs**。
-
-提交成功后，队列里的状态一般会自己变成 Submitted；没变的话点 **Mark submitted**。
-
-不是从队列打开的岗位也会记下来：
+投出去的都会记下来，不用自己抄：
 
 - **Greenhouse、Lever、Ashby、Workday**：不管从哪点进来、有没有按 Fill，提交成功就自动记下。
 - **LinkedIn Easy Apply、Indeed 站内投递、别的网站**：投完在那一页点工具栏图标 → **I applied to this job**，核对后点 **Save**。
-- **HR 邮件、朋友推荐**：在岗位页点 **Add application** 自己写一条。
-
-投递记录自动存到 `下载/apply-autofill/applications.csv`（每次覆盖同一个文件，别在里面改）。
+- **HR 邮件、朋友推荐**：在投递页点 **Add application** 自己写一条。
 
 ## 看投过的岗位
 
-点工具栏图标 → **See my applications**（可以收藏），或者在岗位页最上面点 **Applications**：
+点工具栏图标 → **See my applications**，这一页可以收藏：
 
 - 投了几个、今天几个、多少有回复、面试、Offer、拒信，每天投了几个的图，每个来源的回复率。点图上的一根柱子，列表只看那天的。
 - 收到回复后，在列表的 **Progress** 里选 Online assessment / Interview / Offer / Rejected。扩展不读邮件，要自己选。
 - 来源也直接在列表里选；公司、职位、日期、备注点 **Edit** 改。
 - 记错了的点 **Not submitted**。每一步都可以在下面弹出来的条里点 **Undo**。
+- 想要一份表格，点 **Export as CSV**。也可以在 Settings 的 **Automation** 里打开 **Export files by themselves**，以后每次投递都自动写到 `下载/apply-autofill/applications.csv`（每次覆盖同一个文件，别在里面改）。
 
 ## 更新
 
@@ -96,7 +88,7 @@ npm install
 npm run build
 ```
 
-构建完，关掉申请页、侧边栏和扩展的其他页面，过一会儿扩展会自己换上新版。想马上换，就到 `chrome://extensions` 点它的刷新按钮。
+构建完，关掉申请页和扩展自己的页面，过一会儿扩展会自己换上新版。想马上换，就到 `chrome://extensions` 点它的刷新按钮。
 
 ## 常见问题
 

@@ -1,9 +1,9 @@
 // 不用我点的那些事在真实 Chromium 里跑一遍（设置页 Automation）：
 // - 存够 100 份页面：扩展自己把文件写进 下载/apply-autofill/（离屏页面、downloads 都是真的），“!” 不亮
 // - Claude 答的题里我几乎不改的那一类直接写进页面，我在页面上改掉的记成“改过”；敏感题照样等我
-// - 同一家公司投得太多时，从队列打开的岗位也不自动填，先让我看提醒
+// - 填到一半的申请接着填；同一家公司投得太多时先让我看提醒，不自动填
 // - Ashby 提交后网址不变：我点了 Submit、页面显示成功，投递记录自己变成 submitted，applications.csv 跟着写
-// - 设置页的开关：Save 才存，关掉以后从队列打开的岗位不自动填
+// - 设置页的开关：Save 才存，关掉以后填到一半的申请不自动接着填
 // - 硬盘上换了新的构建：没有申请页开着时扩展自己重新加载
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,15 +17,16 @@ import {
   backgroundWorker,
   badgeText,
   fakeClaude,
-  importJobs,
   JOB_URL,
-  openQueue,
+  openApplications,
   reactState,
   routeHarness,
   savedPages,
   seedApplications,
   seedPages,
   seedStorage,
+  setAutomation,
+  setSettings,
 } from './seed';
 
 type Download = { url: string; filename: string; state: string };
@@ -47,8 +48,10 @@ async function downloads(context: BrowserContext): Promise<Download[]> {
 test('at 100 new pages the export file is written without a click', async ({ context, page, extensionId }) => {
   await routeHarness(context);
   await seedStorage(context);
+  await setSettings(context, { savePages: true });
+  await setAutomation(context, { exportFiles: true });
   const panel = await context.newPage();
-  await openQueue(panel, extensionId); // 扩展建好自己的库
+  await openOptions(panel, extensionId); // 扩展建好自己的库
   await seedPages(context, 99);
 
   await page.goto(JOB_URL);
@@ -62,7 +65,7 @@ test('at 100 new pages the export file is written without a click', async ({ con
   expect(data.pages).toHaveLength(100);
   expect(data.pages[99]?.html).toContain('value="Ada"');
   expect(await badgeText(context)).toBe('');
-  await expect(panel.getByText('0 new since your last export.')).toBeVisible(); // 开着的 side panel 自己更新
+  await expect(panel.getByText('0 new since your last export.')).toBeVisible(); // 开着的设置页自己更新
 });
 
 /** 同一类公司的旧投递记录：只用来凑数 */
@@ -118,24 +121,32 @@ test('a kind of answer I rarely change is written without a click; changing it o
   await expect.poll(office).toEqual([expect.objectContaining({ answer: 'Oakland', auto: true, edited: true })]);
 });
 
-test('a job from the queue is not filled by itself when the panel has a warning to read first', async ({ context, page, extensionId }) => {
+/** 多步表单填到一半的样子：这个岗位有一步的记录、还没提交 */
+const unfinished = () =>
+  past(0, { id: JOB_URL, url: JOB_URL, company: 'Acme', companyKey: 'acme', status: 'filled', steps: [{ step: 'My Information', filledFields: 5, unfilledLabels: [], llmAnswers: [] }] });
+
+test('an application I left halfway goes on by itself, but not when the panel has a warning to read first', async ({ context, page, extensionId }) => {
   await routeHarness(context);
   await seedStorage(context);
-  const panel = await context.newPage();
-  await openQueue(panel, extensionId);
-  await importJobs(panel, [{ url: JOB_URL, company: 'Acme', title: 'Robotics Software Engineer' }]);
-  await seedApplications(context, [1, 2, 3].map((n) => past(n, { company: 'Acme', companyKey: 'acme' })));
-  const [opened] = await Promise.all([context.waitForEvent('page'), panel.getByRole('button', { name: 'Open next' }).click()]);
-  await opened.close();
-  const held = page.waitForEvent('console', (m) => m.text().includes('there is a warning to read first'));
+  await openApplications(await context.newPage(), extensionId); // 扩展建好自己的库
+  await seedApplications(context, [unfinished()]);
   await page.goto(JOB_URL);
+  const overlay = page.getByRole('dialog', { name: 'Apply Autofill' });
+  await expect(overlay.getByRole('status').first()).toHaveText(/^Filled/, { timeout: 30_000 }); // 没点 Fill
+  expect((await reactState(page)).submitted).toBeUndefined();
+
+  await seedApplications(context, [unfinished(), ...[1, 2, 3].map((n) => past(n, { company: 'Acme', companyKey: 'acme' }))]);
+  const held = page.waitForEvent('console', (m) => m.text().includes('there is a warning to read first'));
+  await page.reload();
   await held;
-  await expect(page.getByRole('dialog', { name: 'Apply Autofill' }).getByRole('button', { name: 'Fill', exact: true })).toBeEnabled();
-  expect(await applicationRecord(context)).toBeUndefined();
+  await expect(overlay.getByRole('button', { name: 'Fill', exact: true })).toBeEnabled();
+  await page.waitForTimeout(1000);
+  expect(await reactState(page)).not.toHaveProperty('resume');
 });
 
 test('Ashby: after my Submit the success message marks the job submitted and writes applications.csv', async ({ context, page }) => {
   await seedStorage(context);
+  await setAutomation(context, { exportFiles: true });
   const url = 'https://jobs.ashbyhq.com/notion/1fc309c8-da20-4ff2-84c7-8b863ece2b0a/application';
   const html = readFileSync('fixtures/ashby/notion.html', 'utf8');
   await context.route(/^https?:\/\//, (route) =>
@@ -186,33 +197,28 @@ test('Ashby: after my Submit the success message marks the job submitted and wri
   expect(readFileSync((await downloads(context))[0]?.filename ?? '', 'utf8')).toContain(',submitted,');
 });
 
-test('the switches are kept with Save; with filling off, a job opened from the queue waits for me', async ({ context, page, extensionId }) => {
+test('the switches are kept with Save; with it off, an application I left halfway waits for me', async ({ context, page, extensionId }) => {
   await routeHarness(context);
   await seedStorage(context);
   const options = await context.newPage();
   await openOptions(options, extensionId);
   const automation = section(options, 'Automation');
-  const fill = automation.getByLabel('Fill jobs I open from the queue');
-  await expect(fill).toBeChecked();
-  await expect(automation.getByLabel('Open the next job after I submit one')).not.toBeChecked();
+  const keepFilling = automation.getByLabel('Keep filling an application I started');
+  await expect(keepFilling).toBeChecked();
   const save = automation.getByRole('button', { name: 'Save' });
   await expect(save).toBeDisabled();
-  await fill.uncheck();
+  await keepFilling.uncheck();
   await save.click();
   await expect(automation.getByText('Saved.', { exact: true })).toBeVisible();
   await options.reload();
-  await expect(fill).not.toBeChecked();
-  await expect(automation.getByLabel('Export files by themselves')).toBeChecked();
+  await expect(keepFilling).not.toBeChecked();
+  await expect(automation.getByLabel('Export files by themselves')).not.toBeChecked(); // 默认关
 
-  const panel = await context.newPage();
-  await openQueue(panel, extensionId);
-  await importJobs(panel, [{ url: JOB_URL, company: 'Acme', title: 'Robotics Software Engineer' }]);
-  const [opened] = await Promise.all([context.waitForEvent('page'), panel.getByRole('button', { name: 'Open next' }).click()]);
-  await opened.close(); // 扩展开的标签页第一个请求拦不到（sidepanel.spec.ts）：在自己的标签页里打开
+  await seedApplications(context, [unfinished()]);
   await page.goto(JOB_URL);
   await expect(page.getByRole('dialog', { name: 'Apply Autofill' }).getByRole('button', { name: 'Fill', exact: true })).toBeEnabled();
   await page.waitForTimeout(3000); // 页面消停 1.2 秒就会填：等够了还没填
-  expect(await applicationRecord(context)).toBeUndefined();
+  expect(await reactState(page)).not.toHaveProperty('resume');
 });
 
 test('a newer build on disk is loaded once the application pages are closed', async () => {
@@ -240,6 +246,12 @@ test('a newer build on disk is loaded once the application pages are closed', as
     });
     await settings.close();
     await closeSetupGuide(context); // 开着扩展页面时不会重新加载
+    // 换新版本以前就在用的人：有 profile，那时没有的设置和记号都不在（lib/background/keepSettings.ts）
+    await seedStorage(context);
+    await (await backgroundWorker(context)).evaluate(() => {
+      type Local = { remove(keys: string[]): Promise<void> };
+      return (globalThis as unknown as { chrome: { storage: { local: Local } } }).chrome.storage.local.remove(['settingsKept', 'savePages', 'automation']);
+    });
     await routeHarness(context);
     const extensionId = new URL((await backgroundWorker(context)).url()).host;
     // 重新加载以后 Playwright 不一定认得新的 worker：从扩展自己的页面里问。问完就关掉，开着扩展页面时不会重新加载
@@ -267,6 +279,12 @@ test('a newer build on disk is loaded once the application pages are closed', as
     expect(await running()).toBe(before);
     await job.close();
     await expect.poll(running, { timeout: 15_000, intervals: [1500] }).toBe(next);
+    // 更新以后和原来一样：存页面、自动导出都还开着
+    const options = await context.newPage();
+    await openOptions(options, extensionId);
+    for (const label of ['Save application pages automatically', 'Export files by themselves']) {
+      await expect(options.getByLabel(label)).toBeChecked();
+    }
   } finally {
     await context.close();
     rmSync(dir, { recursive: true, force: true });

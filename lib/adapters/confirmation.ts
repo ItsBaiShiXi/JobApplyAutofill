@@ -4,7 +4,7 @@
 //   Greenhouse 内嵌：boards.greenhouse.io/embed/job_app/confirmation?for=<公司>&token=<岗位 id>
 //   Lever：jobs.lever.co/<公司>/<岗位 id>/thanks（页面上写 “Application submitted!”）
 // Greenhouse 的两个域名是同一套页面，两种路径在两个域名上都认。
-// Ashby 提交后网址不变（还是 /application），成功提示是公司自己写的文字：不自动认，在 side panel 里手动标。
+// Ashby 提交后网址不变（还是 /application），成功提示是公司自己写的文字：这里不认，看页面（lib/fill/submitWatch.ts）。
 // content script 和 background 都用：content script 看到就报告，background 按网址自己再判断一遍，不信页面说的。
 
 import { atsFromUrl } from './ats';

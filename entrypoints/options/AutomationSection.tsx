@@ -6,19 +6,14 @@ import { Button, Section, Status, errorMessage, type StatusMessage } from '@/lib
 // Submit / Next 不在这里：永远由我点。
 const SWITCHES: readonly { key: keyof Automation; label: string; hint: string }[] = [
   {
-    key: 'fillQueued',
-    label: 'Fill jobs I open from the queue',
-    hint: 'Fill starts by itself once the form is ready, and continues on the next steps after a reload. Not when you already applied, or when the panel warns about too many applications at one company.',
-  },
-  {
-    key: 'openNext',
-    label: 'Open the next job after I submit one',
-    hint: 'Only for jobs from the queue. With the switch above on, the next form is filled right away too, which uploads your resume there.',
+    key: 'keepFilling',
+    label: 'Keep filling an application I started',
+    hint: 'On sites with several steps (Workday): when the page reloads or you sign in again within 12 hours, Fill goes on by itself. Not when the panel has a warning for you to read first.',
   },
   {
     key: 'saveRepeated',
     label: 'Save answers I type in 2 or more applications',
-    hint: 'They go to Saved answers without waiting for you in the job queue panel. Work authorization, demographic, background, consent and pay questions are never saved.',
+    hint: 'They go to Saved answers without waiting for you to confirm them on this page. Work authorization, demographic, background, consent and pay questions are never saved.',
   },
   {
     key: 'applyTrusted',

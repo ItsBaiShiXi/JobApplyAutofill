@@ -17,7 +17,7 @@ export const test = base.extend<{ context: BrowserContext; extensionId: string }
         `--disable-extensions-except=${EXTENSION_PATH}`,
         `--load-extension=${EXTENSION_PATH}`,
         // 保险：所有域名都解析不到，测试碰不到外网。context.route 应答的请求在 DNS 之前就处理了，不受影响；
-        // 扩展自己 tabs.create 开的标签页，第一个请求 Playwright 拦不到（sidepanel.spec.ts），有这条也出不去
+        // 扩展自己 tabs.create 开的标签页，第一个请求 Playwright 拦不到，有这条也出不去
         '--host-resolver-rules=MAP * ~NOTFOUND',
       ],
     });

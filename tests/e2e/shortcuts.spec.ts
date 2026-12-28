@@ -1,13 +1,13 @@
 // 快捷键和导出在真实 Chromium 里：
-// - manifest 里的两个快捷键注册上了，side panel 和 popup 显示现在的按键
+// - manifest 里的快捷键注册上了，popup 显示现在的按键
 // - Alt+Shift+F 的后半段：background 发给标签页的 pressFill，挂着浮层的 frame（这里是公司官网里的 Greenhouse iframe）
 //   打开面板、按 Fill、回答 pressed；没有浮层的页面谁都不回答（background 靠这个决定要不要挂 Generic 兜底）。
 //   按键本身由 Chrome 处理，Playwright 按不到；command → 哪个动作在单元测试里（tests/commands.test.ts）
-// - side panel 导出 applications.csv
+// - 投递页导出 applications.csv
 import { readFile } from 'node:fs/promises';
 import type { BrowserContext } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { JOB_URL, applicationRecord, backgroundWorker, importJobs, openQueue, routeHarness, seedStorage } from './seed';
+import { JOB_URL, applicationRecord, backgroundWorker, openApplications, routeHarness, seedStorage } from './seed';
 
 type Chrome = {
   commands: { getAll(): Promise<{ name?: string; shortcut?: string }[]> };
@@ -40,26 +40,15 @@ test.beforeEach(async ({ context }) => {
   await seedStorage(context);
 });
 
-test('the two shortcuts are registered and shown where they help', async ({ context, extensionId }) => {
+test('the shortcut is registered, and the toolbar popup shows it', async ({ context, extensionId }) => {
   const worker = await backgroundWorker(context);
   const commands = await worker.evaluate(() => (globalThis as unknown as { chrome: Chrome }).chrome.commands.getAll());
-  expect(commands).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ name: 'fill-page', shortcut: 'Alt+Shift+F' }),
-      expect.objectContaining({ name: 'open-next', shortcut: 'Alt+Shift+J' }),
-    ]),
-  );
-
-  const panel = await context.newPage();
-  await openQueue(panel, extensionId);
-  await expect(panel.getByText('Shortcut: Alt+Shift+J, from any tab')).toBeVisible();
+  expect(commands.filter((c) => c.name !== '_execute_action')).toEqual([expect.objectContaining({ name: 'fill-page', shortcut: 'Alt+Shift+F' })]);
 
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/popup.html`);
-  await expect(popup.getByRole('list', { name: 'Shortcuts' }).getByRole('listitem')).toHaveText([
-    'Alt+Shift+F fills the form on this page',
-    'Alt+Shift+J opens the next job in the queue',
-  ]);
+  await expect(popup.getByText('Alt+Shift+F fills the form on this page')).toBeVisible();
+  await expect(popup.getByRole('button')).toHaveText(['Fill this page', 'I applied to this job', 'See my applications', 'Settings']);
 });
 
 test('Alt+Shift+F: the frame with the panel opens it and presses Fill; a page without a panel does not answer', async ({
@@ -150,13 +139,11 @@ test('"Fill this page" on a company site with a Greenhouse form inside: fills it
 });
 
 test('Export writes applications.csv from the records', async ({ context, extensionId }) => {
-  const panel = await context.newPage();
-  await openQueue(panel, extensionId);
-  const exportButton = panel.getByRole('button', { name: 'Export applications.csv' });
-  await exportButton.click();
-  await expect(panel.getByRole('status')).toHaveText('No applications yet: a job is recorded when you fill it or submit it.');
+  const list = await context.newPage();
+  await openApplications(list, extensionId);
+  const exportButton = list.getByRole('button', { name: 'Export as CSV' });
+  await expect(exportButton).toHaveCount(0); // 还没有投递记录
 
-  await importJobs(panel, [{ url: JOB_URL, company: 'Acme', title: 'Robotics Software Engineer' }]);
   const job = await context.newPage();
   await job.goto(JOB_URL);
   const overlay = job.getByRole('dialog', { name: 'Apply Autofill' });
@@ -164,18 +151,17 @@ test('Export writes applications.csv from the records', async ({ context, extens
   await expect(overlay.getByRole('status').first()).toHaveText(/^Filled/, { timeout: 30_000 });
   const record = await applicationRecord(context);
 
-  const [download] = await Promise.all([panel.waitForEvent('download'), exportButton.click()]);
+  const [download] = await Promise.all([list.waitForEvent('download'), exportButton.click()]);
   expect(download.suggestedFilename()).toBe('applications.csv');
-  await expect(panel.getByRole('status')).toHaveText('Exported 1 application (0 submitted) to applications.csv.');
   const csv = await readFile(await download.path(), 'utf8');
   const [header, row, end] = csv.replace(/^\uFEFF/, '').split('\r\n');
   expect(header).toBe('company,title,url,ats,resume,status,filledAt,submittedAt,unfilled_count,unfilled,source,notes,progress');
-  // harness 上有几题本来就不填（薪资、仲裁……）：后面是个数和题目，再后面是来源（队列里的是 Duet）、空的备注和进展
+  // harness 上有几题本来就不填（薪资、仲裁……）：后面是个数和题目，再后面是空的来源、备注和进展
   const unfilled = (record?.unfilledLabels as string[] | undefined) ?? [];
   expect(unfilled.length).toBeGreaterThan(0);
   expect(row).toMatch(
     new RegExp(
-      `^${String(record?.company)},${String(record?.title)},${JOB_URL},greenhouse,${String(record?.resumeId)},filled,\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2},,${unfilled.length},.+,duet,,$`,
+      `^${String(record?.company)},${String(record?.title)},${JOB_URL},greenhouse,${String(record?.resumeId)},filled,\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2},,${unfilled.length},.+,,,$`,
     ),
   );
   expect(row).toContain(unfilled[0]);

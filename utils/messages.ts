@@ -17,7 +17,7 @@ const LlmAnswerSchema = z.object({
 });
 
 /**
- * 一次 Fill 的结果。content script 只能记成 filled；submitted 由我在 side panel 里标，
+ * 一次 Fill 的结果。content script 只能记成 filled；submitted 由我在投递页上标，
  * 或者由 background 按确认页的网址自己判断（confirmationPage）
  */
 const FillRecordSchema = z.object({
@@ -63,17 +63,12 @@ const SavedPageSchema = z.object({
 
 export type SavedPageMessage = z.infer<typeof SavedPageSchema>;
 
-/** Duet 的岗位网页里那段 JSON 最长多少字 */
-export const MAX_FEED_JSON = 2_000_000;
-
 export const MessageSchema = z.discriminatedUnion('type', [
-  /** Duet 的岗位网页上读到的岗位 JSON（lib/queue/feed.ts）。是不是我存的那个网页，background 按标签页的网址判断 */
-  z.object({ type: z.literal('jobsFeed'), json: z.string().min(1).max(MAX_FEED_JSON) }),
   z.object({ type: z.literal('recordFill'), record: FillRecordSchema }),
   /** 自动存页面（设置里能关）：跟已经存着的一样就不存 */
   z.object({ type: z.literal('savePage'), page: SavedPageSchema }),
   /**
-   * 我点 Next / Submit 时自己填了、改了的答案（lib/learn/learn.ts）：记下来，等我在 side panel 里确认后存进答案库。
+   * 我点 Next / Submit 时自己填了、改了的答案（lib/learn/learn.ts）：记下来，等我在设置页里确认后存进答案库。
    * url 是岗位页面，按它核对发送方
    */
   z.object({
@@ -96,8 +91,8 @@ export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('openOptions') }),
   /** popup：在这个标签页上挂 Generic 兜底的浮层（只收扩展自己页面发来的） */
   z.object({ type: z.literal('fillPage'), tabId: z.number().int().nonnegative() }),
-  /** 浮层：这个岗位在队列里指定了哪份简历、要不要自动 Fill（队列在扩展的 IndexedDB 里，content script 读不到） */
-  z.object({ type: z.literal('queuedResume'), url: z.url() }),
+  /** 浮层：这个岗位是不是填到一半（多步表单），该接着填（投递记录在扩展的 IndexedDB 里，content script 读不到） */
+  z.object({ type: z.literal('unfinished'), url: z.url() }),
   /**
    * 页面跳到了提交后的确认页（lib/adapters/confirmation.ts）：url 是这一页的网址。
    * background 自己再认一遍网址，这个岗位经 Fill 填过、或者刚才点过 Submit 才标成 submitted
@@ -137,7 +132,7 @@ export type Message = z.infer<typeof MessageSchema>;
  */
 export type PageOutcome = 'mounted' | 'supported' | 'filling' | 'no-form';
 
-/** companyHistory 的答案（lib/queue/companyHistory.ts） */
+/** companyHistory 的答案（lib/applications/companyHistory.ts） */
 export type CompanyHistory = {
   /** 这个岗位自己已经交过：交的时间 */
   submittedAt?: number;
@@ -146,11 +141,11 @@ export type CompanyHistory = {
 };
 
 /**
- * resumeId：queuedResume 的答案，队列里没指定就没有。autoFill：也是 queuedResume 的，这个岗位该自动按 Fill。submitted：confirmationPage 这次把投递记录标成了 submitted。
+ * keepFilling：unfinished 的答案，填到一半，该接着填。submitted：confirmationPage 这次把投递记录标成了 submitted。
  * history：companyHistory 的答案。saved：savePage 这次真的存了一份（false = 跟存着的一样，或者设置里关了）
  */
 export type Reply =
-  | { ok: true; page?: PageOutcome; resumeId?: string; autoFill?: boolean; submitted?: boolean; history?: CompanyHistory; saved?: boolean }
+  | { ok: true; page?: PageOutcome; keepFilling?: boolean; submitted?: boolean; history?: CompanyHistory; saved?: boolean }
   | { ok: false; error: string };
 
 // ---------- background → content script ----------

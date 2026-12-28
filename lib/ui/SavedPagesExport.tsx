@@ -3,21 +3,20 @@ import { onPagesChange, refreshPagesBadge } from '@/lib/capture/badge';
 import { buildPagesExport, gzipJson, pagesFileName } from '@/lib/capture/exportPages';
 import { reminderFor, reminderText } from '@/lib/capture/summary';
 import { listPages, markPagesExported, pagesToExport, type SavedPage } from '@/utils/db';
-import { Button, errorMessage, type StatusMessage } from './components';
+import { Button, Status, errorMessage, type StatusMessage } from './components';
+import { savePagesItem } from '@/utils/storage';
 import { downloadBlob } from './download';
+import { useRun } from './useRun';
+import { useStored } from './useStored';
 
-// side panel 的 Export 里：自动存下来的页面（lib/capture/）。该导出了（存够 100 份，或者同一个问题在 3 次申请里都出现）
+// 设置页 Saved pages 里：自动存下来的页面（lib/capture/）。该导出了（存够 100 份，或者同一个问题在 3 次申请里都出现）
 // 就在按钮上面说一声，工具栏图标上也有 “!”。导出的是上次导出以后存的那些，导出完提醒清掉。
-// 结果显示在 side panel 共用的那一行状态里（run，和队列的按钮一样）。
-export function SavedPagesExport({
-  busy,
-  run,
-}: {
-  busy: boolean;
-  run: (action: () => Promise<StatusMessage>) => Promise<void>;
-}) {
+// 自动存页面没开、也没有存着的：什么都不显示。
+export function SavedPagesExport() {
+  const { busy, message, run } = useRun();
   const [pages, setPages] = useState<SavedPage[] | null>(null); // null = 还在读
   const [readError, setReadError] = useState('');
+  const saving = useStored(savePagesItem) ?? false;
 
   const reload = useCallback(async () => {
     try {
@@ -44,6 +43,7 @@ export function SavedPagesExport({
     return { tone: 'ok', text: `Exported ${rows.length} saved pages to ${name} in your Downloads folder.` };
   }
 
+  if (!saving && !readError && !pages?.length) return null;
   const pending = pages?.filter((p) => p.exportedAt === 0).length ?? 0;
   const reminder = pages ? reminderFor(pages) : undefined;
   const count = readError || (pages === null ? 'Reading the saved pages…' : `${pending} new since your last export.`);
@@ -62,9 +62,11 @@ export function SavedPagesExport({
         Export saved pages
       </Button>
       <p id="pages-hint" className="text-xs text-slate-500">
-        {count} Pages are saved when you open a dropdown list, press Next or Submit, and after Fill, so the fill rules can
-        be fixed. They include what you typed: keep the file to yourself.
+        {count} They include what you typed: keep the file to yourself.
       </p>
+      <div role="status">
+        <Status message={message} />
+      </div>
     </>
   );
 }

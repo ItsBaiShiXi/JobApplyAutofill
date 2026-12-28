@@ -1,29 +1,13 @@
-// 快捷键：Alt+Shift+J 打开队列里的下一个；Alt+Shift+F 先让挂着浮层的 frame 按 Fill，
+// 快捷键 Alt+Shift+F：先让挂着浮层的 frame 按 Fill，
 // 认得的 ATS 上没有浮层就不动，别的网站先挂 Generic 兜底再按。
-import 'fake-indexeddb/auto';
-import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { COMMANDS, handleCommand } from '@/lib/background/commands';
-import { getQueueItem, importQueue, resetDbConnectionForTests, type QueueItem } from '@/utils/db';
 
 const TAB = 7;
 const tab = (url: string): Browser.tabs.Tab => ({ id: TAB, url }) as Browser.tabs.Tab;
 const SITE = 'https://apply.workable.com';
-
-const item = (n: number, overrides: Partial<QueueItem> = {}): QueueItem => ({
-  id: `https://job-boards.greenhouse.io/acme/jobs/${n}`,
-  url: `https://job-boards.greenhouse.io/acme/jobs/${n}`,
-  company: 'Acme',
-  title: `Job ${n}`,
-  ats: 'greenhouse',
-  priority: 2,
-  source: 'duet',
-  status: 'queued',
-  addedAt: 1000 + n,
-  ...overrides,
-});
 
 /** 标签页里的 frame 对 pressFill 的回答，按调用顺序：一个值 = 回答了，Error = 没人回答 */
 function frames(...replies: (unknown | Error)[]) {
@@ -42,31 +26,13 @@ const inject = (results: unknown[]) =>
 
 const NOBODY = new Error('Could not establish connection. Receiving end does not exist.');
 
-beforeEach(async () => {
+beforeEach(() => {
   fakeBrowser.reset();
-  await resetDbConnectionForTests();
-  globalThis.indexedDB = new IDBFactory();
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-describe('open-next', () => {
-  it('opens the next job in the queue, like the side panel button', async () => {
-    const create = vi.spyOn(fakeBrowser.tabs, 'create');
-    await importQueue([item(1, { priority: 2 }), item(2, { priority: 1 })]);
-    await handleCommand(COMMANDS.openNext, tab('https://example.com/'));
-    expect(create).toHaveBeenCalledWith({ url: item(2).url, active: true });
-    expect(await getQueueItem(item(2).url)).toMatchObject({ status: 'opened' });
-  });
-
-  it('does nothing when the queue is done', async () => {
-    const create = vi.spyOn(fakeBrowser.tabs, 'create');
-    await handleCommand(COMMANDS.openNext, undefined);
-    expect(create).not.toHaveBeenCalled();
-  });
 });
 
 describe('fill-page', () => {

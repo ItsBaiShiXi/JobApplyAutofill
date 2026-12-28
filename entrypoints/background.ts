@@ -3,12 +3,12 @@ import { handleCommand } from '@/lib/background/commands';
 import { forgetTab } from '@/lib/background/fillPage';
 import { checkSubmittedTab, handleMessage } from '@/lib/background/handleMessage';
 import { exportPagesIfDue } from '@/lib/background/autoExport';
+import { keepOldSettings } from '@/lib/background/keepSettings';
 import { reloadIfRebuilt } from '@/lib/background/selfUpdate';
 import { refreshPagesBadge } from '@/lib/capture/badge';
 import { openSetupOnInstall } from '@/lib/profile/openSetup';
 
-// 消息路由；LLM 答题走长连接端口（Phase 3）；快捷键 Alt+Shift+F / Alt+Shift+J（lib/background/commands.ts）。
-// 队列的打开、导入、导出在 side panel 里（lib/queue/）。
+// 消息路由；LLM 答题走长连接端口（Phase 3）；快捷键 Alt+Shift+F（lib/background/commands.ts）。
 // MV3 service worker 空闲约 30 秒会被回收：不要用全局变量存状态，状态全部放 storage 或 IndexedDB。
 export default defineBackground(() => {
   console.log('[autofill] background started', { id: browser.runtime.id });
@@ -39,8 +39,10 @@ export default defineBackground(() => {
   });
   updateIfRebuilt();
   // 工具栏角标在浏览器重开以后就没了：按存着的页面重新算（该导出了显示 “!”，lib/capture/badge.ts）
-  // 放了一天还没导出的页面也趁这时自动导出（lib/background/autoExport.ts）
-  exportPagesIfDue()
+  // 放了一天还没导出的页面也趁这时自动导出（lib/background/autoExport.ts）；要先看好导出开没开（keepSettings.ts）
+  keepOldSettings()
+    .catch((err: unknown) => console.warn('[autofill] old settings not kept', err))
+    .then(() => exportPagesIfDue())
     .then(refreshPagesBadge)
     .catch((err: unknown) => console.warn('[autofill] badge not updated', err));
 });

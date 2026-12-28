@@ -11,7 +11,7 @@ import { createOverlayUi, keepAttached, listenToBackground } from '@/lib/overlay
 import { jobKey } from '@/utils/ids';
 
 // 检测 ATS → 等申请表出来 → 挂 Shadow DOM 浮层 → 等我点 Fill（PLAN「填表主流程」）。
-// 从队列打开的岗位不等我点：页面消停以后自己按一次 Fill（设置里能关）。
+// 填到一半的多步表单不等我点：页面消停以后自己接着填（设置里能关）。
 // 提交后跳到确认页（Greenhouse 的 /confirmation、Lever 的 /thanks）：报告给 background，岗位标成 submitted。
 // 网址不变的（Ashby、Workday）：我点了 Submit 之后看页面上有没有提交成功的提示。
 // 点 Submit 的当下先报告是哪个岗位：全部手填、没按过 Fill 的，提交成功了也收进投递记录。
@@ -76,7 +76,7 @@ export default defineContentScript({
       mounted = true;
       if (!autoFill) {
         await waitForQuiet(ctx, document);
-        if (mine === round && mounted) await ui.mounted?.fillIfQueued();
+        if (mine === round && mounted) await ui.mounted?.fillIfUnfinished();
         return;
       }
       // 新的一步是一块一块画出来的：等它画完再填（Fill 自己也会再扫几遍后来才出现的题）

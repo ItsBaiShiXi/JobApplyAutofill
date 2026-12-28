@@ -57,7 +57,7 @@ export async function reloadIfRebuilt(now: number = Date.now()): Promise<boolean
   if (next === undefined || built === undefined || built <= running || now - built < SETTLE_MS) return false;
   if ((await triedItem.getValue()) === next) return false;
   if ((await browser.tabs.query({ url: ATS_MATCHES })).length > 0 || (await hasGrants())) return false;
-  const open = await browser.runtime.getContexts({ contextTypes: ['TAB', 'POPUP', 'SIDE_PANEL', 'OFFSCREEN_DOCUMENT'] });
+  const open = await browser.runtime.getContexts({ contextTypes: ['TAB', 'POPUP', 'OFFSCREEN_DOCUMENT'] });
   if (open.length > 0 || (await anyoneThere())) return false;
   await triedItem.setValue(next);
   console.log('[autofill] a newer build is on disk: reloading', next);

@@ -2,23 +2,19 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { saveAnswers } from '@/lib/background/answerLibrary';
 import { announceLearnedChange, onLearnedChange } from '@/lib/learn/changes';
 import { deleteLearned, listLearned, type LearnedAnswer } from '@/utils/db';
-import { Button, errorMessage, type StatusMessage } from './components';
+import { Button, Section, Status, errorMessage, type StatusMessage } from './components';
+import { useRun } from './useRun';
 
-// side panel：我在申请页上自己填的、改掉的答案（lib/learn/，点 Next / Submit 时记下的），等我确认。
-// 勾上的存进答案库（和 Review 里存的一样，下次 Fill 直接用），或者丢掉。没有待确认的就整块不显示。
-// 在两次以上申请里填过同样答案的默认勾上；结果显示在 side panel 共用的那一行状态里（run）。
+// 设置页最上面：我在申请页上自己填的、改掉的答案（lib/learn/，点 Next / Submit 时记下的），等我确认。
+// 勾上的存进答案库（和 Review 里存的一样，下次 Fill 直接用），或者丢掉。没有待确认的就整块不显示（popup 上也有一句提醒）。
+// 在两次以上申请里填过同样答案的默认勾上。
 
 /** 勾选状态按 “题 + 答案” 记：答案变了，按新答案重新算默认 */
 const choiceKey = (a: LearnedAnswer) => `${a.key}\n${a.answer}`;
 const tickedByDefault = (a: LearnedAnswer) => a.seen >= 2;
 
-export function LearnedAnswers({
-  busy,
-  run,
-}: {
-  busy: boolean;
-  run: (action: () => Promise<StatusMessage>) => Promise<void>;
-}) {
+export function LearnedAnswers() {
+  const { busy, message, run } = useRun();
   const [answers, setAnswers] = useState<LearnedAnswer[]>([]);
   const [choices, setChoices] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [readError, setReadError] = useState('');
@@ -56,7 +52,7 @@ export function LearnedAnswers({
     await done(picked.map((a) => a.key));
     return {
       tone: 'ok',
-      text: `Saved ${count(picked.length, 'answer')}. Fill uses them from now on; change them in Settings → Saved answers.`,
+      text: `Saved ${count(picked.length, 'answer')}. Fill uses them from now on; change them under Saved answers.`,
     };
   }
 
@@ -72,18 +68,22 @@ export function LearnedAnswers({
     void run(saveTicked);
   }
 
-  if (readError) return <p className="text-sm text-red-700">{readError}</p>;
-  if (answers.length === 0) return null;
+  if (readError) return <Status message={{ tone: 'error', text: readError }} />;
+  if (answers.length === 0) {
+    return <div role="status"><Status message={message} /></div>; // 最后几条刚存好：结果还看得到
+  }
   return (
-    <section className="space-y-2" aria-labelledby="learned-heading">
-      <h2 id="learned-heading" className="font-medium">
-        Answers you typed ({answers.length})
-      </h2>
-      <p id="learned-hint" className="text-xs text-slate-500">
-        Questions Fill had no answer for, or answered and you changed. Save the ones you would give again and Fill uses
-        them next time. An answer you give in 2 applications is saved by itself, unless you turn that off in Settings →
-        Automation.
-      </p>
+    <Section
+      title={`Answers you typed (${answers.length})`}
+      headingId="learned-heading"
+      description={
+        <p id="learned-hint">
+          Questions Fill had no answer for, or answered and you changed. Save the ones you would give again and Fill uses
+          them next time. An answer you give in 2 applications is saved by itself, unless you turn that off under
+          Automation.
+        </p>
+      }
+    >
       <form aria-labelledby="learned-heading" aria-describedby="learned-hint" className="space-y-2" onSubmit={submit}>
         <ul className="space-y-2">
           {answers.map((a, i) => (
@@ -106,7 +106,10 @@ export function LearnedAnswers({
           </Button>
         </footer>
       </form>
-    </section>
+      <div role="status">
+        <Status message={message} />
+      </div>
+    </Section>
   );
 }
 

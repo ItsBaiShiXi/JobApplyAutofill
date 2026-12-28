@@ -1,4 +1,4 @@
-// 自动存下来的页面，background 和 side panel 这边（lib/capture/、utils/db.ts）：
+// 自动存下来的页面，background 和设置页这边（lib/capture/、utils/db.ts）：
 // 按指纹去重、存满了删哪些、导出、什么时候提醒（工具栏 “!”）、background 收 savePage 的规矩、数据库从第 1 版升上来。
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
@@ -236,7 +236,9 @@ describe('handleMessage: savePage', () => {
     page: { url: JOB, ats: 'greenhouse', company: 'Acme', title: 'Engineer', trigger: 'fill' as const, fingerprint: 'x', problems: [], html: '<p>x</p>', ...overrides },
   });
 
-  it('saves pages from the page itself, once', async () => {
+  it('saves pages from the page itself, once, when I turned it on', async () => {
+    expect(await handleMessage(message(), from(JOB))).toEqual({ ok: true, saved: false }); // 默认不存
+    await savePagesItem.setValue(true);
     expect(await handleMessage(message(), from(JOB))).toEqual({ ok: true, saved: true });
     expect(await handleMessage(message(), from(JOB))).toEqual({ ok: true, saved: false });
     expect(await listPages()).toHaveLength(1);

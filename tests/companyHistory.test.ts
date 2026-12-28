@@ -7,7 +7,7 @@ import type { Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { handleMessage } from '@/lib/background/handleMessage';
 import { companyNotes } from '@/lib/overlay/text';
-import { companyHistory } from '@/lib/queue/companyHistory';
+import { companyHistory } from '@/lib/applications/companyHistory';
 import { markSubmitted, resetDbConnectionForTests, upsertApplication, type ApplicationInput } from '@/utils/db';
 import { MessageSchema, type CompanyHistory } from '@/utils/messages';
 

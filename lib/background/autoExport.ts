@@ -1,14 +1,14 @@
 // 自动导出，我不用去点：文件写进 下载/apply-autofill/，`npm run pages` 会自己去那里找。
 //   - 存下来的页面：到了该提醒的程度（100 份、同一个问题 3 次申请），或者最早的一份放了一天，导出一个 .json.gz
 //   - applications.csv：有岗位标成 submitted 就重写一遍，永远是最新的（下次搜岗位时直接拿去排除已投过的）
-// 设置里能关（Automation）。下载失败不算导出过：隔一小时再试，那时 “!” 角标照样提醒，side panel 里手动导出也还在。
+// 设置里能关（Automation）。下载失败不算导出过：隔一小时再试，那时 “!” 角标照样提醒，设置页和投递页上手动导出也还在。
 
 import { browser } from 'wxt/browser';
 import { storage } from 'wxt/utils/storage';
 import { announcePagesChange } from '@/lib/capture/badge';
 import { PREPARE_PAGES, type PreparedPages } from '@/lib/capture/offscreen';
 import { exportDue } from '@/lib/capture/summary';
-import { CSV_FILE_NAME, applicationsCsv } from '@/lib/queue/exportCsv';
+import { CSV_FILE_NAME, applicationsCsv } from '@/lib/applications/exportCsv';
 import { listApplications, listPages, markPagesExported } from '@/utils/db';
 import { getAutomation } from '@/utils/storage';
 
@@ -63,7 +63,7 @@ async function exportPages(now: number): Promise<number> {
   }
 }
 
-/** 投递记录变了：重写 applications.csv。side panel 手动标 submitted 之后也调 */
+/** 投递记录变了：重写 applications.csv。投递页手动标 submitted 之后也调 */
 export async function exportApplicationsCsv(): Promise<void> {
   try {
     if (!(await getAutomation()).exportFiles) return;

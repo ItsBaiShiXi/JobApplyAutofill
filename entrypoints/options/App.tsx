@@ -5,6 +5,7 @@ import { AutomationSection } from './AutomationSection';
 import { ConsentSection } from './ConsentSection';
 import { DocumentsSection } from './DocumentsSection';
 import { ProfileSection } from './ProfileSection';
+import { LearnedAnswers } from '@/lib/ui/LearnedAnswers';
 import { SetupBanner } from '@/lib/ui/profile/SetupBanner';
 import { SavePagesSection } from '@/lib/ui/SavePagesSection';
 
@@ -20,6 +21,7 @@ export default function App() {
         <p className="mt-1 text-slate-500">Everything on this page is stored only in this browser profile.</p>
       </header>
       <SetupBanner />
+      <LearnedAnswers />
       <ProfileSection />
       <AnswersSection />
       <AutomationSection />

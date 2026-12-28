@@ -14,37 +14,38 @@ export const autoAgreeItem = storage.defineItem<boolean>('local:autoAgree', { fa
 
 /**
  * 自动存页面：我打开下拉列表、点 Next / Submit、Fill 填完时，把申请页存一份进扩展自己的 IndexedDB，
- * 攒够了从 side panel 导出来改 adapter（lib/capture/）。默认开（2026-12-25 我决定的：不用每次手动跑脚本）
+ * 攒够了从设置页导出来改 adapter（lib/capture/）。默认关：只有改这个扩展的人用得上（2026-12-27）。
+ * 在那以前就在用的保持开着（lib/background/keepSettings.ts）
  */
-export const savePagesItem = storage.defineItem<boolean>('local:savePages', { fallback: true });
+export const savePagesItem = storage.defineItem<boolean>('local:savePages', { fallback: false });
 
 /** 设置页 “Automation”：哪些事不用我点（2026-12-26）。Submit / Next 不在这里：永远由我点 */
 export type Automation = {
-  /** 从队列打开的岗位：申请表出来后自动按 Fill（我点 Open 就是要投它）；自己逛到的申请页不自动填 */
-  fillQueued: boolean;
-  /** 队列里的岗位提交成功后，自动打开下一个。默认关：打开就会自动填、传简历给下一家公司 */
-  openNext: boolean;
-  /** 同样的答案我在 2 次以上申请里填过，直接存进答案库，不用去 side panel 勾 */
+  /** 多步表单（Workday）填到一半刷新了、重新登录了：自动接着填。没填过的申请页不自动填 */
+  keepFilling: boolean;
+  /** 同样的答案我在 2 次以上申请里填过，直接存进答案库，不用去设置页勾 */
   saveRepeated: boolean;
   /** 某类题 Claude 的答案我几乎不改了（lib/llm/trust.ts），high confidence 的直接写进页面；敏感题永远不算 */
   applyTrusted: boolean;
-  /** 存下来的页面、applications.csv 自动写进 下载/apply-autofill/，不用去点 Export */
+  /** 存下来的页面、applications.csv 自动写进 下载/apply-autofill/，不用去点 Export。默认关，以前就在用的保持开着 */
   exportFiles: boolean;
 };
 
 export const AUTOMATION_DEFAULTS: Automation = {
-  fillQueued: true,
-  openNext: false,
+  keepFilling: true,
   saveRepeated: true,
   applyTrusted: true,
-  exportFiles: true,
+  exportFiles: false,
 };
 
 /** 只存我改过的，没存的用默认值：以后加新开关不用迁移 */
 const automationItem = storage.defineItem<Partial<Automation>>('local:automation', { fallback: {} });
 
+/** 我改过的那些，没改过的不在里面 */
+export const getStoredAutomation = (): Promise<Partial<Automation>> => automationItem.getValue();
+
 export async function getAutomation(): Promise<Automation> {
-  return { ...AUTOMATION_DEFAULTS, ...(await automationItem.getValue()) };
+  return { ...AUTOMATION_DEFAULTS, ...(await getStoredAutomation()) };
 }
 
 export async function setAutomation(value: Automation): Promise<void> {
@@ -124,7 +125,7 @@ export type DocChanges = Partial<Pick<DocMeta, 'id' | 'kind' | 'fileName' | 'tag
 
 /**
  * 修改已保存文档的 ID、类型、上传文件名或标签，不用重新上传文件。
- * 改 ID 时新 ID 不能和别的文档重复；队列、投递记录里的引用由调用方另外更新（见 lib/docs/editDoc.ts）。
+ * 改 ID 时新 ID 不能和别的文档重复；投递记录里的引用由调用方另外更新（见 lib/docs/editDoc.ts）。
  */
 export async function updateDoc(id: string, changes: DocChanges): Promise<DocMeta> {
   const doc = await getDoc(id);

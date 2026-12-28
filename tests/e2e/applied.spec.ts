@@ -55,8 +55,8 @@ test('"I applied to this job" reads the page, I pick the source and save; Undo r
   expect(await applicationRecord(context, JOB)).toBeUndefined();
 });
 
-test('Add application on the jobs page: no link needed; the same job is not added twice', async ({ context, extensionId, page }) => {
-  await page.goto(`chrome-extension://${extensionId}/jobs.html`);
+test('Add application on the Applications page: no link needed; the same job is not added twice', async ({ context, extensionId, page }) => {
+  await page.goto(`chrome-extension://${extensionId}/applications.html`);
   const add = async () => {
     await page.getByRole('button', { name: 'Add application' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add an application' });

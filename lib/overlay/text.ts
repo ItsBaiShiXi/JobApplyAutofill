@@ -1,7 +1,7 @@
 // 浮层上显示的文字（纯函数，单元测试直接测）。
 
 import type { ResumeChoice } from '@/lib/docs/pickResume';
-import { SAME_COMPANY_DAYS, SAME_COMPANY_LIMIT } from '@/lib/queue/sameCompany';
+import { SAME_COMPANY_DAYS, SAME_COMPANY_LIMIT } from '@/lib/applications/sameCompany';
 import type { CompanyHistory } from '@/utils/messages';
 import type { EntryNote } from '@/lib/fill/entries';
 import type { FieldResult, FillReport, ResumeResult } from '@/lib/fill/fillForm';
@@ -14,8 +14,6 @@ export function resumeHint(choice: ResumeChoice | undefined, resumeCount: number
   if (resumeCount === 0) return { text: 'No resume saved yet: add one in Settings.', warn: true };
   if (!choice) return { text: 'Could not pick a resume for this title: choose one.', warn: true };
   switch (choice.reason) {
-    case 'queue':
-      return { text: 'Chosen in the queue.', warn: false };
     case 'title':
       return { text: `Matched: ${choice.matched.join(', ')}`, warn: false };
     case 'default':

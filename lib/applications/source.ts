@@ -1,7 +1,8 @@
-// 投递是从哪来的：Duet、LinkedIn、Indeed、朋友推荐、HR 内推、别的。
-// 能自动认的只有三种：队列里的（Duet）、链接里写着来源的（utm_source=linkedin）、从 LinkedIn / Indeed 的标签页点开的。
+// 投递是从哪来的：LinkedIn、Indeed、朋友推荐、HR 内推、别的。
+// 能自动认的只有两种：链接里写着来源的（utm_source=linkedin）、从 LinkedIn / Indeed 的标签页点开的。
 // 认不出就空着，我自己选；朋友推荐和 HR 内推都要我选。
 
+/** duet：2026-12-27 以前从 Claude Duet 导入的岗位。老记录照样显示，新的选不到（sourceChoices） */
 export const SOURCES = ['duet', 'linkedin', 'indeed', 'friend', 'recruiter', 'other'] as const;
 export type ApplicationSource = (typeof SOURCES)[number];
 
@@ -16,7 +17,11 @@ export const SOURCE_LABEL: Record<ApplicationSource, string> = {
 
 export const isSource = (value: unknown): value is ApplicationSource => (SOURCES as readonly unknown[]).includes(value);
 
-/** 投递记录的来源。加上来源以前的记录没有这一项：在队列里的都是 Duet 给的 */
+/** 列表里能选的来源；current：这一条现在的 */
+export const sourceChoices = (current: ApplicationSource | undefined): readonly ApplicationSource[] =>
+  current === 'duet' ? SOURCES : SOURCES.filter((s) => s !== 'duet');
+
+/** 投递记录的来源。加上来源以前的记录没有这一项：有 queueId 的都是 Duet 给的 */
 export function sourceOf(record: { source?: ApplicationSource; queueId?: string }): ApplicationSource | undefined {
   return record.source ?? (record.queueId ? 'duet' : undefined);
 }

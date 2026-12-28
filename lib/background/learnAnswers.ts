@@ -1,4 +1,4 @@
-// 记下我自己填的答案（learnAnswers 消息，lib/learn/learn.ts 发来的）：存进扩展的 IndexedDB 等我在 side panel 里确认，
+// 记下我自己填的答案（learnAnswers 消息，lib/learn/learn.ts 发来的）：存进扩展的 IndexedDB 等我在设置页里确认，
 // 同样的答案在 REPEATED 次以上申请里都填过的，不用等我勾，直接进答案库（设置里能关）；只见过一次的留着等。
 // 页面发来的消息不可信：同意类、薪资、敏感题这里再挡一遍；答案库里已经是这个答案的不记。
 

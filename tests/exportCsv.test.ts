@@ -2,8 +2,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { applicationsCsv, CSV_COLUMNS, localDateTime } from '@/lib/queue/exportCsv';
-import { exportSummary } from '@/lib/queue/text';
+import { applicationsCsv, CSV_COLUMNS, localDateTime } from '@/lib/applications/exportCsv';
 import {
   listApplications,
   markSubmitted,
@@ -105,14 +104,6 @@ describe('localDateTime', () => {
   it('pads to YYYY-MM-DD HH:MM', () => {
     expect(localDateTime(at(2027, 1, 2, 3, 4))).toBe('2027-01-02 03:04');
     expect(localDateTime(at(2026, 12, 31, 23, 59))).toBe('2026-12-31 23:59');
-  });
-});
-
-describe('exportSummary', () => {
-  it('says how many went out', () => {
-    expect(exportSummary(3, 1, 'applications.csv')).toBe('Exported 3 applications (1 submitted) to applications.csv.');
-    expect(exportSummary(1, 0, 'applications.csv')).toBe('Exported 1 application (0 submitted) to applications.csv.');
-    expect(exportSummary(0, 0, 'applications.csv')).toBe('No applications yet: a job is recorded when you fill it or submit it.');
   });
 });
 

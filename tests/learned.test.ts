@@ -1,4 +1,4 @@
-// 记下我自己填的答案，background 和 side panel 这边（utils/db.ts 的 learned、lib/background/learnAnswers.ts）：
+// 记下我自己填的答案，background 和设置页这边（utils/db.ts 的 learned、lib/background/learnAnswers.ts）：
 // 存进扩展 IndexedDB 时怎么数次数、换了答案怎么办、存满了删哪些；background 收消息的规矩；数据库从第 2 版升上来。
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
@@ -73,7 +73,7 @@ describe('handleMessage: learnAnswers', () => {
     answers,
   });
 
-  it('keeps new answers for review and tells the side panel', async () => {
+  it('keeps new answers for review and tells the open pages', async () => {
     await profileItem.setValue(testProfile((p) => (p.answers = { [answerKey('Shirt size')]: 'M' })));
     let told = 0;
     const stop = onLearnedChange(() => told++);

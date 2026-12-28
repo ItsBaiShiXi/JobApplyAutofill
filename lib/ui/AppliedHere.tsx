@@ -19,14 +19,14 @@ async function readActiveTab(): Promise<Prefill> {
       func: () => ({ url: location.href, html: document.documentElement.outerHTML }),
     })
     .catch(() => {
-      throw new Error('Chrome does not let the extension read this page. Use Add application on the jobs page.');
+      throw new Error('Chrome does not let the extension read this page. Use Add application in My applications.');
     });
   const pages = frames
     .sort((a, b) => a.frameId - b.frameId) // 整个页面在前，里面嵌的在后
     .flatMap((f) => (f.result ? [f.result as PageFrame] : []));
   const opener = tab.openerTabId === undefined ? undefined : await browser.tabs.get(tab.openerTabId).catch(() => undefined);
   const prefill = await prefillFrom(pages, opener?.url);
-  if (!prefill) throw new Error('This page could not be read. Use Add application on the jobs page.');
+  if (!prefill) throw new Error('This page could not be read. Use Add application in My applications.');
   return prefill;
 }
 
@@ -36,7 +36,7 @@ export function AppliedHere() {
   if (view.step === 'form') {
     const { record } = view.prefill;
     if (record?.status === 'submitted') {
-      return <SavedApplication result={{ record, outcome: 'already', queue: false }} onUndone={() => setView({ step: 'button' })} />;
+      return <SavedApplication result={{ record, outcome: 'already' }} onUndone={() => setView({ step: 'button' })} />;
     }
     return (
       <div className="space-y-2 rounded-md border border-slate-200 p-3">

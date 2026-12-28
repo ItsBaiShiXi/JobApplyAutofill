@@ -56,10 +56,10 @@ export type Overlay = {
    */
   pressFill(): Promise<void>;
   /**
-   * 从队列打开的岗位（background 说的 autoFill）：不等我点，自己按一次 Fill。我已经按过、没有 profile，
+   * 填到一半的多步表单（刷新了、重新登录了）：不等我点，自己接着按 Fill。我已经按过、没有 profile，
    * 或者有该我先看的提醒（这个岗位交过、同一家公司投得太多）就不动
    */
-  fillIfQueued(): Promise<void>;
+  fillIfUnfinished(): Promise<void>;
   /** 宿主被页面拿掉又挂回去之后调用：popover 被移出文档时浏览器会关掉它，我没关过就重新打开 */
   reattached(): void;
   /** 正在填、正在点开下拉读选项、或者正在写 Claude 的答案：这时页面上展开的列表不是我点开的 */
@@ -74,7 +74,7 @@ type State = {
   resumes: DocMeta[];
   choice: ResumeChoice | undefined;
   chosenByMe: boolean; // 我手动改过下拉框
-  autoFill: boolean; // 从队列打开的，不用等我点 Fill
+  keepFilling: boolean; // 填到一半的，不用等我点 Fill
   busy: boolean;
   report: FillReport | undefined;
   error: string | undefined;
@@ -97,7 +97,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     resumes: [],
     choice: undefined,
     chosenByMe: false,
-    autoFill: false,
+    keepFilling: false,
     busy: false,
     report: undefined,
     error: undefined,
@@ -117,7 +117,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   const titleId = 'apply-autofill-title';
   const close = h('button', { type: 'button', class: 'icon', 'aria-label': 'Close Autofill panel' }, '✕');
   const job = h('p', { class: 'job' });
-  // 这个岗位已经交过 / 同一家公司最近投得太多（lib/queue/companyHistory.ts）
+  // 这个岗位已经交过 / 同一家公司最近投得太多（lib/applications/companyHistory.ts）
   const companyWarn = h('div', { class: 'warn company', hidden: '' });
   const resumeSelect = h('select', { id: 'apply-autofill-resume' });
   const resumeHintEl = h('p', { class: 'hint', id: 'apply-autofill-resume-hint' });
@@ -357,30 +357,30 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   async function refresh(): Promise<void> {
     if (state.busy) return;
     const { company } = adapter.getJobMeta(doc);
-    const [profile, docs, queued, history] = await Promise.all([
+    const [profile, docs, keepFilling, history] = await Promise.all([
       deps.loadProfile(),
       deps.listResumes(),
-      queueInfo(),
+      unfinished(),
       companyHistory(company),
     ]);
     if (env.signal.aborted || state.busy) return;
     state.job = adapter.getJobMeta(doc);
     state.profile = profile;
     state.history = history;
-    state.autoFill = queued.autoFill === true;
+    state.keepFilling = keepFilling;
     state.resumes = docs.filter((d) => d.kind === 'resume');
-    state.choice = pickResume(state.resumes, { title: state.job.title, ...(queued.resumeId ? { resumeId: queued.resumeId } : {}) });
+    state.choice = pickResume(state.resumes, { title: state.job.title });
     renderResumes();
     render();
   }
 
-  /** 队列里给这个岗位指定的简历、要不要自动 Fill（经 background 查）；问不到就当没指定：按标题挑简历，等我点 Fill */
-  async function queueInfo(): Promise<{ resumeId?: string; autoFill?: boolean }> {
+  /** 是不是填到一半、该接着填（经 background 查投递记录）；问不到就等我点 Fill */
+  async function unfinished(): Promise<boolean> {
     try {
-      const reply = await deps.send({ type: 'queuedResume', url: doc.location.href });
-      return reply.ok ? reply : {};
+      const reply = await deps.send({ type: 'unfinished', url: doc.location.href });
+      return reply.ok && reply.keepFilling === true;
     } catch {
-      return {};
+      return false;
     }
   }
 
@@ -623,16 +623,16 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     reattached() {
       if (!keepClosed && panel.isConnected && !panel.matches(':popover-open')) openWithoutFocus();
     },
-    async fillIfQueued() {
+    async fillIfUnfinished() {
       if (state.busy || state.report) return;
       await refresh();
       // refresh 是异步的：这中间我可能自己点了 Fill
-      if (!state.autoFill || state.busy || state.report || !state.profile?.ok) return;
+      if (!state.keepFilling || state.busy || state.report || !state.profile?.ok) return;
       if (companyNotes(state.job.company, state.history)) {
-        console.log('[autofill] from the queue, but there is a warning to read first: not filling by itself');
+        console.log('[autofill] unfinished application, but there is a warning to read first: not filling by itself');
         return;
       }
-      console.log('[autofill] opened from the queue: filling');
+      console.log('[autofill] unfinished application: filling the rest');
       keepClosed = false;
       if (!panel.matches(':popover-open')) openWithoutFocus();
       await fill();

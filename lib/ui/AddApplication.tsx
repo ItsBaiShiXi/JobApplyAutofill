@@ -1,4 +1,4 @@
-// 岗位页的 “Add application”：HR 邮件、朋友直接递的这类没有申请页的投递，自己写一条。
+// 投递页的 “Add application”：HR 邮件、朋友直接递的这类没有申请页的投递，自己写一条。
 
 import { useRef, useState } from 'react';
 import type { SubmittedResult } from '@/utils/db';

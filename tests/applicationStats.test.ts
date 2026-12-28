@@ -5,14 +5,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { currentStage, hasReply, reached, withStage } from '@/lib/applications/progress';
 import { binApplications, countTicks, inPeriod, percent, totals, totalsBySource } from '@/lib/applications/stats';
 import { matchesFilter, matchesSearch, sortApplications } from '@/lib/applications/view';
-import { applicationsCsv } from '@/lib/queue/exportCsv';
+import { applicationsCsv } from '@/lib/applications/exportCsv';
 import {
   addSubmitted,
   deleteApplication,
   editApplication,
   getApplication,
-  getQueueItem,
-  importQueue,
   listApplications,
   listApplicationsByCompany,
   resetDbConnectionForTests,
@@ -130,7 +128,7 @@ describe('totals', () => {
     expect(percent(0, 0)).toBeUndefined();
   });
 
-  it('groups by source: most applications first, not set last, queue jobs are Duet', () => {
+  it('groups by source: most applications first, not set last, old queue jobs are Duet', () => {
     const records = [
       record(),
       record(),
@@ -223,17 +221,15 @@ describe('editing', () => {
     expect((await upsertApplication(fill, 2000)).progress).toEqual(progress);
   });
 
-  it('undoing "Not submitted" brings back the record and the queue job', async () => {
+  it('undoing "Not submitted" brings back the record', async () => {
     const id = URL;
-    await importQueue([{ id, url: URL, company: 'Acme', title: 'Engineer', priority: 1, source: 'duet', status: 'queued', addedAt: 1 }]);
     const { record: saved } = await addSubmitted({ url: URL, company: 'Acme', title: 'Engineer', addedBy: 'me' });
-    expect(await undoSubmitted(id)).toEqual({ removed: true, queue: 'queued' });
+    expect(await undoSubmitted(id)).toEqual({ removed: true });
     await restoreApplication(saved);
     expect(await getApplication(URL)).toEqual(saved);
-    expect((await getQueueItem(URL))?.status).toBe('submitted');
   });
 
-  it('removing a filled one leaves the queue alone', async () => {
+  it('removes a filled one and gives it back for Undo', async () => {
     const saved = await upsertApplication(fill, 1000);
     expect(await deleteApplication(saved.id)).toEqual(saved);
     expect(await listApplications()).toEqual([]);

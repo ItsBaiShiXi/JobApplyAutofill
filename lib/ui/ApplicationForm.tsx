@@ -1,11 +1,11 @@
 // 记下一次投递：popup 的 “I applied to this job”（先填好这一页上认出来的）和岗位页的 “Add application”（全部自己写）共用。
 
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { announceApplicationsChange } from '@/lib/applications/changes';
 import type { Prefill } from '@/lib/applications/prefill';
 import { boardJobUrl } from '@/lib/applications/readPage';
-import { SOURCES, SOURCE_LABEL, isSource } from '@/lib/applications/source';
+import { SOURCE_LABEL, isSource, sourceChoices } from '@/lib/applications/source';
 import { exportApplicationsCsv } from '@/lib/background/autoExport';
-import { announceQueueChange } from '@/lib/queue/changes';
 import { addSubmitted, undoSubmitted, type SubmittedResult } from '@/utils/db';
 import { Button, INPUT, Status, errorMessage } from './components';
 
@@ -30,7 +30,7 @@ export function ApplicationForm({
   children,
 }: {
   initial?: Prefill | undefined;
-  /** 岗位页：链接、日期、备注也能写 */
+  /** 投递页：链接、日期、备注也能写 */
   full?: boolean;
   onSaved(result: SubmittedResult): void;
   /** Save 旁边的按钮（Cancel） */
@@ -64,7 +64,7 @@ export function ApplicationForm({
         submittedAt: submittedAtFrom(text('date'), Date.now()),
         addedBy: 'me',
       });
-      announceQueueChange();
+      announceApplicationsChange();
       void exportApplicationsCsv();
       onSaved(result);
     } catch (e) {
@@ -100,7 +100,7 @@ export function ApplicationForm({
         'How you found it',
         <select id={`${id}-source`} name="source" defaultValue={initial?.source ?? ''} className={FIELD}>
           <option value="">Not set</option>
-          {SOURCES.map((source) => (
+          {sourceChoices(initial?.source).map((source) => (
             <option key={source} value={source}>
               {SOURCE_LABEL[source]}
             </option>
@@ -151,7 +151,7 @@ export function SavedApplication({ result, onUndone }: { result: SubmittedResult
   async function undo() {
     try {
       await undoSubmitted(record.id);
-      announceQueueChange();
+      announceApplicationsChange();
       void exportApplicationsCsv();
       onUndone();
     } catch (e) {

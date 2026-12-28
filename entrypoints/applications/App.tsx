@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { CSV_FILE_NAME, applicationsCsv } from '@/lib/applications/exportCsv';
 import { STAGES, STAGE_LABEL, currentStage, isStage, withStage } from '@/lib/applications/progress';
-import { SOURCES, SOURCE_LABEL, isSource, sourceOf } from '@/lib/applications/source';
+import { SOURCE_LABEL, isSource, sourceChoices, sourceOf } from '@/lib/applications/source';
+import { jobName, siteName } from '@/lib/applications/text';
 import {
   PERIODS,
   PERIOD_LABEL,
@@ -22,12 +24,11 @@ import {
   type ApplicationSort,
   type ApplicationSortKey,
 } from '@/lib/applications/view';
-import { jobName, siteName } from '@/lib/queue/text';
+import { downloadText } from '@/lib/ui/download';
 import { useAddApplication } from '@/lib/ui/AddApplication';
 import { ApplicationsChart, binName } from '@/lib/ui/ApplicationsChart';
 import { Button, INPUT, SELECT, Status } from '@/lib/ui/components';
 import { EditApplication } from '@/lib/ui/EditApplication';
-import { PageNav } from '@/lib/ui/PageNav';
 import { SortHeader } from '@/lib/ui/SortHeader';
 import { useApplications, type Apply } from '@/lib/ui/useApplications';
 import {
@@ -85,7 +86,6 @@ export default function App() {
 
   return (
     <main className="mx-auto max-w-screen-2xl space-y-4 p-6 pb-24 font-sans text-sm text-slate-800">
-      <PageNav current="/applications.html" />
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-xl font-semibold">My applications</h1>
         <div className="flex flex-wrap items-center gap-3">
@@ -108,6 +108,10 @@ export default function App() {
             </select>
           </label>
           {addApplication.button}
+          {all.length > 0 && (
+            // 选了时间段也导出全部：是给自己留底的，不是给这一页打印的
+            <Button onClick={() => downloadText(CSV_FILE_NAME, applicationsCsv(all), 'text/csv;charset=utf-8')}>Export as CSV</Button>
+          )}
         </div>
       </header>
 
@@ -392,9 +396,9 @@ function ApplicationRow({
             void apply(() => edited(record, { source: next }, `${name}: source is ${next ? SOURCE_LABEL[next] : 'not set'}.`));
           }}
         >
-          {/* 队列里来的一定是 Duet 给的，没有“没写”这一说（sourceOf） */}
+          {/* 有 queueId 的一定是 Duet 给的，没有“没写”这一说（sourceOf） */}
           {!record.queueId && <option value="">Not set</option>}
-          {SOURCES.map((value) => (
+          {sourceChoices(source).map((value) => (
             <option key={value} value={value}>
               {SOURCE_LABEL[value]}
             </option>

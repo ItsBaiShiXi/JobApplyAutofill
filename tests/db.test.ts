@@ -1,19 +1,19 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
+import { openDB, type IDBPDatabase } from 'idb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sourceOf } from '@/lib/applications/source';
 import {
   clearApiKey,
   getApiKey,
   getApplication,
   getDb,
   listApplicationsByCompany,
-  listQueue,
-  putQueueItem,
   resetDbConnectionForTests,
+  restoreApplication,
   setApiKey,
   upsertApplication,
   type ApplicationInput,
-  type QueueItem,
 } from '@/utils/db';
 
 beforeEach(async () => {
@@ -108,9 +108,11 @@ describe('applications', () => {
     expect(after.steps).toBeUndefined();
   });
 
-  it('keeps the queueId from an earlier fill', async () => {
-    await upsertApplication(application({ queueId: 'q1' }), 1000);
-    expect((await upsertApplication(application(), 2000)).queueId).toBe('q1');
+  it('an old record from the queue still counts as Duet after another fill', async () => {
+    await restoreApplication({ ...(await upsertApplication(application(), 1000)), queueId: 'q1' });
+    const after = await upsertApplication(application({ source: 'linkedin' }), 2000);
+    expect(after.queueId).toBe('q1');
+    expect(sourceOf(after)).toBe('duet');
   });
 
   it('lists recent applications to the same company, however the name is written', async () => {
@@ -125,24 +127,18 @@ describe('applications', () => {
   });
 });
 
-describe('queue', () => {
-  const item = (id: string, status: QueueItem['status']): QueueItem => ({
-    id,
-    url: id,
-    company: 'Acme',
-    title: 'SWE',
-    priority: 1,
-    source: 'duet',
-    status,
-    addedAt: 1,
+it('a database from before the queue was removed still opens, and the jobs saved in it are left alone', async () => {
+  const old = await openDB('apply-autofill', 3, {
+    upgrade(db) {
+      for (const name of ['secrets', 'pageHtml']) db.createObjectStore(name);
+      for (const name of ['queue', 'applications', 'pages']) db.createObjectStore(name, { keyPath: 'id' });
+      db.createObjectStore('learned', { keyPath: 'key' });
+    },
   });
-
-  it('filters by status', async () => {
-    await putQueueItem(item('https://jobs.lever.co/acme/1', 'queued'));
-    await putQueueItem(item('https://jobs.lever.co/acme/2', 'submitted'));
-    expect((await listQueue('queued')).map((q) => q.id)).toEqual(['https://jobs.lever.co/acme/1']);
-    expect(await listQueue()).toHaveLength(2);
-  });
+  await old.put('queue', { id: 'q', title: 'SWE' });
+  old.close();
+  await upsertApplication(application(), 1000);
+  expect(await ((await getDb()) as unknown as IDBPDatabase).getAll('queue')).toEqual([{ id: 'q', title: 'SWE' }]);
 });
 
 it('refuses to open from a web page (content script would get the page’s IndexedDB)', () => {

@@ -12,21 +12,18 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { storage } from 'wxt/utils/storage';
 import { prefillFrom } from '@/lib/applications/prefill';
 import { boardJobUrl, pickFrame, readJobPage } from '@/lib/applications/readPage';
-import { guessSource, sourceOf } from '@/lib/applications/source';
+import { guessSource, sourceChoices, sourceOf } from '@/lib/applications/source';
 import { checkSubmittedTab, handleMessage } from '@/lib/background/handleMessage';
 import { CLICK_VALID_MS, rememberSubmitClick, submitClickFor } from '@/lib/background/submitClicks';
 import { submittedAtFrom } from '@/lib/ui/ApplicationForm';
 import {
   addSubmitted,
   getApplication,
-  getQueueItem,
-  importQueue,
   listApplications,
   resetDbConnectionForTests,
   undoSubmitted,
   upsertApplication,
   type ApplicationInput,
-  type QueueItem,
 } from '@/utils/db';
 
 const JOB = 'https://job-boards.greenhouse.io/acme/jobs/1';
@@ -45,7 +42,6 @@ const filled = (overrides: Partial<ApplicationInput> = {}): ApplicationInput => 
   status: 'filled',
   ...overrides,
 });
-const queued: QueueItem = { id: JOB, url: JOB, company: 'Acme', title: 'Robot Engineer', priority: 2, source: 'duet', status: 'opened', addedAt: 1 };
 
 type Tab = Browser.tabs.Tab;
 const from = (url: string, tab?: Partial<Tab>): Browser.runtime.MessageSender => ({
@@ -80,7 +76,10 @@ describe('guessSource', () => {
     expect(guessSource(page, opener)).toBe(expected);
   });
 
-  it('older records in the queue came from Duet', () => {
+  it('older records from the queue came from Duet; new ones cannot choose it', () => {
+    expect(sourceChoices(undefined)).not.toContain('duet');
+    expect(sourceChoices('linkedin')).not.toContain('duet');
+    expect(sourceChoices('duet')).toContain('duet'); // 已经记成 Duet 的照样显示
     expect(sourceOf({ queueId: JOB })).toBe('duet');
     expect(sourceOf({ queueId: JOB, source: 'friend' })).toBe('friend');
     expect(sourceOf({})).toBeUndefined();
@@ -88,13 +87,12 @@ describe('guessSource', () => {
 });
 
 describe('addSubmitted', () => {
-  it('adds a record and marks the job in the queue; undo takes both back', async () => {
-    await importQueue([queued]);
+  it('adds a record; undo takes it back', async () => {
     const { record, outcome } = await addSubmitted({ url: `${JOB}?gh_src=x`, company: 'Acme', title: 'Robot Engineer', addedBy: 'me' }, 5000);
     expect(outcome).toBe('added');
-    expect(record).toMatchObject({ id: JOB, queueId: JOB, status: 'submitted', submittedAt: 5000, source: 'duet', ats: 'greenhouse', addedBy: 'me' });
-    expect(await getQueueItem(JOB)).toMatchObject({ status: 'submitted', beforeSubmitted: 'opened' });
-    expect(await undoSubmitted(record.id)).toEqual({ queue: 'opened', removed: true });
+    expect(record).toMatchObject({ id: JOB, status: 'submitted', submittedAt: 5000, ats: 'greenhouse', addedBy: 'me' });
+    expect(record.source).toBeUndefined(); // 我没选：空着
+    expect(await undoSubmitted(record.id)).toEqual({ removed: true });
     expect(await getApplication(JOB)).toBeUndefined();
   });
 
@@ -292,11 +290,6 @@ describe('prefillFrom', () => {
     await upsertApplication(filled({ url: `${SITE}/jobs/1/apply`, title: 'Older' }), NOW - 5000);
     const page = [{ url: `${SITE}/jobs/9`, html: '<title>Robot Engineer - Acme</title>' }];
     expect(await prefillFrom(page, undefined, NOW)).toMatchObject({ url: `${SITE}/jobs/9`, title: 'Robot Engineer', company: 'Acme' });
-  });
-
-  it('a job in the queue: names and source from the queue', async () => {
-    await importQueue([queued]);
-    expect(await prefillFrom([{ url: JOB, html: '' }], undefined, NOW)).toMatchObject({ company: 'Acme', title: 'Robot Engineer', source: 'duet' });
   });
 });
 
