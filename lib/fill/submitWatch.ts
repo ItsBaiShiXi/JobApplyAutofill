@@ -14,7 +14,7 @@ const BUTTON = 'button, [role="button"], input[type="submit"], input[type="butto
 const SUBMIT_TEXT = /^(submit|submit (my |your )?application|send (my |your )?application|apply|apply now)$/i;
 
 // 整句的成功提示。“Thank you for your interest” 岗位介绍里也有，不收
-const SUCCESS_TEXT =
+export const SUCCESS_TEXT =
   /thank(s| you) for (applying|(submitting )?your application)|\bapplication (has been |have been |was |is )?(successfully )?(submitted|received)\b|\b(successfully submitted|you(['’]ve| have) (successfully )?(submitted|applied))\b|we(['’]ve| have) received your application/i;
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -34,13 +34,15 @@ export type SubmitWatchDeps = {
   env: OverlayEnv;
   doc: Document;
   adapter: Pick<AtsAdapter, 'isApplicationForm' | 'submitted'>;
+  /** 我点了 Submit（成没成功还不知道）：url 是这时的网址 */
+  onSubmitting?(url: string): void;
   /** 提交成功：url 是点 Submit 时的网址 */
   onSubmitted(url: string): void;
   /** 测试用：jsdom 派发的事件都不是 isTrusted */
   trusted?(event: Event): boolean;
 };
 
-export function watchSubmission({ env, doc, adapter, onSubmitted, trusted = (e) => e.isTrusted }: SubmitWatchDeps): void {
+export function watchSubmission({ env, doc, adapter, onSubmitting, onSubmitted, trusted = (e) => e.isTrusted }: SubmitWatchDeps): void {
   const view = doc.defaultView;
   if (!view) return;
   // 各家自己认得准的用自己的；没有的（Generic）要成功的字出现、而且申请表不见了
@@ -52,6 +54,7 @@ export function watchSubmission({ env, doc, adapter, onSubmitted, trusted = (e) 
     const mine = ++round; // 又点了一次：从头看，旧的那轮作废
     const url = doc.location.href;
     const until = Date.now() + WATCH_MS;
+    onSubmitting?.(url);
     const check = () => {
       if (mine !== round) return;
       if (succeeded()) {

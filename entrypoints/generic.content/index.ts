@@ -3,9 +3,9 @@ import { detectAdapter } from '@/lib/adapters';
 import { generic } from '@/lib/adapters/generic';
 import { pageSaver, watchForPages } from '@/lib/capture/attach';
 import { problemsOf } from '@/lib/capture/problems';
-import { reportSubmitted } from '@/lib/fill/submitted';
+import { reportSubmitClick, reportSubmitted } from '@/lib/fill/submitted';
 import { watchSubmission } from '@/lib/fill/submitWatch';
-import { createOverlayUi, keepAttached, listenForShortcut } from '@/lib/overlay/attach';
+import { createOverlayUi, keepAttached, listenToBackground } from '@/lib/overlay/attach';
 import type { InjectResult } from '@/utils/messages';
 
 // Generic 兜底：不写进 manifest（registration: 'runtime'），我点工具栏里的 “Fill this page” 时
@@ -28,9 +28,16 @@ export default defineContentScript({
     ui.mount();
     keepAttached(ctx, ui, () => true);
     watchForPages(ctx, ui, savePage, () => true, generic);
-    listenForShortcut(ctx, ui, () => true); // Alt+Shift+F
-    // 提交后不换页的网站：看页面上有没有提交成功的提示（换了整页的，这个脚本也没了，在 side panel 里手动标）
-    watchSubmission({ env: ctx, doc: document, adapter: generic, onSubmitted: (url) => reportSubmitted(url) });
+    listenToBackground(ctx, ui, () => true); // Alt+Shift+F
+    // 提交后不换页的网站：看页面上有没有提交成功的提示。换了整页的，这个脚本也没了：
+    // background 记着我点过 Submit，等新的一页读完去看（lib/background/submitClicks.ts）
+    watchSubmission({
+      env: ctx,
+      doc: document,
+      adapter: generic,
+      onSubmitting: (url) => reportSubmitClick(url, generic.getJobMeta(document)),
+      onSubmitted: (url) => reportSubmitted(url),
+    });
     return { status: 'mounted', origin: location.origin };
   },
 });

@@ -1,7 +1,7 @@
 // 页内浮层（原生 DOM，挂在 createShadowRootUi 的 Shadow DOM 里，样式在 lib/overlay/overlay.css）。
 // 右下角一个 Autofill 按钮；面板是非模态的 <dialog popover="manual">：在 top layer 里，不挡页面操作，
 // 也不会点外面就关掉。页面加载完自动打开一次；表单嵌在公司官网的 iframe 里时（embedded）不自动打开，
-// 按钮和面板改到 iframe 的右上角：这种 iframe 被撑得和内容一样高，右下角在表单末尾，面板会挡住表单。面板里有岗位、简历下拉（默认自动挑的那份 + 理由）、Fill、高亮开关、结果统计，
+// 按钮和面板改到露出来的那一块的右上角，跟着页面滚（followVisible.ts）：这种 iframe 被撑得和内容一样高，右下角在表单末尾。面板里有岗位、简历下拉（默认自动挑的那份 + 理由）、Fill、高亮开关、结果统计，
 // 以及没填的题和填了的敏感题列表（点一下滚到那道题）。Fill 之后剩下的题问 Claude，候选答案在 Review 里（review.ts）。
 // 只填，不提交：这里没有任何点击 Submit / Next 的代码，也不能加。
 // 按钮只认真实的点击（isTrusted）：Shadow DOM 是 open 的，页面脚本摸得到按钮，不能让它替我点 Fill 读走 profile。
@@ -17,6 +17,7 @@ import type { AnswerReply, AnswerRequest, CompanyHistory, Message, Reply } from 
 import type { Profile } from '@/utils/profile';
 import type { DocMeta } from '@/utils/storage';
 import { createH, onTrustedClick, type OverlayEnv } from './dom';
+import { followVisible } from './followVisible';
 import { createHighlighter, highlightTarget, type HighlightEntry } from './highlight';
 import { createReview, type AppliedAnswer } from './review';
 import { companyNotes, entryNotes, fieldTip, fillSummary, resultSections, resumeHint, resumeNote, type Note } from './text';
@@ -124,8 +125,8 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   const profileText = h('p');
   const openSettingsButton = h('button', { type: 'button' }, 'Open Settings');
   const profileWarn = h('div', { class: 'warn' }, profileText, openSettingsButton);
-  // 点开面板时焦点落在主操作上（dialog 打开时浏览器按 autofocus 移焦点）
-  const fillButton = h('button', { type: 'button', class: 'primary', autofocus: '' }, 'Fill');
+  // 点开面板时焦点落在主操作上：打开前才加 autofocus（下面的 beforetoggle）
+  const fillButton = h('button', { type: 'button', class: 'primary' }, 'Fill');
   const highlightBox = h('input', { type: 'checkbox' });
   const status = h('p', { role: 'status', class: 'status' });
   const notes = h('div', { class: 'notes' });
@@ -158,7 +159,14 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     h('p', { class: 'footnote' }, 'Autofill never submits. Check every answer, then submit yourself.'),
   );
   launcher.popoverTargetElement = panel; // 自带 aria-expanded
-  container.append(h('div', { class: deps.embedded ? 'overlay embedded' : 'overlay' }, launcher, panel));
+  const root = h('div', { class: deps.embedded ? 'overlay embedded' : 'overlay' }, launcher, panel);
+  container.append(root);
+  let stopFollowing: (() => void) | undefined;
+  if (deps.embedded) {
+    const probe = h('div', { class: 'probe', 'aria-hidden': 'true' });
+    root.prepend(probe);
+    stopFollowing = followVisible(env, root, probe);
+  }
 
   // ---------- 显示 ----------
 
@@ -568,8 +576,14 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
     state.chosenByMe = true;
     renderResumeHint();
   });
+  // dialog 打开时浏览器按 autofocus 移焦点。不能一直带着：带 autofocus 的元素一插进别的网站的 iframe，
+  // Chrome 就报 “Blocked autofocusing…”，记在扩展的错误页上
+  env.addEventListener(panel, 'beforetoggle', (event: Event) => {
+    fillButton.toggleAttribute('autofocus', (event as ToggleEvent).newState === 'open');
+  });
   // 每次打开面板都重新读 profile 和简历：可能刚在 Settings 里改过
   env.addEventListener(panel, 'toggle', (event: Event) => {
+    fillButton.removeAttribute('autofocus'); // 焦点已经移好了；页面把浮层拿掉再挂回去时不能带着
     if ((event as ToggleEvent).newState === 'open') void refresh();
   });
 
@@ -595,6 +609,7 @@ export function mountOverlay(container: HTMLElement, deps: OverlayDeps): Overlay
   else openWithoutFocus();
   return {
     remove() {
+      stopFollowing?.();
       highlighter.remove();
       container.replaceChildren();
     },

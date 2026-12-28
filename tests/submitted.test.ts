@@ -11,6 +11,7 @@ import { handleMessage } from '@/lib/background/handleMessage';
 import { reportConfirmation } from '@/lib/fill/submitted';
 import { onQueueChange } from '@/lib/queue/changes';
 import {
+  addSubmitted,
   getApplication,
   getQueueItem,
   importQueue,
@@ -120,6 +121,8 @@ const queued = (overrides: Partial<QueueItem> = {}): QueueItem => ({
   ...overrides,
 });
 
+const BY_HAND = { company: 'Acme', title: 'Job 1', addedBy: 'me' } as const;
+
 const from = (url: string): Browser.runtime.MessageSender => ({ id: fakeBrowser.runtime.id, url });
 
 /** 下一次队列变更通知 */
@@ -141,37 +144,43 @@ describe('markSubmitted', () => {
   it('marks a filled job and its queue job submitted, with the time it happened', async () => {
     await importQueue([queued()]);
     await upsertApplication(application(), 1000);
-    expect(await markSubmitted(JOB, { onlyFilled: true }, 5000)).toEqual({ application: true, queue: true });
+    expect(await markSubmitted(JOB, 5000)).toEqual({ application: true, queue: true });
     expect(await getApplication(JOB)).toMatchObject({ status: 'submitted', submittedAt: 5000, updatedAt: 5000, createdAt: 1000 });
     expect(await getQueueItem(JOB)).toMatchObject({ status: 'submitted' });
   });
 
-  it('with onlyFilled, leaves a job I never filled here alone', async () => {
+  it('leaves a job without a record alone', async () => {
     await importQueue([queued()]);
-    expect(await markSubmitted(JOB, { onlyFilled: true })).toEqual({ application: false, queue: false });
+    expect(await markSubmitted(JOB)).toEqual({ application: false, queue: false });
     expect(await getQueueItem(JOB)).toMatchObject({ status: 'opened' });
-    expect(await getApplication(JOB)).toBeUndefined();
-  });
-
-  it('by hand, marks the queue job even without a record, and makes no record up', async () => {
-    await importQueue([queued({ status: 'queued' })]);
-    expect(await markSubmitted(JOB, { onlyFilled: false })).toEqual({ application: false, queue: true });
-    expect(await getQueueItem(JOB)).toMatchObject({ status: 'submitted' });
     expect(await getApplication(JOB)).toBeUndefined();
   });
 
   it('keeps the first submittedAt when it is marked again', async () => {
     await upsertApplication(application(), 1000);
-    await markSubmitted(JOB, { onlyFilled: true }, 5000);
-    expect(await markSubmitted(JOB, { onlyFilled: true }, 9000)).toEqual({ application: false, queue: false });
+    await markSubmitted(JOB, 5000);
+    expect(await markSubmitted(JOB, 9000)).toEqual({ application: false, queue: false });
     expect(await getApplication(JOB)).toMatchObject({ status: 'submitted', submittedAt: 5000, updatedAt: 5000 });
   });
 
   it('a Fill after submitting does not take it back', async () => {
     await upsertApplication(application(), 1000);
-    await markSubmitted(JOB, { onlyFilled: true }, 5000);
+    await markSubmitted(JOB, 5000);
     await upsertApplication(application(), 9000);
     expect(await getApplication(JOB)).toMatchObject({ status: 'submitted', submittedAt: 5000 });
+  });
+});
+
+describe('open pages follow (the side panel, the Applications page)', () => {
+  it('a job outside the queue: both the Fill and the submit are announced', async () => {
+    const { status: _status, ...fill } = application();
+    const filled = nextChange();
+    expect(await handleMessage({ type: 'recordFill', record: { ...fill, status: 'filled' } }, from(JOB))).toMatchObject({ ok: true });
+    await filled;
+    const submitted = nextChange();
+    expect(await handleMessage({ type: 'confirmationPage', url: CONFIRMATION }, from(CONFIRMATION))).toMatchObject({ ok: true, submitted: true });
+    await submitted;
+    expect(await getQueueItem(JOB)).toBeUndefined();
   });
 });
 
@@ -179,43 +188,43 @@ describe('undoSubmitted', () => {
   it('takes an automatic mark back: the record is filled again without submittedAt, the queue job filled', async () => {
     await importQueue([queued()]);
     await upsertApplication(application(), 1000);
-    await markSubmitted(JOB, { onlyFilled: true }, 5000);
-    expect(await undoSubmitted(JOB, 7000)).toBe('filled');
+    await markSubmitted(JOB, 5000);
+    expect(await undoSubmitted(JOB, 7000)).toEqual({ queue: 'filled', removed: false });
     const record = await getApplication(JOB);
     expect(record).toMatchObject({ status: 'filled', updatedAt: 7000, createdAt: 1000 });
     expect(record).not.toHaveProperty('submittedAt');
     expect(await getQueueItem(JOB)).toMatchObject({ status: 'filled' });
     // 再标一次，记的是新的时间
-    await markSubmitted(JOB, { onlyFilled: true }, 9000);
+    await markSubmitted(JOB, 9000);
     expect(await getApplication(JOB)).toMatchObject({ status: 'submitted', submittedAt: 9000 });
   });
 
-  it('puts a job marked by hand back where it was', async () => {
+  it('a job I marked without filling it: the record goes away, the queue job goes back where it was', async () => {
     await importQueue([queued({ status: 'queued' })]);
-    await markSubmitted(JOB, { onlyFilled: false });
-    expect(await undoSubmitted(JOB)).toBe('queued');
+    await addSubmitted({ ...BY_HAND, url: JOB });
+    expect(await undoSubmitted(JOB)).toEqual({ queue: 'queued', removed: true });
     const item = await getQueueItem(JOB);
     expect(item).toMatchObject({ status: 'queued' });
     expect(item).not.toHaveProperty('beforeSubmitted');
     expect(await getApplication(JOB)).toBeUndefined();
 
     await importQueue([queued({ id: 'https://jobs.lever.co/acme/1', url: 'https://jobs.lever.co/acme/1', status: 'opened' })]);
-    await markSubmitted('https://jobs.lever.co/acme/1', { onlyFilled: false });
-    expect(await undoSubmitted('https://jobs.lever.co/acme/1')).toBe('opened');
+    await addSubmitted({ ...BY_HAND, url: 'https://jobs.lever.co/acme/1' });
+    expect(await undoSubmitted('https://jobs.lever.co/acme/1')).toEqual({ queue: 'opened', removed: true });
   });
 
   it('without a known earlier status: filled if I filled it here, otherwise queued', async () => {
     await upsertApplication(application({ status: 'submitted' }), 1000);
     await importQueue([queued(), queued({ id: 'https://jobs.lever.co/acme/1', url: 'https://jobs.lever.co/acme/1', status: 'submitted' })]);
     expect(await getQueueItem(JOB)).toMatchObject({ status: 'submitted' }); // 导入时照投递记录标的
-    expect(await undoSubmitted(JOB)).toBe('filled');
-    expect(await undoSubmitted('https://jobs.lever.co/acme/1')).toBe('queued');
+    expect(await undoSubmitted(JOB)).toEqual({ queue: 'filled', removed: false });
+    expect(await undoSubmitted('https://jobs.lever.co/acme/1')).toEqual({ queue: 'queued', removed: false });
   });
 
   it('leaves a job that is not submitted alone', async () => {
     await importQueue([queued()]);
     await upsertApplication(application({ queueId: JOB }), 1000);
-    expect(await undoSubmitted(JOB, 7000)).toBeUndefined();
+    expect(await undoSubmitted(JOB, 7000)).toEqual({ removed: false });
     expect(await getApplication(JOB)).toMatchObject({ status: 'filled', updatedAt: 1000 });
     expect(await getQueueItem(JOB)).toMatchObject({ status: 'filled' });
   });

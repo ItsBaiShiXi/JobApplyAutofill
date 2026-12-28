@@ -247,6 +247,11 @@ test('inside a company site iframe the panel starts closed, with the button at t
   page,
 }) => {
   await seedStorage(context);
+  // Chrome 的警告会记在扩展的错误页上
+  const blocked: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('autofocus')) blocked.push(message.text());
+  });
   // 公司官网：上面一段介绍，下面是 Greenhouse 的 iframe，像真实的内嵌一样被撑得和表单一样高
   await context.route('https://careers.acme.test/**', (route) =>
     route.fulfill({
@@ -274,6 +279,16 @@ test('inside a company site iframe the panel starts closed, with the button at t
   await expect(panel.getByRole('button', { name: 'Fill', exact: true })).toBeFocused();
   expect(await offset(await panel.boundingBox())).toEqual([16, 16]);
   await expect(panel.getByLabel('Resume')).toHaveValue('resume-robotics');
+
+  // 外面的页面往下滑：按钮和面板跟着，一直在看得见的地方，面板不比窗口高
+  await page.evaluate(() => scrollTo(0, 1500));
+  const height = page.viewportSize()?.height ?? 0;
+  await expect.poll(async () => Math.round((await panel.boundingBox())?.y ?? -1)).toBe(16);
+  await expect.poll(async () => Math.round((await launcher.boundingBox())?.y ?? -1)).toBe(16);
+  expect((await panel.boundingBox())?.height ?? Infinity).toBeLessThanOrEqual(height - 32);
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect.poll(async () => offset(await panel.boundingBox())).toEqual([16, 16]);
+  expect(blocked).toEqual([]);
 });
 
 test('navigating to another job inside the site starts over with a fresh panel', async ({ context, page }) => {

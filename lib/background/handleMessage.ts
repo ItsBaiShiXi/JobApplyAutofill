@@ -5,12 +5,13 @@
 import type { Browser } from 'wxt/browser';
 import { browser } from 'wxt/browser';
 import { confirmedJobUrl } from '@/lib/adapters/confirmation';
+import { guessSource, type ApplicationSource } from '@/lib/applications/source';
 import { announcePagesChange, refreshPagesBadge } from '@/lib/capture/badge';
 import { announceLearnedChange } from '@/lib/learn/changes';
 import { announceQueueChange } from '@/lib/queue/changes';
 import { companyHistory } from '@/lib/queue/companyHistory';
 import { openNext } from '@/lib/queue/open';
-import { getApplication, getQueueItem, markSubmitted, savePage, upsertApplication } from '@/utils/db';
+import { addSubmitted, getApplication, getQueueItem, markSubmitted, savePage, upsertApplication } from '@/utils/db';
 import { MessageSchema, type Reply } from '@/utils/messages';
 import { getAutomation, savePagesItem } from '@/utils/storage';
 import { saveAnswers } from './answerLibrary';
@@ -19,6 +20,7 @@ import { fillPage } from './fillPage';
 import { importFeed } from './importFeed';
 import { learnAnswers } from './learnAnswers';
 import { fromExtensionPage, speaksForJob } from './sender';
+import { forgetSubmitClick, rememberSubmitClick, submitClickFor, submittedInTab } from './submitClicks';
 
 export async function handleMessage(raw: unknown, sender: Browser.runtime.MessageSender): Promise<Reply> {
   if (sender.id !== browser.runtime.id) return { ok: false, error: 'message from another extension' };
@@ -31,8 +33,9 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
       if (!(await speaksForJob(sender, message.record.url))) {
         return { ok: false, error: 'the record does not belong to the page that sent it' };
       }
-      const saved = await upsertApplication(message.record);
-      if (saved.queueId) announceQueueChange(); // 队列里那一条变成 filled：开着的 side panel 跟着更新
+      const source = await sourceOfTab(message.record.url, sender.tab);
+      await upsertApplication({ ...message.record, ...(source ? { source } : {}) });
+      announceQueueChange(); // 队列里那一条变成 filled、多了一条投递记录：开着的 side panel、Applications 页跟着更新
       return { ok: true };
     }
     case 'savePage': {
@@ -69,11 +72,18 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
       // 网址是不是确认页、是哪个岗位，这里自己认，不信页面说的
       const job = confirmedJobUrl(new URL(message.url));
       if (!job) return { ok: false, error: 'not a confirmation page' };
-      return submitted(job);
+      return submitted(job, sender.tab);
     }
     case 'submittedHere':
       if (!(await speaksForJob(sender, message.url))) return { ok: false, error: 'the page is not the one that sent it' };
-      return submitted(message.url);
+      return submitted(message.url, sender.tab);
+    case 'submitClicked': {
+      if (!(await speaksForJob(sender, message.url))) return { ok: false, error: 'the page is not the one that sent it' };
+      const { url, company, title } = message;
+      const tabId = sender.tab?.id;
+      await rememberSubmitClick({ url, company, title, at: Date.now(), ...(tabId === undefined ? {} : { tabId }) });
+      return { ok: true };
+    }
     case 'companyHistory':
       if (!(await speaksForJob(sender, message.url))) return { ok: false, error: 'the job does not belong to the page that asked' };
       return { ok: true, history: await companyHistory(message.url, message.company) };
@@ -85,10 +95,22 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
   }
 }
 
-/** 我提交了这个岗位（经 Fill 填过的才标）：投递记录、队列、applications.csv 跟着更新，设置里开了的话打开下一个 */
-async function submitted(job: string): Promise<Reply> {
-  const change = await markSubmitted(job, { onlyFilled: true });
-  if (change.queue) announceQueueChange(); // 开着的 side panel 跟着变成 Submitted
+/**
+ * 我提交了这个岗位：经 Fill 填过的标成 submitted；没填过、但刚才看到我点了 Submit 的，新加一条投递记录。
+ * 两样都没有的不猜（比如只是打开了一个确认页）。队列、applications.csv 跟着更新，设置里开了的话打开下一个
+ */
+async function submitted(job: string, tab: Browser.tabs.Tab | undefined): Promise<Reply> {
+  const change = await markSubmitted(job);
+  const click = await submitClickFor(job);
+  if (!change.application && click && !(await getApplication(job))) {
+    const { company, title } = click;
+    const source = await sourceOfTab(click.url, tab);
+    const added = await addSubmitted({ url: click.url, company, title, source, addedBy: 'submit' });
+    change.application = true;
+    change.queue = added.queue;
+  }
+  if (click) await forgetSubmitClick(job);
+  if (change.queue || change.application) announceQueueChange(); // 开着的 side panel、Applications 页跟着变成 Submitted
   if (change.application) {
     console.log('[autofill] marked submitted', job);
     void exportApplicationsCsv(); // 自己记日志，不拖着页面等
@@ -96,6 +118,19 @@ async function submitted(job: string): Promise<Reply> {
     if (change.queue && (await getAutomation()).openNext) await openNext();
   }
   return { ok: true, submitted: change.application };
+}
+
+/** 点过 Submit 的标签页换了一页：写着提交成功就收进来（别的网站，submitClicks.ts） */
+export async function checkSubmittedTab(tab: Browser.tabs.Tab): Promise<void> {
+  if (tab.id === undefined) return;
+  const click = await submittedInTab(tab.id, tab.url);
+  if (click) await submitted(click.url, tab);
+}
+
+/** 从哪来的：链接里写着，或者是从 LinkedIn / Indeed 的标签页点开的。在队列里的由 utils/db.ts 记成 Duet */
+async function sourceOfTab(url: string, tab: Browser.tabs.Tab | undefined): Promise<ApplicationSource | undefined> {
+  const opener = tab?.openerTabId === undefined ? undefined : await browser.tabs.get(tab.openerTabId).catch(() => undefined);
+  return guessSource(url, opener?.url);
 }
 
 /** 多步表单（Workday）登录跳转、刷新之后接着填：上次 Fill 在这么久以内才算同一次申请 */

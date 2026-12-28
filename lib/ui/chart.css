@@ -1,0 +1,151 @@
+/* 投递页的图：颜色按 dataviz 的默认配色（一个系列用第一个蓝色，验证过对比度）；扩展的页面都只有浅色 */
+:root {
+  --chart-series: #257de0;
+  --chart-track: #cce3fd;
+  --chart-grid: #e7e7e7;
+  --chart-ink: #666666;
+}
+
+.chart {
+  position: relative;
+  block-size: 10rem;
+  margin-block: 1.5rem 2rem;
+  margin-inline-start: 1.75rem;
+  margin-inline-end: 0.75rem;
+}
+
+.chart-line {
+  position: absolute;
+  inset-inline: 0;
+  border-block-end: 1px solid var(--chart-grid);
+
+  & span {
+    position: absolute;
+    inset-inline-end: calc(100% + 0.5rem);
+    inset-block-end: 0;
+    translate: 0 50%;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--chart-ink);
+  }
+}
+
+.chart-columns {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+/* 整格都能点，柱子本身最宽 24px，两根之间留至少 2px */
+.chart-column {
+  position: relative;
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding-inline: 1px;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  cursor: pointer;
+
+  &[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  &:is(:hover, :focus-visible) {
+    background: rgb(15 23 42 / 0.05);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-slate-900);
+  }
+}
+
+.chart-bar {
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: 24px;
+  border-start-start-radius: 4px;
+  border-start-end-radius: 4px;
+  background: var(--chart-series);
+
+  /* 选中了一根：别的变淡 */
+  .chart-columns:has([aria-pressed='true']) [aria-pressed='false'] > & {
+    background: var(--chart-track);
+  }
+}
+
+.chart-value,
+.chart-label {
+  position: absolute;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.chart-value {
+  inset-block-end: calc(100% + 0.125rem);
+  font-weight: 600;
+}
+
+.chart-label {
+  inset-block-start: calc(100% + 0.375rem);
+  color: var(--chart-ink);
+}
+
+.chart-tip {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: calc(100% + 0.25rem);
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
+  background: var(--color-slate-900);
+  color: white;
+  font-size: 0.75rem;
+  white-space: nowrap;
+  pointer-events: none;
+  visibility: hidden;
+
+  /* 靠边的往里展开，不伸出卡片 */
+  &[data-side='start'] {
+    inset-inline-start: 0;
+    translate: none;
+  }
+
+  &[data-side='end'] {
+    inset-inline: auto 0;
+    translate: none;
+  }
+
+  .chart-column:is(:hover, :focus-visible) > & {
+    visibility: visible;
+  }
+}
+
+.rate-track {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 3rem;
+  block-size: 0.5rem;
+  border-radius: 999px;
+  background: var(--chart-track);
+  overflow: hidden;
+
+  & > span {
+    display: block;
+    block-size: 100%;
+    border-radius: inherit;
+    background: var(--chart-series);
+  }
+}
+
+/* 高对比度模式会去掉背景色 */
+@media (forced-colors: active) {
+  .chart-bar,
+  .rate-track > span {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}

@@ -69,15 +69,15 @@ describe('companyHistory', () => {
 
   it('counts a submitted job from when it was submitted', async () => {
     await filled(2, 35);
-    await markSubmitted(job(2), { onlyFilled: true }, NOW - 20 * DAY); // 35 天前填、20 天前才交：算
+    await markSubmitted(job(2), NOW - 20 * DAY); // 35 天前填、20 天前才交：算
     await filled(3, 40);
-    await markSubmitted(job(3), { onlyFilled: true }, NOW - 31 * DAY); // 交了也是 31 天前：不算
+    await markSubmitted(job(3), NOW - 31 * DAY); // 交了也是 31 天前：不算
     expect((await companyHistory(JOB, 'Acme', NOW)).others).toEqual([{ title: 'Job 2', status: 'submitted', at: NOW - 20 * DAY }]);
   });
 
   it('says when this job was already submitted, however long ago', async () => {
     await filled(1, 90);
-    await markSubmitted(JOB, { onlyFilled: true }, NOW - 60 * DAY);
+    await markSubmitted(JOB, NOW - 60 * DAY);
     expect(await companyHistory(`${JOB}?gh_src=abc`, 'Acme', NOW)).toEqual({ submittedAt: NOW - 60 * DAY, others: [] });
   });
 

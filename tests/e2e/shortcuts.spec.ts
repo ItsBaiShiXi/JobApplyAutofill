@@ -80,6 +80,16 @@ test('Alt+Shift+F: the frame with the panel opens it and presses Fill; a page wi
   await expect(frame.getByRole('button', { name: 'Autofill', exact: true })).toBeVisible();
   await expect(panel).toBeHidden();
 
+  // 扩展想换上新的构建时先问一声（selfUpdate.ts）：表单嵌在公司官网里，按网址认不出来，这里要有人回答
+  const worker = await backgroundWorker(context);
+  const answer = await worker.evaluate(async () => {
+    const { chrome } = globalThis as unknown as { chrome: Chrome };
+    const [tab] = await chrome.tabs.query({ url: 'https://careers.acme.test/*' });
+    return chrome.tabs.sendMessage(tab?.id ?? -1, { type: 'anyoneThere' });
+  });
+  expect(answer).toEqual({ here: true });
+  await expect(panel).toBeHidden();
+
   expect(await pressFillFromBackground(context, 'https://careers.acme.test/*')).toEqual({ pressed: true });
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('status').first()).toHaveText(/^Filled/, { timeout: 30_000 });
@@ -94,12 +104,57 @@ test('Alt+Shift+F: the frame with the panel opens it and presses Fill; a page wi
   expect(await pressFillFromBackground(context, `${JOB_URL}/confirmation`)).toBeUndefined();
 });
 
+test('"Fill this page" on a company site with a Greenhouse form inside: fills it, even after the extension lost the page', async ({
+  context,
+  extensionId,
+  page,
+}) => {
+  await context.route('https://api.anthropic.com/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><body style="margin:0"><iframe src="${JOB_URL}" style="display:block;width:800px;height:3000px;border:0"></iframe></body>`,
+    }),
+  );
+  const site = 'https://api.anthropic.com/careers/1'; // 扩展本来就有权限的网站，代替点图标时的 activeTab
+  await page.goto(site);
+  const frame = page.frameLocator('iframe');
+  const panel = frame.getByRole('dialog', { name: 'Apply Autofill' });
+  await expect(frame.getByRole('button', { name: 'Autofill', exact: true })).toBeVisible();
+
+  // 扩展重新加载以后，旧页面里的 content script 就断了：让第一次 pressFill 没人接，和那时一样
+  const worker = await backgroundWorker(context);
+  await worker.evaluate(() => {
+    const { chrome } = globalThis as unknown as { chrome: Chrome };
+    const send = chrome.tabs.sendMessage.bind(chrome.tabs);
+    let first = true;
+    chrome.tabs.sendMessage = (tabId, message) => {
+      if (!first) return send(tabId, message);
+      first = false;
+      return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
+    };
+  });
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  const reply = await popup.evaluate(async (url) => {
+    const { chrome } = globalThis as unknown as { chrome: Chrome & { runtime: { sendMessage(m: unknown): Promise<unknown> } } };
+    const [tab] = await chrome.tabs.query({ url });
+    return chrome.runtime.sendMessage({ type: 'fillPage', tabId: tab?.id ?? -1 });
+  }, site);
+  expect(reply).toEqual({ ok: true, page: 'filling' });
+  await popup.close();
+  await page.bringToFront();
+  await expect(panel).toHaveCount(1); // 旧的那份拿掉了，不会有两个面板
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('status').first()).toHaveText(/^Filled/, { timeout: 30_000 });
+  expect(await applicationRecord(context)).toMatchObject({ status: 'filled' });
+});
+
 test('Export writes applications.csv from the records', async ({ context, extensionId }) => {
   const panel = await context.newPage();
   await openQueue(panel, extensionId);
   const exportButton = panel.getByRole('button', { name: 'Export applications.csv' });
   await exportButton.click();
-  await expect(panel.getByRole('status')).toHaveText('No applications yet: a job is recorded when you press Fill on it.');
+  await expect(panel.getByRole('status')).toHaveText('No applications yet: a job is recorded when you fill it or submit it.');
 
   await importJobs(panel, [{ url: JOB_URL, company: 'Acme', title: 'Robotics Software Engineer' }]);
   const job = await context.newPage();
@@ -114,13 +169,13 @@ test('Export writes applications.csv from the records', async ({ context, extens
   await expect(panel.getByRole('status')).toHaveText('Exported 1 application (0 submitted) to applications.csv.');
   const csv = await readFile(await download.path(), 'utf8');
   const [header, row, end] = csv.replace(/^\uFEFF/, '').split('\r\n');
-  expect(header).toBe('company,title,url,ats,resume,status,filledAt,submittedAt,unfilled_count,unfilled');
-  // harness 上有几题本来就不填（薪资、仲裁……）：最后两格是个数和题目
+  expect(header).toBe('company,title,url,ats,resume,status,filledAt,submittedAt,unfilled_count,unfilled,source,notes,progress');
+  // harness 上有几题本来就不填（薪资、仲裁……）：后面是个数和题目，再后面是来源（队列里的是 Duet）、空的备注和进展
   const unfilled = (record?.unfilledLabels as string[] | undefined) ?? [];
   expect(unfilled.length).toBeGreaterThan(0);
   expect(row).toMatch(
     new RegExp(
-      `^${String(record?.company)},${String(record?.title)},${JOB_URL},greenhouse,${String(record?.resumeId)},filled,\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2},,${unfilled.length},.+$`,
+      `^${String(record?.company)},${String(record?.title)},${JOB_URL},greenhouse,${String(record?.resumeId)},filled,\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2},,${unfilled.length},.+,duet,,$`,
     ),
   );
   expect(row).toContain(unfilled[0]);

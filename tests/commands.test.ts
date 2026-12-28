@@ -79,11 +79,22 @@ describe('fill-page', () => {
   });
 
   it('on a known ATS without a panel yet (a job description page), does nothing more', async () => {
-    const send = frames(NOBODY);
+    const send = frames(undefined);
     const execute = inject([]);
     await handleCommand(COMMANDS.fillPage, tab('https://jobs.lever.co/acme/1b2c3d4e-0000-4000-8000-000000000001'));
     expect(send).toHaveBeenCalledOnce();
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'https://careers.acme.test/jobs/1', // 嵌在公司官网里
+    'https://job-boards.greenhouse.io/acme/jobs/1',
+  ])('on a known ATS whose script went away (the extension reloaded), puts it back and presses Fill: %s', async (url) => {
+    const send = frames(NOBODY, NOBODY, NOBODY, { pressed: true });
+    const execute = inject([{ status: 'no-form' }, { status: 'supported' }]);
+    await handleCommand(COMMANDS.fillPage, tab(url));
+    expect(execute).toHaveBeenLastCalledWith({ target: { tabId: TAB, frameIds: [1] }, files: ['/content-scripts/ats.js'] });
+    expect(send).toHaveBeenCalledTimes(4);
   });
 
   it('on another site, puts the Generic panel up like "Fill this page", then presses Fill', async () => {

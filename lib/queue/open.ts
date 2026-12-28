@@ -17,9 +17,9 @@ export async function openQueueItem(item: QueueItem): Promise<QueueItem> {
   return updated ?? item;
 }
 
-/** 打开岗位页（entrypoints/jobs）；已经开着就切过去，不开第二个 */
-export async function openJobsPage(): Promise<void> {
-  const url = browser.runtime.getURL('/jobs.html');
+/** 打开岗位页（entrypoints/jobs）或投递页（entrypoints/applications）；已经开着就切过去，不开第二个 */
+export async function openListPage(page: '/jobs.html' | '/applications.html'): Promise<void> {
+  const url = browser.runtime.getURL(page);
   const [tab] = await browser.tabs.query({ url });
   if (tab?.id === undefined) {
     await browser.tabs.create({ url, active: true });

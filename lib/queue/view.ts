@@ -11,11 +11,14 @@ const TODO: ReadonlySet<QueueStatus> = new Set(['queued', 'opened', 'filled', 'e
 export const matchesStatus = (item: QueueItem, filter: StatusFilter) =>
   filter === 'all' || (filter === 'todo' ? TODO.has(item.status) : item.status === filter);
 
-/** 每个词都要出现在公司、职位、地点、备注、简历、网址的某一处，不分大小写 */
-export function matchesText(item: QueueItem, query: string): boolean {
-  const haystack = [item.company, item.title, item.location, item.notes, item.resumeId, item.url].join('\n').toLowerCase();
+/** 每个词都要出现在 texts 的某一处，不分大小写 */
+export function matchesWords(texts: readonly (string | undefined)[], query: string): boolean {
+  const haystack = texts.join('\n').toLowerCase();
   return query.toLowerCase().split(/\s+/).every((word) => haystack.includes(word));
 }
+
+export const matchesText = (item: QueueItem, query: string) =>
+  matchesWords([item.company, item.title, item.location, item.notes, item.resumeId, item.url], query);
 
 export type SortKey = 'company' | 'priority' | 'status' | 'added';
 export type Sort = { key: SortKey; descending: boolean };

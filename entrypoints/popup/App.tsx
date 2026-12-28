@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { openJobsPage } from '@/lib/queue/open';
+import { openListPage } from '@/lib/queue/open';
+import { AppliedHere } from '@/lib/ui/AppliedHere';
 import { fillPageMessage } from '@/lib/ui/fillPageMessage';
 import { Keys, useShortcut } from '@/lib/ui/shortcuts';
 import { sendMessage, type Reply } from '@/utils/messages';
@@ -7,7 +8,8 @@ import { sendMessage, type Reply } from '@/utils/messages';
 // “Fill this page”：没有专门 adapter 的网站（Workable、JazzHR、Breezy……）靠它挂浮层（Generic 兜底）。
 // 点工具栏图标打开 popup 时 Chrome 给了 activeTab，background 凭它注入（lib/background/fillPage.ts）。
 // 挂上了就关掉 popup，接着在页面上的面板里点 Fill；没挂上就在这里说为什么。
-// “Open job queue” 打开 side panel（岗位队列），“See all jobs” 打开岗位页（entrypoints/jobs）。下面写着两个快捷键现在的按键（lib/background/commands.ts）。
+// “I applied to this job” 记下在这一页上投的（lib/ui/AppliedHere.tsx）：LinkedIn、Indeed 站内投递这类扩展看不到的。
+// “Open job queue” 打开 side panel（岗位队列），“See all jobs” 打开岗位页（entrypoints/jobs），“See my applications” 打开投递页（entrypoints/applications）。下面写着两个快捷键现在的按键（lib/background/commands.ts）。
 // Phase 4 还会加上「今天已投数量、全局启用/暂停」
 export default function App() {
   const [busy, setBusy] = useState(false);
@@ -65,13 +67,14 @@ export default function App() {
           Fill this page
         </button>
         <p id="fill-hint" className="text-xs text-slate-500">
-          For application forms on other sites. Greenhouse, Lever and Ashby show the panel by themselves.
+          For application forms on other sites. Greenhouse, Lever, Ashby and Workday show the panel by themselves.
         </p>
       </div>
       {/* 一直在页面里（空的时候也不藏起来），内容变了读屏软件才会念 */}
       <p role="status" className="text-slate-700">
         {status}
       </p>
+      <AppliedHere />
       <button
         type="button"
         disabled={windowId === undefined}
@@ -80,18 +83,26 @@ export default function App() {
       >
         Open job queue
       </button>
-      <button
-        type="button"
-        className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50"
-        onClick={() =>
-          void openJobsPage().then(
-            () => window.close(),
-            (err: unknown) => setStatus(err instanceof Error ? err.message : String(err)),
-          )
-        }
-      >
-        See all jobs
-      </button>
+      {(
+        [
+          ['/jobs.html', 'See all jobs'],
+          ['/applications.html', 'See my applications'],
+        ] as const
+      ).map(([page, label]) => (
+        <button
+          key={page}
+          type="button"
+          className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50"
+          onClick={() =>
+            void openListPage(page).then(
+              () => window.close(),
+              (err: unknown) => setStatus(err instanceof Error ? err.message : String(err)),
+            )
+          }
+        >
+          {label}
+        </button>
+      ))}
       <button
         type="button"
         className="w-full rounded-md border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-50"

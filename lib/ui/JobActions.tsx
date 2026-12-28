@@ -5,7 +5,7 @@ import { openQueueItem } from '@/lib/queue/open';
 import { STATUS_LABEL, jobName } from '@/lib/queue/text';
 import { Button } from '@/lib/ui/components';
 import type { Run } from '@/lib/ui/useQueue';
-import { deleteQueueItem, markSubmitted, setQueueStatus, undoSubmitted, type QueueItem, type QueueStatus } from '@/utils/db';
+import { addSubmitted, deleteQueueItem, markSubmitted, setQueueStatus, undoSubmitted, type QueueItem, type QueueStatus } from '@/utils/db';
 
 const SKIPPABLE: ReadonlySet<QueueStatus> = new Set(['queued', 'opened', 'error']);
 /** 手动标已提交：确认页认不出来的（提交后整页跳走的别的网站）靠它；跳过的先放回队列 */
@@ -64,7 +64,9 @@ export function JobActions({ item, busy, run }: { item: QueueItem; busy: boolean
           disabled={busy}
           onClick={() =>
             void run(async () => {
-              await markSubmitted(item.url, { onlyFilled: false });
+              // 没用 Autofill 填过的也记进投递记录（来源跟着队列，Duet）
+              const { application } = await markSubmitted(item.url);
+              if (!application) await addSubmitted({ url: item.url, company: item.company, title: item.title, addedBy: 'me' });
               void exportApplicationsCsv();
               return { tone: 'ok', text: `Marked submitted: ${name}.` };
             })
@@ -79,7 +81,7 @@ export function JobActions({ item, busy, run }: { item: QueueItem; busy: boolean
           disabled={busy}
           onClick={() =>
             void run(async () => {
-              const restored = await undoSubmitted(item.url);
+              const { queue: restored } = await undoSubmitted(item.id);
               void exportApplicationsCsv();
               return restored
                 ? { tone: 'ok', text: `${name}: back to ${STATUS_LABEL[restored]}.` }

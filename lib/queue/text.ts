@@ -16,11 +16,11 @@ export const STATUS_LABEL: Record<QueueStatus, string> = {
   error: 'Error',
 };
 
-const ATS_LABEL: Record<KnownAts, string> = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workday: 'Workday' };
+const ATS_LABEL: Partial<Record<string, string>> & Record<KnownAts, string> = { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', workday: 'Workday' };
 
 /** 申请页在哪：认得的写名字（浮层自己会出来），别的写域名 */
-export function siteName(item: Pick<QueueItem, 'ats' | 'url'>): string {
-  return item.ats && item.ats !== 'other' ? ATS_LABEL[item.ats] : new URL(item.url).hostname.replace(/^www\./, '');
+export function siteName(item: { ats?: string; url: string }): string {
+  return ATS_LABEL[item.ats ?? ''] ?? new URL(item.url).hostname.replace(/^www\./, '');
 }
 
 /** 一次导入的结果，一行：“Added 5 · already applied 1 · already in the queue 2 · not imported 1” */
@@ -42,7 +42,7 @@ export function importErrorLines(errors: readonly ImportError[], max = 10): stri
 
 /** 导出了几条：“Exported 3 applications (1 submitted) to applications.csv.” */
 export function exportSummary(total: number, submitted: number, fileName: string): string {
-  if (total === 0) return 'No applications yet: a job is recorded when you press Fill on it.';
+  if (total === 0) return 'No applications yet: a job is recorded when you fill it or submit it.';
   return `Exported ${total} application${total === 1 ? '' : 's'} (${submitted} submitted) to ${fileName}.`;
 }
 

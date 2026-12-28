@@ -1,8 +1,10 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { KnownAts } from '@/lib/adapters/ats';
+import { atsFromUrl, type KnownAts } from '@/lib/adapters/ats';
 import type { PageProblem } from '@/lib/capture/problems';
 import type { PageTrigger } from '@/lib/capture/save';
 import type { LearnedHow } from '@/lib/learn/learn';
+import type { StageEvent } from '@/lib/applications/progress';
+import type { ApplicationSource } from '@/lib/applications/source';
 import { companyKey, jobKey } from './ids';
 
 // 扩展自己的 IndexedDB：API key、岗位队列、投递记录、自动存下来的页面、记下来等我确认的答案。
@@ -33,9 +35,9 @@ export type QuestionType = 'why_company' | 'why_role' | 'experience_with_x' | 'a
 export type ApplicationStatus = 'filled' | 'submitted';
 
 export type ApplicationRecord = {
-  id: string; // jobKey(url)；同一页面重复点 Fill 时 upsert 这一条，不新增
+  id: string; // jobKey(url)；同一页面重复点 Fill 时 upsert 这一条，不新增。没有链接的见 applicationId
   queueId?: string;
-  url: string;
+  url: string; // 手动加的可以没有链接：空的
   company: string;
   companyKey: string; // 归一化公司名，用于同公司计数
   title: string;
@@ -55,6 +57,13 @@ export type ApplicationRecord = {
   }[];
   submittedAt?: number;
   status: ApplicationStatus;
+  /** 从哪来的；认不出、我也没选的没有这一项（读的时候用 sourceOf） */
+  source?: ApplicationSource | undefined;
+  notes?: string | undefined;
+  /** 投出去以后走过的每一步，我在 Applications 页上选的；没有 = 还在等（lib/applications/progress.ts） */
+  progress?: StageEvent[] | undefined;
+  /** 没经 Fill 的：submit = 全部手填、看到提交成功收进来的；me = 我自己加的。撤回时整条删掉 */
+  addedBy?: 'submit' | 'me' | undefined;
   /**
    * 多步表单（Workday，各步网址不变）每一步的结果，按填的先后排；同一步再 Fill 只换掉这一步。
    * 有它的时候，上面的 filledFields / llmAnswers 是各步合起来的，unfilledLabels 每题前面带步名（"My Experience: Degree"）
@@ -72,7 +81,7 @@ const MAX_STEPS = 20;
  * upsertApplication 的输入：id、companyKey、时间戳由这里算。
  * step：多步表单里这是哪一步，各步的结果合进 steps；没有 step 就整条换掉（一页的表单）
  */
-export type ApplicationInput = Omit<ApplicationRecord, 'id' | 'companyKey' | 'createdAt' | 'updatedAt' | 'steps'> & {
+export type ApplicationInput = Omit<ApplicationRecord, 'id' | 'companyKey' | 'createdAt' | 'updatedAt' | 'steps' | 'addedBy' | 'notes' | 'progress'> & {
   step?: string;
 };
 
@@ -291,6 +300,7 @@ export async function importQueue(items: readonly QueueItem[]): Promise<QueueImp
 /**
  * 按 URL upsert：同一个岗位重复点 Fill 只更新这一条。
  * createdAt 保留第一次的；已经 submitted 的记录不会被降回 filled。
+ * 来源、备注、进展也保留原来的；没按 Fill 先收进来的，填过以后就和填的一样（addedBy 去掉）。
  * 这个岗位在队列里：记录记上 queueId，队列那一条的状态跟着变成 filled / submitted（submitted 不降回去）
  */
 export async function upsertApplication(input: ApplicationInput, now: number = Date.now()): Promise<ApplicationRecord> {
@@ -318,6 +328,9 @@ export async function upsertApplication(input: ApplicationInput, now: number = D
     id,
     companyKey: companyKey(fields.company),
     queueId: queued?.id ?? fields.queueId ?? existing?.queueId,
+    source: existing?.source ?? (queued?.source === 'duet' ? 'duet' : fields.source),
+    notes: existing?.notes,
+    progress: existing?.progress,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
     status: submitted ? 'submitted' : 'filled',
@@ -351,28 +364,24 @@ function combineSteps(steps: readonly StepResult[]): Pick<ApplicationRecord, 'fi
 export type SubmittedChange = { application: boolean; queue: boolean };
 
 /**
- * 标成 submitted：投递记录和队列里那一条，有哪个改哪个；submittedAt 记这一次，已经 submitted 的不动。
- * onlyFilled：经 Fill 填过（有投递记录）才标。确认页自动标用它：没在这里填过的岗位不猜
+ * 有投递记录的岗位标成 submitted，队列里那一条跟着变；submittedAt 记这一次，已经 submitted 的不动。
+ * 没有投递记录的不猜，两边都不动：要收进来用 addSubmitted
  */
-export async function markSubmitted(
-  url: string,
-  { onlyFilled }: { onlyFilled: boolean },
-  now: number = Date.now(),
-): Promise<SubmittedChange> {
+export async function markSubmitted(url: string, now: number = Date.now()): Promise<SubmittedChange> {
   const id = jobKey(url);
   const tx = (await getDb()).transaction(['applications', 'queue'], 'readwrite');
   const applications = tx.objectStore('applications');
   const queue = tx.objectStore('queue');
   const change: SubmittedChange = { application: false, queue: false };
   const existing = await applications.get(id);
-  if (existing || !onlyFilled) {
-    if (existing && existing.status !== 'submitted') {
+  if (existing) {
+    if (existing.status !== 'submitted') {
       await applications.put({ ...existing, status: 'submitted', submittedAt: now, updatedAt: now });
       change.application = true;
     }
-    const queued = await queue.get(id);
-    if (queued && queued.status !== 'submitted') {
-      await queue.put({ ...queued, status: 'submitted', beforeSubmitted: queued.status });
+    const queued = submittedQueueItem(await queue.get(id));
+    if (queued) {
+      await queue.put(queued);
       change.queue = true;
     }
   }
@@ -380,33 +389,167 @@ export async function markSubmitted(
   return change;
 }
 
+/** 队列里这一条标成 submitted 之后的样子；不在队列里、已经是 submitted 的返回 undefined */
+const submittedQueueItem = (item: QueueItem | undefined): QueueItem | undefined =>
+  item && item.status !== 'submitted' ? { ...item, status: 'submitted', beforeSubmitted: item.status } : undefined;
+
+export type SubmittedInput = {
+  /** 岗位的链接；HR 邮件、朋友直接递的可以没有 */
+  url?: string | undefined;
+  company: string;
+  title: string;
+  source?: ApplicationSource | undefined;
+  notes?: string | undefined;
+  submittedAt?: number | undefined;
+  addedBy: 'submit' | 'me';
+};
+
+/** outcome：added = 新加了一条；marked = 填过的那条标成了 submitted；already = 本来就交过，没动 */
+export type SubmittedResult = { record: ApplicationRecord; outcome: 'added' | 'marked' | 'already'; queue: boolean };
+
+const NO_LINK = 'no-link:';
+
+/** 投递记录的 id：链接的 jobKey；没有链接的按公司 + 职位，同一个岗位加两次还是一条 */
+export function applicationId({ url, company, title }: Pick<SubmittedInput, 'url' | 'company' | 'title'>): string {
+  if (url) return jobKey(url);
+  return `${NO_LINK}${companyKey(company) || company.trim().toLowerCase()}/${title.trim().toLowerCase().replace(/\s+/g, ' ')}`;
+}
+
 /**
- * 撤回 submitted（手点错了，或确认页认错了），只在扩展页面里用：投递记录回到 filled、去掉 submittedAt；
- * 队列那一条回到标之前的状态（不知道的：有投递记录是 filled，没有是 queued）。
- * 返回队列那一条现在的状态；它不在队列里、或者本来就不是 submitted，返回 undefined
+ * 我投了这个岗位，不管填没填过：没有投递记录就新加一条，队列里那一条跟着标成 submitted。
+ * 填过的标成 submitted，这次写的来源、备注、公司、职位盖掉原来的；本来就交过的不动
  */
-export async function undoSubmitted(url: string, now: number = Date.now()): Promise<QueueStatus | undefined> {
-  const id = jobKey(url);
+export async function addSubmitted(input: SubmittedInput, now: number = Date.now()): Promise<SubmittedResult> {
+  const { company, title, notes, addedBy } = input;
+  const url = input.url ?? '';
+  const id = applicationId(input); // URL 不合法会在开事务之前就抛错
+  const submittedAt = input.submittedAt ?? now;
   const tx = (await getDb()).transaction(['applications', 'queue'], 'readwrite');
   const applications = tx.objectStore('applications');
   const queue = tx.objectStore('queue');
   const existing = await applications.get(id);
-  if (existing?.status === 'submitted') {
+  const queued = await queue.get(id);
+  const source = input.source ?? (queued?.source === 'duet' ? 'duet' : undefined);
+  const outcome = !existing ? 'added' : existing.status === 'submitted' ? 'already' : 'marked';
+  const record: ApplicationRecord = existing
+    ? {
+        ...existing,
+        ...(company ? { company, companyKey: companyKey(company) } : {}),
+        title: title || existing.title,
+        source: input.source ?? existing.source ?? source,
+        notes: notes ?? existing.notes,
+        status: 'submitted',
+        submittedAt,
+        updatedAt: now,
+      }
+    : {
+        id,
+        ...(queued ? { queueId: queued.id } : {}),
+        url,
+        company,
+        companyKey: companyKey(company),
+        title,
+        ats: (url && atsFromUrl(new URL(url))) || 'other',
+        resumeId: '',
+        createdAt: submittedAt,
+        updatedAt: now,
+        filledFields: 0,
+        unfilledLabels: [],
+        llmAnswers: [],
+        status: 'submitted',
+        submittedAt,
+        source,
+        notes,
+        addedBy,
+      };
+  if (outcome !== 'already') await applications.put(record);
+  const marked = submittedQueueItem(queued);
+  if (marked) await queue.put(marked);
+  await tx.done;
+  return { record: outcome === 'already' && existing ? existing : record, outcome, queue: marked !== undefined };
+}
+
+/** undoSubmitted 的结果：queue = 队列那一条现在的状态（本来不是 submitted 的没有）；removed = 投递记录整条删掉了 */
+export type UndoResult = { queue?: QueueStatus; removed: boolean };
+
+/**
+ * 撤回 submitted（手点错了，或确认页认错了），只在扩展页面里用：经 Fill 填过的投递记录回到 filled、去掉 submittedAt；
+ * 没填过的（addedBy）整条删掉。队列那一条回到标之前的状态（不知道的：填过是 filled，没填过是 queued）。
+ * id 是投递记录的 id，和队列的 id 是同一个 key
+ */
+export async function undoSubmitted(id: string, now: number = Date.now()): Promise<UndoResult> {
+  const tx = (await getDb()).transaction(['applications', 'queue'], 'readwrite');
+  const applications = tx.objectStore('applications');
+  const queue = tx.objectStore('queue');
+  const existing = await applications.get(id);
+  const removed = existing?.status === 'submitted' && existing.addedBy !== undefined;
+  if (removed) {
+    await applications.delete(id);
+  } else if (existing?.status === 'submitted') {
     const { submittedAt: _submittedAt, ...rest } = existing;
     await applications.put({ ...rest, status: 'filled', updatedAt: now });
   }
   const queued = await queue.get(id);
-  let restored: QueueStatus | undefined;
+  const result: UndoResult = { removed };
   if (queued?.status === 'submitted') {
     const { beforeSubmitted, ...rest } = queued;
-    restored = beforeSubmitted ?? (existing ? 'filled' : 'queued');
-    await queue.put({ ...rest, status: restored });
+    result.queue = beforeSubmitted ?? (existing && !removed ? 'filled' : 'queued');
+    await queue.put({ ...rest, status: result.queue });
   }
   await tx.done;
-  return restored;
+  return result;
 }
 
-/** 所有投递记录（导出 applications.csv） */
+/** 这个网站上最近填过、还没标成 submitted 的那个：提交后的页面认不出岗位时，多半就是它 */
+export async function lastFilledOn(origin: string, since: number): Promise<ApplicationRecord | undefined> {
+  const filled = await (await getDb()).getAllFromIndex('applications', 'status', 'filled');
+  return filled
+    .filter((r) => r.updatedAt >= since && r.url !== '' && new URL(r.url).origin === origin)
+    .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+}
+
+/** 我在 Applications 页上能改的。id 不跟着公司、职位变：没有链接的记录还是原来那一条 */
+export type ApplicationEdit = Partial<Pick<ApplicationRecord, 'company' | 'title' | 'source' | 'notes' | 'progress' | 'submittedAt'>>;
+
+/**
+ * 改一条投递记录，返回改之前的样子（撤回用 restoreApplication）；这条已经不在了返回 undefined。
+ * updatedAt 不动：那是最近一次 Fill 或状态变更的时间，lastFilledOn 靠它认刚填过的岗位
+ */
+export async function editApplication(id: string, edit: ApplicationEdit): Promise<ApplicationRecord | undefined> {
+  const tx = (await getDb()).transaction('applications', 'readwrite');
+  const existing = await tx.store.get(id);
+  if (existing) {
+    const record = { ...existing, ...edit };
+    await tx.store.put({
+      ...record,
+      companyKey: companyKey(record.company),
+      // 没经 Fill 的，createdAt 就是提交时间（addSubmitted）：一起改
+      ...(existing.addedBy && record.submittedAt !== undefined ? { createdAt: record.submittedAt } : {}),
+    });
+  }
+  await tx.done;
+  return existing;
+}
+
+/** 删掉一条投递记录（填了但不打算投的），返回删掉的那条；队列里的那一条不动 */
+export async function deleteApplication(id: string): Promise<ApplicationRecord | undefined> {
+  const tx = (await getDb()).transaction('applications', 'readwrite');
+  const existing = await tx.store.get(id);
+  await tx.store.delete(id);
+  await tx.done;
+  return existing;
+}
+
+/** 改错了、删错了：整条放回原来的样子。放回的是交了的，队列那一条也标回 submitted */
+export async function restoreApplication(record: ApplicationRecord): Promise<void> {
+  const tx = (await getDb()).transaction(['applications', 'queue'], 'readwrite');
+  await tx.objectStore('applications').put(record);
+  const queued = record.status === 'submitted' ? submittedQueueItem(await tx.objectStore('queue').get(record.id)) : undefined;
+  if (queued) await tx.objectStore('queue').put(queued);
+  await tx.done;
+}
+
+/** 所有投递记录（Applications 页、导出 applications.csv） */
 export async function listApplications(): Promise<ApplicationRecord[]> {
   return (await getDb()).getAll('applications');
 }

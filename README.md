@@ -63,7 +63,24 @@ npm run build
 - **从 Claude Duet 的网页自动读**：让 Duet 每天更新同一个 claude.ai 私人网页，把链接存进 “Jobs page from Claude Duet”。以后打开岗位页或侧边栏就会自己读，最多一小时一次。这个 Chrome 要在 claude.ai 网站上登录和 Duet 同一个账号。
 - **粘贴**：在 Duet 里复制整条职位推送，点 **Paste jobs**。
 
-提交成功后，队列里的状态一般会自己变成 Submitted；没变的话点 **Mark submitted**。投递记录自动存到 `下载/apply-autofill/applications.csv`。
+提交成功后，队列里的状态一般会自己变成 Submitted；没变的话点 **Mark submitted**。
+
+不是从队列打开的岗位也会记下来：
+
+- **Greenhouse、Lever、Ashby、Workday**：不管从哪点进来、有没有按 Fill，提交成功就自动记下。
+- **LinkedIn Easy Apply、Indeed 站内投递、别的网站**：投完在那一页点工具栏图标 → **I applied to this job**，核对后点 **Save**。
+- **HR 邮件、朋友推荐**：在岗位页点 **Add application** 自己写一条。
+
+投递记录自动存到 `下载/apply-autofill/applications.csv`（每次覆盖同一个文件，别在里面改）。
+
+## 看投过的岗位
+
+点工具栏图标 → **See my applications**（可以收藏），或者在岗位页最上面点 **Applications**：
+
+- 投了几个、今天几个、多少有回复、面试、Offer、拒信，每天投了几个的图，每个来源的回复率。点图上的一根柱子，列表只看那天的。
+- 收到回复后，在列表的 **Progress** 里选 Online assessment / Interview / Offer / Rejected。扩展不读邮件，要自己选。
+- 来源也直接在列表里选；公司、职位、日期、备注点 **Edit** 改。
+- 记错了的点 **Not submitted**。每一步都可以在下面弹出来的条里点 **Undo**。
 
 ## 更新
 

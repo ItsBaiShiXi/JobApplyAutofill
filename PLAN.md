@@ -70,6 +70,7 @@ JobApplyAutofill/                 # 仓库根目录，WXT 项目直接放在这�
 │   ├── jobs/                     # index.html + main.tsx：岗位页（jobs.html），大屏幕上看全部岗位
 │   └── popup/                    # index.html + main.tsx
 ├── lib/
+│   ├── applications/             # 投递记录：从哪来的（source）、从页面上认出岗位（readPage）、表单先填什么（prefill）
 │   ├── background/
 │   │   ├── handleMessage.ts      # 消息路由：校验发送方和内容，写投递记录、打开 options 页
 │   │   ├── fillPage.ts           # “Fill this page”：executeScript 注入 generic.content，记下放行的网站
@@ -288,6 +289,10 @@ type ApplicationRecord = {
   }[];
   submittedAt?: number;
   status: "filled" | "submitted";
+  source?: "duet" | "linkedin" | "indeed" | "friend" | "recruiter" | "other";  // 认不出、我也没选的没有
+  notes?: string;
+  addedBy?: "submit" | "me";  // 没经 Fill 的：看到提交成功收进来的 / 我自己加的
+  progress?: { stage: "assessment" | "interview" | "offer" | "rejected"; at: number }[];  // 投出去以后走过的每一步；没有 = 还在等
 };
 // IndexedDB 索引：[companyKey, createdAt]（按公司查投递记录，浮层提醒 30 天内同公司投了几个）、status
 ```
@@ -585,6 +590,8 @@ export interface AtsAdapter {
 - `generic.content` 是 `registration: 'runtime'`，不写进 manifest。
   - 样式用 `?inline` 打进脚本，交给 `createShadowRootUi` 的 `css`。
   - WXT 的 `cssInjectionMode: 'ui'` 要把 CSS 文件按 `matches` 开放给网站，而 runtime 脚本的 `matches` 会被加进 `host_permissions`，所以不用它。
+- 认得的 ATS 上点 “Fill this page”（2026-12-27）：直接替我按浮层的 Fill；content script 已经断了（扩展重新加载过）就重新放一份进去再按。
+- 内嵌的 iframe 里，按钮和面板跟着露出来的那一块走（`lib/overlay/followVisible.ts`，用 IntersectionObserver 读露出来的位置）。
 - 投递记录照样写（`ats: 'generic'`）。background 只收注入过、挂上了浮层的那个标签页、那个网站发来的。
   - 放行记录在 `storage.session`（content script 读不到）；标签页关了就删。
 - 以后也可以把常用的几家加进 `ATS_HOSTS` 自动挂；那样每家多一个网站的读取权限。
@@ -967,6 +974,22 @@ priority 1–3，1 最高。
   - Submitted 的卡片有 “Undo submitted”（自动标的、手动标的都能撤回）：队列回到标之前的状态（`beforeSubmitted`；不知道的话，有投递记录是 filled，没有是 queued），投递记录回到 filled、去掉 submittedAt。只有扩展页面能撤回，页面发不来这种消息
   - 坑：WXT 的 `wxt:locationchange` 在 Navigation API 的 navigate 事件里发，那时 `location.href` 还是旧网址，要用事件给的 `newUrl`
   - 第一次真的在 Greenhouse / Lever 上提交时，看一眼 side panel 里那一条有没有自己变成 Submitted
+  - 2026-12-27 改了：不经 Fill 的投递也收进投递记录，见“收录所有投递”
+- [x] 收录所有投递（2026-12-27）：岗位不只从 Duet 来，还有 LinkedIn、Indeed、朋友推荐、HR 内推
+  - 全部手填、没按过 Fill 的：我点 Submit 的当下 content script 报告是哪个岗位（`submitClicked`，`lib/background/submitClicks.ts`，记在 storage.session，15 分钟内有效），看到提交成功（确认页、页面上的提示）才新加一条。只点了 Submit、只打开确认页都不算
+  - 点过 “Fill this page” 的别的网站，提交后整页跳走：background 等那个标签页读完新的一页，还在同一个网站上才看一眼有没有写着提交成功（还是 activeTab 的权限）
+  - popup 的 “I applied to this job”（`lib/ui/AppliedHere.tsx`）：LinkedIn Easy Apply、Indeed 站内投递这类。我点了才读这一页，认出公司、职位填进表单，核对后 Save。不在 LinkedIn / Indeed 上自动运行。它们登录后的页面没有真实样本，认不准就空着
+  - 岗位页的 “Add application”：HR 邮件、朋友直接递的，可以没有链接（id 用公司 + 职位）
+  - 队列里 Mark submitted 的，没填过也有投递记录
+  - 来源（`lib/applications/source.ts`）：队列里的是 Duet；链接里写着的、从 LinkedIn / Indeed 标签页点开的自动认；别的空着我自己选
+  - 撤回：没经 Fill 的（`addedBy`）整条删掉，填过的回到 filled
+  - `applications.csv` 最后加了 source、notes 两列；没经 Fill 的 filledAt 空着
+- [x] 投递页 `applications.html`（2026-12-27，`entrypoints/applications`）：popup、side panel、岗位页都能打开
+  - 总数（投了几个、回复、面试、Offer、拒信）、每天投几个的图、按来源的回复率、全部投递的列表。最上面的时间范围管整页，搜索和状态只管列表。数字在 `lib/applications/stats.ts`，按本地日期算；45 天以内一天一根柱子，再多按 7 天，一年以上按月
+  - 进展（`lib/applications/progress.ts`）存走过的每一步：面试过再被拒，两步都在，“面试过几个”不会变少。选以前走过的一步 = 退回去，后面的去掉。拒信也算回复。只由我选，扩展不读邮件
+  - 来源、进展在列表里直接选，别的点 Edit；每一下都能 Undo（改之前的整条放回去）。重新 Fill 不会丢掉进展和备注
+  - 填了没交的单独列出来：标成已提交，或者删掉
+  - 在这一页上改东西不会每次都重写 applications.csv（Chrome 每次弹一条下载提示），离开这一页时写一次；CSV 最后加了 progress 一列
 - [x] 导出 `applications.csv`；快捷键 `Alt+Shift+F` / `Alt+Shift+J`（2026-12-20 完成）
   - side panel 的 “Export applications.csv”（`lib/queue/exportCsv.ts`）：列是 company, title, url, ats, resume, status, filledAt, submittedAt, unfilled_count（比原计划多了 filledAt：只填了没交的也知道是哪天）。url 用 jobKey（去掉跟踪参数和内嵌 iframe 的 token），和队列去重同一个 key；时间是本地 “YYYY-MM-DD HH:MM”；RFC 4180 转义、CRLF、开头 BOM（Excel 按 UTF-8 读）；以 = + - @ 开头的格前面加 '（防 CSV 公式注入，公司名和职位来自招聘页面）
   - 2026-12-25 加了 unfilled 列：没填上的是哪几题，用 " | " 隔开（多步表单每题前面带步名），投递一阵以后拿来看 adapter 哪里要改

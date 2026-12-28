@@ -100,12 +100,14 @@ export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('queuedResume'), url: z.url() }),
   /**
    * 页面跳到了提交后的确认页（lib/adapters/confirmation.ts）：url 是这一页的网址。
-   * background 自己再认一遍网址，这个岗位经 Fill 填过才标成 submitted
+   * background 自己再认一遍网址，这个岗位经 Fill 填过、或者刚才点过 Submit 才标成 submitted
    */
   z.object({ type: z.literal('confirmationPage'), url: z.url() }),
+  /** 我点了 Submit，成没成功还不知道（lib/background/submitClicks.ts）：看到提交成功时按它收进投递记录 */
+  z.object({ type: z.literal('submitClicked'), url: z.url(), company: z.string().max(300), title: z.string().max(300) }),
   /**
    * 网址不变的网站（Ashby、Workday、Generic）：我点了 Submit，页面上出现了提交成功的提示（lib/fill/submitWatch.ts）。
-   * url 是岗位页面；同样只标经 Fill 填过的
+   * url 是岗位页面；同样只标经 Fill 填过、或者刚才点过 Submit 的
    */
   z.object({ type: z.literal('submittedHere'), url: z.url() }),
   /** 浮层：这家公司最近投了几个、这个岗位是不是已经交过（投递记录在扩展的 IndexedDB 里） */
@@ -131,9 +133,9 @@ export type Message = z.infer<typeof MessageSchema>;
 
 /**
  * fillPage 的结果：mounted = 浮层挂上了；supported = 这是认得的 ATS，浮层自己会出来；
- * no-form = 页面上没找到申请表
+ * 但是还没有申请表；filling = 认得的 ATS 上挂着浮层，已经替我按了 Fill；no-form = 页面上没找到申请表
  */
-export type PageOutcome = 'mounted' | 'supported' | 'no-form';
+export type PageOutcome = 'mounted' | 'supported' | 'filling' | 'no-form';
 
 /** companyHistory 的答案（lib/queue/companyHistory.ts） */
 export type CompanyHistory = {
@@ -151,17 +153,18 @@ export type Reply =
   | { ok: true; page?: PageOutcome; resumeId?: string; autoFill?: boolean; submitted?: boolean; history?: CompanyHistory; saved?: boolean }
   | { ok: false; error: string };
 
-// ---------- background → content script（快捷键 Alt+Shift+F，lib/background/commands.ts）----------
+// ---------- background → content script ----------
 
 /**
- * 在这一页的浮层上按 Fill。只有扩展自己发得出（页面发不了扩展消息），浮层把它当成我点的。
- * background 发给标签页的每个 frame，挂着浮层的那个回答 TabReply，别的不出声
+ * 只有扩展自己发得出（页面发不了扩展消息）；background 发给标签页的每个 frame。
+ * pressFill（快捷键 Alt+Shift+F，lib/background/commands.ts）：在这一页的浮层上按 Fill，当成我点的；挂着浮层的那个 frame 回答，别的不出声。
+ * anyoneThere（lib/background/selfUpdate.ts）：这一页有没有我们的 content script，在就回答，挂没挂浮层都算
  */
-export const TabMessageSchema = z.object({ type: z.literal('pressFill') });
+export const TabMessageSchema = z.object({ type: z.enum(['pressFill', 'anyoneThere']) });
 
 export type TabMessage = z.infer<typeof TabMessageSchema>;
 
-export type TabReply = { pressed: true };
+export type TabReply = { pressed: true } | { here: true };
 
 /** generic.content 的 main 在每个 frame 里的返回值（executeScript 带回 background，照样要校验） */
 export const InjectResultSchema = z.discriminatedUnion('status', [

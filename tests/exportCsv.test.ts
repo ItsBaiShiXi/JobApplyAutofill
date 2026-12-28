@@ -55,11 +55,11 @@ describe('applicationsCsv', () => {
     expect(csv.endsWith('\r\n')).toBe(true);
     expect(lines(csv)).toEqual([
       CSV_COLUMNS.join(','),
-      'Acme,Robotics Software Engineer,https://job-boards.greenhouse.io/acme/jobs/1,greenhouse,resume-robotics,filled,2026-12-20 09:05,,2,Salary expectations | Why Acme?',
-      'Zoox,Perception Engineer,https://jobs.lever.co/zoox/6efb15a8-ebe0-4ffc-bcc6-1d8f8375dbee,lever,resume-robotics,submitted,2026-12-21 14:30,2026-12-21 15:02,0,',
+      'Acme,Robotics Software Engineer,https://job-boards.greenhouse.io/acme/jobs/1,greenhouse,resume-robotics,filled,2026-12-20 09:05,,2,Salary expectations | Why Acme?,,,',
+      'Zoox,Perception Engineer,https://jobs.lever.co/zoox/6efb15a8-ebe0-4ffc-bcc6-1d8f8375dbee,lever,resume-robotics,submitted,2026-12-21 14:30,2026-12-21 15:02,0,,,,',
       '',
     ]);
-    expect(CSV_COLUMNS).toEqual(['company', 'title', 'url', 'ats', 'resume', 'status', 'filledAt', 'submittedAt', 'unfilled_count', 'unfilled']);
+    expect(CSV_COLUMNS).toEqual(['company', 'title', 'url', 'ats', 'resume', 'status', 'filledAt', 'submittedAt', 'unfilled_count', 'unfilled', 'source', 'notes', 'progress']);
   });
 
   it('uses the job key, not the page address (no tracking parameters or embed tokens)', () => {
@@ -70,7 +70,7 @@ describe('applicationsCsv', () => {
     const csv = applicationsCsv([record({ company: 'Acme, Inc.', title: 'Engineer, "Robotics"\nBay Area' })]);
     // 引号里的换行原样留着（按 CRLF 切行时它还在这一行里）
     expect(lines(csv)[1]).toBe(
-      '"Acme, Inc.","Engineer, ""Robotics""\nBay Area",https://job-boards.greenhouse.io/acme/jobs/1,greenhouse,resume-robotics,filled,2026-12-20 09:05,,2,Salary expectations | Why Acme?',
+      '"Acme, Inc.","Engineer, ""Robotics""\nBay Area",https://job-boards.greenhouse.io/acme/jobs/1,greenhouse,resume-robotics,filled,2026-12-20 09:05,,2,Salary expectations | Why Acme?,,,',
     );
   });
 
@@ -86,7 +86,14 @@ describe('applicationsCsv', () => {
 
   it('the unfilled questions are escaped like any other cell (a label comes from the job page)', () => {
     const row = lines(applicationsCsv([record({ unfilledLabels: ['=cmd()', 'Pay, "base"'] })]))[1] ?? '';
-    expect(row.endsWith(',2,"\'=cmd() | Pay, ""base"""')).toBe(true);
+    expect(row.endsWith(',2,"\'=cmd() | Pay, ""base""",,,')).toBe(true);
+  });
+
+  it('says where it came from; one I added myself has no filled time, and no link if I gave none', () => {
+    const own = record({ id: 'no-link:acme/robot engineer', url: '', addedBy: 'me', resumeId: '', ats: 'other', unfilledLabels: [], status: 'submitted', submittedAt: at(2026, 12, 20, 12, 0), source: 'friend', notes: 'Through Sam, by email' });
+    const rows = lines(applicationsCsv([own, record({ queueId: 'x', createdAt: at(2026, 12, 21, 9, 0) })]));
+    expect(rows[1]).toBe('Acme,Robotics Software Engineer,,other,,submitted,,2026-12-20 12:00,0,,friend,"Through Sam, by email",');
+    expect(rows[2]).toMatch(/,duet,,$/); // 加上来源以前的记录：在队列里的是 Duet 给的
   });
 
   it('writes just the header when there is nothing', () => {
@@ -105,7 +112,7 @@ describe('exportSummary', () => {
   it('says how many went out', () => {
     expect(exportSummary(3, 1, 'applications.csv')).toBe('Exported 3 applications (1 submitted) to applications.csv.');
     expect(exportSummary(1, 0, 'applications.csv')).toBe('Exported 1 application (0 submitted) to applications.csv.');
-    expect(exportSummary(0, 0, 'applications.csv')).toBe('No applications yet: a job is recorded when you press Fill on it.');
+    expect(exportSummary(0, 0, 'applications.csv')).toBe('No applications yet: a job is recorded when you fill it or submit it.');
   });
 });
 
@@ -120,7 +127,7 @@ describe('listApplications', () => {
     const input = { company: 'Acme', title: 'Job', ats: 'greenhouse', resumeId: 'r', filledFields: 1, unfilledLabels: [], llmAnswers: [] };
     await upsertApplication({ ...input, url: 'https://job-boards.greenhouse.io/acme/jobs/1', status: 'filled' }, 1000);
     await upsertApplication({ ...input, url: 'https://jobs.lever.co/acme/1/apply', status: 'filled' }, 2000);
-    await markSubmitted('https://jobs.lever.co/acme/1', { onlyFilled: true }, 3000);
+    await markSubmitted('https://jobs.lever.co/acme/1', 3000);
     const all = await listApplications();
     expect(all.map((r) => [r.id, r.status]).sort()).toEqual([
       ['https://job-boards.greenhouse.io/acme/jobs/1', 'filled'],

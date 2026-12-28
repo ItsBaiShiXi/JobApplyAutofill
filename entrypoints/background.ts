@@ -1,7 +1,7 @@
 import { handleAnswerPort } from '@/lib/background/answerPort';
 import { handleCommand } from '@/lib/background/commands';
 import { forgetTab } from '@/lib/background/fillPage';
-import { handleMessage } from '@/lib/background/handleMessage';
+import { checkSubmittedTab, handleMessage } from '@/lib/background/handleMessage';
 import { exportPagesIfDue } from '@/lib/background/autoExport';
 import { reloadIfRebuilt } from '@/lib/background/selfUpdate';
 import { refreshPagesBadge } from '@/lib/capture/badge';
@@ -26,6 +26,11 @@ export default defineBackground(() => {
   // 标签页关了，忘掉在上面点过的 “Fill this page”
   browser.tabs.onRemoved.addListener((tabId) => {
     void forgetTab(tabId).then(updateIfRebuilt); // 最后一个申请页关了：正好换上新的构建
+  });
+  // 别的网站提交后整页跳走：点过 Submit 的标签页读完新的一页，看是不是提交成功（lib/background/submitClicks.ts）
+  browser.tabs.onUpdated.addListener((_tabId, change, tab) => {
+    if (change.status !== 'complete') return;
+    checkSubmittedTab(tab).catch((err: unknown) => console.warn('[autofill] could not check the page after Submit', err));
   });
   updateIfRebuilt();
   // 工具栏角标在浏览器重开以后就没了：按存着的页面重新算（该导出了显示 “!”，lib/capture/badge.ts）

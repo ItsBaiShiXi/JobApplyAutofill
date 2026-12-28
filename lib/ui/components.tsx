@@ -67,6 +67,8 @@ export function Status({ message }: { message: StatusMessage | null }) {
 
 export const INPUT = 'rounded-md border border-slate-300 px-2 py-1.5 text-sm focus:border-slate-500 focus:outline-none';
 
+export const SELECT = 'rounded-md border border-slate-400 bg-white px-2 py-1.5';
+
 export function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }

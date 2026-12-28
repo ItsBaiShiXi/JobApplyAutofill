@@ -1,4 +1,4 @@
-// 队列变了（导入、打开、Fill 记下了投递）→ 告诉开着的 side panel 重新读。
+// 队列或投递记录变了（导入、打开、Fill 记下了投递、标成已提交、改了进展）→ 告诉开着的 side panel、岗位页、Applications 页重新读。
 // IndexedDB 自己没有跨页面的变更通知；BroadcastChannel 在同一个扩展的 background 和扩展页面之间都能用。
 
 const CHANNEL = 'apply-autofill:queue';

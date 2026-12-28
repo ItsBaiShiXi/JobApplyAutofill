@@ -148,6 +148,7 @@ describe('handleMessage: fillPage (the popup\'s "Fill this page")', () => {
   });
 
   it('reports a supported ATS, or a page without a form', async () => {
+    vi.spyOn(fakeBrowser.tabs, 'sendMessage').mockResolvedValueOnce(undefined as never); // 浮层的脚本在，还没有申请表
     inject([{ status: 'supported' }, { status: 'no-form' }]);
     expect(await handleMessage({ type: 'fillPage', tabId: TAB }, popup())).toEqual({ ok: true, page: 'supported' });
     inject([{ status: 'no-form' }]);

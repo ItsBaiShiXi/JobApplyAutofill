@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import { CSV_FILE_NAME, applicationsCsv } from '@/lib/queue/exportCsv';
 import { parseJobsFile } from '@/lib/queue/importJobs';
-import { openJobsPage } from '@/lib/queue/open';
+import { openListPage } from '@/lib/queue/open';
 import { STATUSES, STATUS_LABEL, exportSummary, jobName } from '@/lib/queue/text';
 import { Button, type StatusMessage } from '@/lib/ui/components';
 import { downloadText } from '@/lib/ui/download';
@@ -73,8 +73,11 @@ export default function App() {
             Shortcut: <Keys keys={openNextKeys} />, from any tab
           </p>
         )}
-        <Button className="w-full" onClick={() => void openJobsPage()}>
+        <Button className="w-full" onClick={() => void openListPage('/jobs.html')}>
           See all jobs in a full page
+        </Button>
+        <Button className="w-full" onClick={() => void openListPage('/applications.html')}>
+          See my applications
         </Button>
       </section>
 

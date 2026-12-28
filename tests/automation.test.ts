@@ -319,11 +319,17 @@ describe('reloadIfRebuilt', () => {
   const NEWER = '0.0.1 built 2026-12-26T11:00:00.000Z';
   const NOW = Date.parse('2026-12-26T12:00:00.000Z');
 
-  function setup({ running = RUNNING, onDisk = NEWER as string | null, tabs = 0, contexts = 0 } = {}) {
+  function setup({ running = RUNNING, onDisk = NEWER as string | null, tabs = 0, contexts = 0, embedded = undefined as 'answers' | 'frozen' | undefined } = {}) {
     const reload = vi.fn();
     Object.assign(fakeBrowser.runtime, { reload, getContexts: async () => Array.from({ length: contexts }, () => ({})) });
     vi.spyOn(fakeBrowser.runtime, 'getManifest').mockReturnValue({ version_name: running } as never);
-    vi.spyOn(fakeBrowser.tabs, 'query').mockResolvedValue(Array.from({ length: tabs }, () => ({})) as never);
+    // 按申请网站的网址查：tabs 个；查全部：还有一个公司官网（id 7），embedded 说它里面有没有嵌着申请表
+    vi.spyOn(fakeBrowser.tabs, 'query').mockImplementation((async (query: { url?: string[] }) =>
+      query.url ? Array.from({ length: tabs }, () => ({})) : [{ id: 7 }, {}]) as never);
+    vi.spyOn(fakeBrowser.tabs, 'sendMessage').mockImplementation((async () => {
+      if (embedded === undefined) throw new Error('Could not establish connection. Receiving end does not exist.');
+      return embedded === 'answers' ? { here: true } : new Promise(() => {});
+    }) as never);
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ version_name: onDisk })));
     return reload;
   }
@@ -342,6 +348,8 @@ describe('reloadIfRebuilt', () => {
     ['a build without a time', { onDisk: null }],
     ['an application page open', { tabs: 1 }],
     ['the side panel or settings open', { contexts: 1 }],
+    ['an application form inside a company site', { embedded: 'answers' as const }],
+    ['such a tab that Chrome has frozen', { embedded: 'frozen' as const }],
   ])('stays with %s', async (_name, options) => {
     const reload = setup(options);
     expect(await reloadIfRebuilt(NOW)).toBe(false);

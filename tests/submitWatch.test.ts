@@ -51,6 +51,16 @@ describe('watchSubmission', () => {
     expect(submitted).toHaveBeenCalledExactlyOnceWith(location.href);
   });
 
+  it('says which page I pressed Submit on right away, before anything is known', () => {
+    document.body.innerHTML = FORM;
+    const submitting = vi.fn();
+    const submitted = vi.fn();
+    watchSubmission({ env: env(), doc: document, adapter: generic, onSubmitting: submitting, onSubmitted: submitted, trusted: () => true });
+    click('#go');
+    expect(submitting).toHaveBeenCalledExactlyOnceWith(location.href);
+    expect(submitted).not.toHaveBeenCalled();
+  });
+
   it('does not count: no click, a page script’s click, the form still there, text that was there before, too late', () => {
     document.body.innerHTML = FORM;
     const untrusted = watch(generic, () => false);

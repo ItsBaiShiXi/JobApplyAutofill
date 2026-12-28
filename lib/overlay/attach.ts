@@ -75,17 +75,23 @@ export function keepAttached(ctx: ContentScriptContext, ui: OverlayUi, isMounted
 }
 
 /**
- * 快捷键 Alt+Shift+F：background 把 pressFill 发给这个标签页的每个 frame，挂着浮层的 frame 按 Fill 并回答；
+ * 听 background 发来的。快捷键 Alt+Shift+F：background 把 pressFill 发给这个标签页的每个 frame，挂着浮层的 frame 按 Fill 并回答；
  * 别的 frame 不出声，Chrome 就等挂着浮层的那个回答（都不回答，background 就知道这一页没有浮层）。
+ * anyoneThere：扩展想换上新的构建，先问这一页有没有人；在就回答，它就先不换。
  * 只听本扩展发来的：页面发不了扩展消息
  */
-export function listenForShortcut(ctx: ContentScriptContext, ui: OverlayUi, isMounted: () => boolean): void {
+export function listenToBackground(ctx: ContentScriptContext, ui: OverlayUi, isMounted: () => boolean): void {
   const listener = (
     message: unknown,
     sender: Browser.runtime.MessageSender,
     sendResponse: (reply: TabReply) => void,
   ): false => {
-    if (sender.id !== browser.runtime.id || !TabMessageSchema.safeParse(message).success) return false;
+    const parsed = TabMessageSchema.safeParse(message);
+    if (sender.id !== browser.runtime.id || !parsed.success) return false;
+    if (parsed.data.type === 'anyoneThere') {
+      sendResponse({ here: true });
+      return false;
+    }
     const overlay = ui.mounted;
     if (!isMounted() || !overlay) return false;
     sendResponse({ pressed: true }); // 先回答：Fill 要好几秒，background 不用等

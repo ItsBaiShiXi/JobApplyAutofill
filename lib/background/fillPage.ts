@@ -5,16 +5,22 @@
 
 import { browser } from 'wxt/browser';
 import { storage } from 'wxt/utils/storage';
-import { InjectResultSchema, type PageOutcome, type Reply } from '@/utils/messages';
+import { InjectResultSchema, type PageOutcome, type Reply, type TabMessage, type TabReply } from '@/utils/messages';
 
 /** WXT 把 entrypoints/generic.content 打包到这里（registration: 'runtime'，不写进 manifest） */
 const GENERIC_SCRIPT = '/content-scripts/generic.js';
+
+/** 认得的 ATS 自动挂浮层的脚本（entrypoints/ats.content）；样式 WXT 自己读 */
+const ATS_SCRIPT = '/content-scripts/ats.js';
+/** 重新放进去以后，等浮层出来最多这么久 */
+const REVIVE_TRIES = 20;
+const REVIVE_EVERY_MS = 250;
 
 /** 标签页 id → 我在这个标签页上点过 “Fill this page”、挂上了浮层的网站（origin） */
 const grantsItem = storage.defineItem<Record<string, string[]>>('session:genericGrants', { fallback: {} });
 
 export async function fillPage(tabId: number): Promise<Reply> {
-  let results: { result?: unknown }[];
+  let results: { frameId: number; result?: unknown }[];
   try {
     results = await browser.scripting.executeScript({ target: { tabId, allFrames: true }, files: [GENERIC_SCRIPT] });
   } catch (err) {
@@ -33,10 +39,38 @@ export async function fillPage(tabId: number): Promise<Reply> {
     await grant(tabId, origins);
     page = 'mounted';
   } else if (outcomes.some((outcome) => outcome.status === 'supported')) {
-    page = 'supported';
+    // 我点了 “Fill this page” 就是要填：替我按浮层上的 Fill（公司官网里嵌着的申请表，浮层在 iframe 里）
+    const supported = results.filter((frame) => InjectResultSchema.safeParse(frame.result).data?.status === 'supported');
+    page = (await fillSupported(tabId, supported.map((frame) => frame.frameId))) ? 'filling' : 'supported';
   }
   console.log('[autofill] fill this page', { tabId, page, frames: results.length });
   return { ok: true, page };
+}
+
+/**
+ * 让挂着浮层的 frame 按 Fill（Alt+Shift+F 也走这里）。pressed = 按了；quiet = content script 在，但还没有申请表；
+ * nobody = 这个标签页里一个活的都没有（扩展重新加载过，页面还是以前开的）
+ */
+export async function pressFill(tabId: number): Promise<'pressed' | 'quiet' | 'nobody'> {
+  const message: TabMessage = { type: 'pressFill' };
+  try {
+    const reply = (await browser.tabs.sendMessage(tabId, message)) as TabReply | undefined;
+    return reply && 'pressed' in reply ? 'pressed' : 'quiet';
+  } catch {
+    return 'nobody';
+  }
+}
+
+/** 认得的 ATS：按 Fill。content script 已经断了就重新放一份进去，不用我刷新页面（填了一半的表会丢） */
+async function fillSupported(tabId: number, frameIds: number[]): Promise<boolean> {
+  const first = await pressFill(tabId);
+  if (first !== 'nobody') return first === 'pressed';
+  await browser.scripting.executeScript({ target: { tabId, frameIds }, files: [ATS_SCRIPT] });
+  for (let i = 0; i < REVIVE_TRIES; i++) {
+    if ((await pressFill(tabId)) === 'pressed') return true;
+    await new Promise((resolve) => setTimeout(resolve, REVIVE_EVERY_MS));
+  }
+  return false;
 }
 
 // 改之前先复制：还没存过时 getValue 返回的是 fallback 那个对象本身，直接改会改掉 fallback

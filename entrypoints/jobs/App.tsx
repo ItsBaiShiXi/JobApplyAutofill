@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { STATUSES, STATUS_LABEL, jobName, siteName } from '@/lib/queue/text';
 import { matchesStatus, matchesText, sortJobs, type Sort, type SortKey, type StatusFilter } from '@/lib/queue/view';
-import { Button, INPUT } from '@/lib/ui/components';
+import { useAddApplication } from '@/lib/ui/AddApplication';
+import { Button, INPUT, SELECT } from '@/lib/ui/components';
 import { ImportResult } from '@/lib/ui/ImportResult';
 import { JobActions } from '@/lib/ui/JobActions';
 import { JobsFeed } from '@/lib/ui/JobsFeed';
+import { PageNav } from '@/lib/ui/PageNav';
 import { PasteHint, PasteJobs } from '@/lib/ui/PasteJobs';
 import { Keys, useShortcut } from '@/lib/ui/shortcuts';
+import { SortHeader } from '@/lib/ui/SortHeader';
 import { useQueue, type Run } from '@/lib/ui/useQueue';
 import type { QueueItem, QueueStatus } from '@/utils/db';
 
@@ -36,6 +39,7 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>();
   const openNextKeys = useShortcut('open-next');
+  const addApplication = useAddApplication();
 
   const all = items ?? [];
   const shown = sortJobs(
@@ -44,26 +48,11 @@ export default function App() {
   );
   const count = (value: StatusFilter) => all.filter((i) => matchesStatus(i, value)).length;
 
-  const header = (key: SortKey, label: string) => {
-    const direction = sort?.key === key ? (sort.descending ? 'descending' : 'ascending') : undefined;
-    return (
-      <th scope="col" aria-sort={direction}>
-        <button
-          type="button"
-          aria-description="Sortable"
-          onClick={() => setSort({ key, descending: direction === 'ascending' })}
-        >
-          {label}
-          <span aria-hidden="true" className="sort-arrow">
-            ▲
-          </span>
-        </button>
-      </th>
-    );
-  };
+  const header = (key: SortKey, label: string) => <SortHeader sortKey={key} label={label} sort={sort} onSort={setSort} />;
 
   return (
     <main className="mx-auto max-w-screen-2xl space-y-4 p-6 font-sans text-sm text-slate-800">
+      <PageNav current="/jobs.html" />
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-xl font-semibold">All jobs</h1>
@@ -72,6 +61,7 @@ export default function App() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {addApplication.button}
           <PasteJobs busy={busy} importParsed={importParsed} />
           <Button variant="primary" disabled={busy || !next} aria-describedby="next-job" onClick={() => void openNextJob()}>
             Open next
@@ -94,6 +84,8 @@ export default function App() {
 
       <JobsFeed editable />
 
+      {addApplication.element}
+
       <ImportResult message={message} errorLines={errorLines} />
 
       <section className="space-y-3" aria-labelledby="jobs-heading">
@@ -107,7 +99,7 @@ export default function App() {
               name="status"
               value={filter}
               onChange={(e) => setFilter(e.target.value as StatusFilter)}
-              className="rounded-md border border-slate-400 bg-white px-2 py-1.5"
+              className={SELECT}
             >
               {FILTERS.map(({ value, label }) => (
                 <option key={value} value={value}>
@@ -134,8 +126,8 @@ export default function App() {
         )}
         {all.length > 0 && shown.length === 0 && <p className="text-slate-500">No jobs match.</p>}
         {shown.length > 0 && (
-          <div className="jobs-table-wrapper rounded-lg border border-slate-200 bg-white shadow-sm">
-            <table className="jobs-table" aria-labelledby="jobs-heading">
+          <div className="list-table-wrapper rounded-lg border border-slate-200 bg-white shadow-sm">
+            <table className="list-table" aria-labelledby="jobs-heading">
               <thead>
                 <tr>
                   {header('company', 'Job')}
