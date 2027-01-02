@@ -15,7 +15,7 @@ import { boardJobUrl, pickFrame, readJobPage } from '@/lib/applications/readPage
 import { guessSource, sourceChoices, sourceOf } from '@/lib/applications/source';
 import { checkSubmittedTab, handleMessage } from '@/lib/background/handleMessage';
 import { CLICK_VALID_MS, rememberSubmitClick, submitClickFor } from '@/lib/background/submitClicks';
-import { submittedAtFrom } from '@/lib/ui/ApplicationForm';
+import { submittedAtFrom } from '@/lib/applications/date';
 import {
   addSubmitted,
   getApplication,

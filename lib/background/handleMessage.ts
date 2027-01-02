@@ -19,6 +19,7 @@ import { exportApplicationsCsv, exportPagesIfDue } from './autoExport';
 import { fillPage } from './fillPage';
 import { learnAnswers } from './learnAnswers';
 import { fromExtensionPage, speaksForJob } from './sender';
+import { submittedAtFrom } from '@/lib/applications/date';
 import { forgetSubmitClick, rememberSubmitClick, submitClickFor, submittedInTab } from './submitClicks';
 
 export async function handleMessage(raw: unknown, sender: Browser.runtime.MessageSender): Promise<Reply> {
@@ -70,7 +71,7 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
     }
     case 'submittedHere':
       if (!(await speaksForJob(sender, message.url))) return { ok: false, error: 'the page is not the one that sent it' };
-      return submitted(message.url, sender.tab);
+      return submitted(message.url, sender.tab, message.date);
     case 'submitClicked': {
       if (!(await speaksForJob(sender, message.url))) return { ok: false, error: 'the page is not the one that sent it' };
       const { url, company, title } = message;
@@ -93,9 +94,11 @@ export async function handleMessage(raw: unknown, sender: Browser.runtime.Messag
  * 我提交了这个岗位：经 Fill 填过的标成 submitted；没填过、但刚才看到我点了 Submit 的，新加一条投递记录。
  * 两样都没有的不猜（比如只是打开了一个确认页）。applications.csv 跟着更新
  */
-async function submitted(job: string, tab: Browser.tabs.Tab | undefined): Promise<Reply> {
-  let recorded = await markSubmitted(job);
+async function submitted(job: string, tab: Browser.tabs.Tab | undefined, date = ''): Promise<Reply> {
   const click = await submitClickFor(job);
+  const now = Date.now();
+  // 刚点过 Submit 的就是现在；页面上的日期可能按别的时区算，不记到以后去
+  let recorded = await markSubmitted(job, now, click ? now : Math.min(now, submittedAtFrom(date, now)));
   if (!recorded && click && !(await getApplication(job))) {
     const { company, title } = click;
     const source = await sourceOfTab(click.url, tab);

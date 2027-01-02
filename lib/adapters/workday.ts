@@ -18,10 +18,21 @@
 import { cleanLabel, labelFor, visibleText } from '@/lib/engine/labelFor';
 import { SELECT_INPUT } from '@/lib/engine/selectInput';
 import type { EducationSlot, ExperienceSlot, ProfileKey } from '@/lib/mapping/profileValue';
-import { saysSubmitted } from '@/lib/fill/submitWatch';
+import { localDate } from '@/lib/applications/date';
+import { pageText, saysSubmitted } from '@/lib/fill/submitWatch';
 import { atsFromUrl } from './ats';
 import { collectFields, isHiddenField, isRequired } from './collect';
 import type { AtsAdapter, EntryList, EntrySection, EntrySlot, FieldDescriptor, JobMeta } from './types';
+
+/** 岗位页上的 “You applied for this job on January 1, 2027.” */
+const APPLIED = /\byou applied for this job on\b/i;
+const APPLIED_DATE = /\byou applied for this job on ([a-z]+ \d{1,2}, \d{4}|\d{1,2} [a-z]+ \d{4})\b/i;
+
+/** 只认写着月份名字的日期：01/02/2027 分不清是哪天，不猜 */
+function appliedOn(doc: Document): string | undefined {
+  const date = Date.parse(APPLIED_DATE.exec(pageText(doc))?.[1] ?? '');
+  return Number.isNaN(date) ? undefined : localDate(date);
+}
 
 const PAGE = '[data-automation-id="applyFlowPage"]';
 const FIELD = '[data-automation-id^="formField-"]';
@@ -339,8 +350,10 @@ export const workday: AtsAdapter = {
   attachedResume: (doc) =>
     squash(doc.querySelector(`${PAGE} [data-automation-id="file-upload-item-name"]`)?.textContent ?? '') || undefined,
   collectFields: collect,
-  // 成功提示弹在 Review 上面还是换掉它，没有真实样本：不看申请表还在不在，只看我点 Submit 之后新出现的字
-  submitted: saysSubmitted,
+  // 成功提示弹在 Review 上面还是换掉它，各家不一样：不看申请表还在不在，只看我点 Submit 之后新出现的字。
+  // 也有直接回到岗位页的（一次真实投递上看到的），那里只写着哪天投过
+  submitted: (doc) => saysSubmitted(doc) || APPLIED.test(pageText(doc)),
+  appliedOn,
   onStepChange,
   stepName,
   entrySections,

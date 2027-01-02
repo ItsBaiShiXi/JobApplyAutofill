@@ -13,12 +13,16 @@ const KEY = 'https://adobe.wd5.myworkdayjobs.com/external_experienced/job/XMLNAM
 
 const fixture = (name: string) => readFileSync(`fixtures/workday/${name}.html`, 'utf8');
 
+/** 投过以后的岗位页：真实页面上的原话，DOM 没有样本，只当文字加进去 */
+const appliedPage = () => fixture('adobe-jd').replace(/<body[^>]*>/, '$&<p>You applied for this job on December 30, 2026.</p>');
+
 async function routeWorkday(context: BrowserContext): Promise<void> {
   const html = fixture('adobe-my-information');
   // 只拦网页请求：chrome-extension:// 的请求（浮层的 CSS）要放行。Workday 的样式和图片都在 CDN 上，一律拦掉
   await context.route(/^https?:\/\//, (route) => {
     const url = new URL(route.request().url());
     if (url.href === APPLY) return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.href === JOB) return route.fulfill({ contentType: 'text/html', body: appliedPage() });
     return route.abort();
   });
 }
@@ -212,4 +216,35 @@ test('Workday My Experience: Fill clicks Add for my second job and fills both bl
   expect(await value(page, 'workExperience-102--endDate-dateSectionMonth-input')).toBe('9');
   expect(await value(page, 'workExperience-102--endDate-dateSectionYear-input')).toBe('2025');
   expect(await page.evaluate(() => (window as unknown as { footerClicks: number }).footerClicks)).toBe(0);
+});
+
+test('Workday: after my Submit it goes back to the job page, and the application is marked submitted', async ({ context, page }) => {
+  await page.goto(APPLY);
+  const overlay = page.getByRole('dialog', { name: 'Apply Autofill' });
+  await overlay.getByRole('button', { name: 'Fill', exact: true }).click();
+  await expect.poll(async () => (await applicationRecord(context, KEY))?.status).toBe('filled');
+  // 模仿 Review 那一步：按钮写着 Submit，点了站内跳回岗位页
+  await page.evaluate((job) => {
+    const button = document.querySelector<HTMLElement>('[data-automation-id="pageFooterNextButton"]');
+    if (!button) throw new Error('no footer button');
+    button.textContent = 'Submit';
+    button.addEventListener('click', () => {
+      history.pushState({}, '', job);
+      document.body.innerHTML = '<h2>Engineer</h2><p>You applied for this job on December 30, 2026.</p><button>View Application</button>';
+    });
+  }, JOB);
+  const before = Date.now();
+  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await expect.poll(async () => (await applicationRecord(context, KEY))?.status).toBe('submitted');
+  expect((await applicationRecord(context, KEY))?.submittedAt).toBeGreaterThanOrEqual(before); // 刚点的：记现在，不用页面上的日期
+});
+
+test('Workday: a submission that was missed is marked when I open the job page later, with the date on the page', async ({ context, page }) => {
+  await page.goto(APPLY);
+  const overlay = page.getByRole('dialog', { name: 'Apply Autofill' });
+  await overlay.getByRole('button', { name: 'Fill', exact: true }).click();
+  await expect.poll(async () => (await applicationRecord(context, KEY))?.status).toBe('filled');
+  await page.goto(JOB);
+  await expect.poll(async () => (await applicationRecord(context, KEY))?.status).toBe('submitted');
+  expect((await applicationRecord(context, KEY))?.submittedAt).toBe(new Date('2026-12-30T12:00:00').getTime());
 });

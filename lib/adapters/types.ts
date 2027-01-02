@@ -111,6 +111,11 @@ export interface AtsAdapter {
    * 不设的按通用的办法认：出现了成功的字、而且申请表不见了
    */
   submitted?(doc: Document): boolean;
+  /**
+   * 岗位页上写着我哪天投过（Workday 的 “You applied for this job on …”），返回 "YYYY-MM-DD"。
+   * 提交的当下没认出来的靠它补：打开这一页时，填过、没标 submitted 的标上
+   */
+  appliedOn?(doc: Document): string | undefined;
   /** 要点 Add 才出现输入块的经历 / 教育（Workday）：Fill 按 profile 的条数补够块再填 */
   entrySections?(doc: Document): EntrySection[];
 }

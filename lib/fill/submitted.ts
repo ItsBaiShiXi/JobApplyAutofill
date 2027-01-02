@@ -18,9 +18,10 @@ export function reportSubmitClick(url: string, job: JobMeta, send: (message: Mes
   );
 }
 
-/** 网址不变的网站：我点了 Submit、页面显示提交成功（submitWatch.ts），报告给 background；url 是岗位页面 */
-export function reportSubmitted(url: string, send: (message: Message) => Promise<Reply> = sendMessage): void {
-  void send({ type: 'submittedHere', url }).then(
+/** 网址不变的网站：我点了 Submit、页面显示提交成功（submitWatch.ts），报告给 background；url 是岗位页面。
+ * date：岗位页上写着的投递日期（watchApplied） */
+export function reportSubmitted(url: string, date?: string, send: (message: Message) => Promise<Reply> = sendMessage): void {
+  void send({ type: 'submittedHere', url, ...(date ? { date } : {}) }).then(
     (reply) => {
       if (!reply.ok) console.warn('[autofill] submission not recorded:', reply.error);
       else console.log(`[autofill] the page says it was submitted: ${reply.submitted ? 'marked' : 'nothing to mark'}`);

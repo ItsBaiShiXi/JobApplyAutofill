@@ -80,7 +80,7 @@ test('choose the source and the progress in the list; Undo puts them back', asyn
 
   // 面试过再被拒：两步都写着
   await page.getByLabel('Progress of Engineer at Company 2').selectOption('Rejected');
-  await expect(row(page, 'Company 2')).toContainText(/Interview \w+ \d+ → Rejected \w+ \d+/);
+  await expect(row(page, 'Company 2')).toContainText(/Interview \w+ \d+(, \d{4})? → Rejected \w+ \d+/); // 昨天可能是去年
   await expect(tile(page, 'Interviews')).toContainText('1');
 });
 

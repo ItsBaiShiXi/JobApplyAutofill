@@ -261,12 +261,12 @@ function combineSteps(steps: readonly StepResult[]): Pick<ApplicationRecord, 'fi
  * 有投递记录的岗位标成 submitted，返回这次改了没有；submittedAt 记这一次，已经 submitted 的不动。
  * 没有投递记录的不猜，不动：要收进来用 addSubmitted
  */
-export async function markSubmitted(url: string, now: number = Date.now()): Promise<boolean> {
+export async function markSubmitted(url: string, now: number = Date.now(), submittedAt: number = now): Promise<boolean> {
   const id = jobKey(url);
   const tx = (await getDb()).transaction('applications', 'readwrite');
   const existing = await tx.store.get(id);
   const change = existing !== undefined && existing.status !== 'submitted';
-  if (change) await tx.store.put({ ...existing, status: 'submitted', submittedAt: now, updatedAt: now });
+  if (change) await tx.store.put({ ...existing, status: 'submitted', submittedAt, updatedAt: now });
   await tx.done;
   return change;
 }

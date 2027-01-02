@@ -7,21 +7,10 @@ import { boardJobUrl } from '@/lib/applications/readPage';
 import { SOURCE_LABEL, isSource, sourceChoices } from '@/lib/applications/source';
 import { exportApplicationsCsv } from '@/lib/background/autoExport';
 import { addSubmitted, undoSubmitted, type SubmittedResult } from '@/utils/db';
+import { localDate, submittedAtFrom } from '@/lib/applications/date';
 import { Button, INPUT, Status, errorMessage } from './components';
 
 const FIELD = `${INPUT} w-full bg-white`;
-
-/** 本地日期 "YYYY-MM-DD"（<input type=date> 的格式） */
-export function localDate(ms: number): string {
-  const d = new Date(ms);
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-}
-
-/** 今天的记现在的时间；以前的只知道是哪天，记那天中午 */
-export function submittedAtFrom(date: string, now: number): number {
-  return !date || date === localDate(now) ? now : new Date(`${date}T12:00:00`).getTime();
-}
 
 export function ApplicationForm({
   initial,

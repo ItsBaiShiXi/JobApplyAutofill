@@ -19,11 +19,14 @@ export const SUCCESS_TEXT =
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-/** 页面上看得见的字里有没有“提交成功”（innerText 不含隐藏的元素和 Shadow DOM 里的浮层；jsdom 没有 innerText） */
-export function saysSubmitted(doc: Document): boolean {
+/** 页面上看得见的字（innerText 不含隐藏的元素和 Shadow DOM 里的浮层；jsdom 没有 innerText） */
+export function pageText(doc: Document): string {
   const body = doc.body as HTMLElement | null;
-  return SUCCESS_TEXT.test(squash(body?.innerText ?? body?.textContent ?? ''));
+  return squash(body?.innerText ?? body?.textContent ?? '');
 }
+
+/** 页面上有没有写着“提交成功” */
+export const saysSubmitted = (doc: Document): boolean => SUCCESS_TEXT.test(pageText(doc));
 
 export function isSubmitButton(button: Element): boolean {
   const text = button.localName === 'input' ? button.getAttribute('value') : button.textContent;
@@ -80,4 +83,33 @@ export function watchSubmission({ env, doc, adapter, onSubmitting, onSubmitted, 
     { capture: true },
   );
   env.addEventListener(view, 'submit', (event: Event) => void (fromPage(event) && start()), { capture: true });
+}
+
+/** 打开一页以后看多久有没有写着投过：岗位页是脚本画出来的 */
+export const APPLIED_WATCH_MS = 20_000;
+
+/**
+ * 提交的当下没认出来时的兜底：岗位页上写着我哪天投过，就报告是哪个岗位、哪天。
+ * 返回的函数在每次打开一页、站内跳转时调。跳转时上一个岗位的那句话可能还没换掉：要先看到它消失，再出现的才算
+ */
+export function watchApplied(
+  env: Pick<OverlayEnv, 'setTimeout'>,
+  doc: Document,
+  appliedOn: (doc: Document) => string | undefined,
+  onApplied: (url: string, date: string) => void,
+): (navigated: boolean) => void {
+  let round = 0;
+  return (navigated) => {
+    const mine = ++round;
+    let stale = navigated && appliedOn(doc) !== undefined;
+    const until = Date.now() + APPLIED_WATCH_MS;
+    const check = () => {
+      if (mine !== round) return;
+      const date = appliedOn(doc);
+      if (date === undefined) stale = false;
+      else if (!stale) return onApplied(doc.location.href, date);
+      if (Date.now() < until) env.setTimeout(check, CHECK_EVERY_MS);
+    };
+    env.setTimeout(check, CHECK_EVERY_MS);
+  };
 }

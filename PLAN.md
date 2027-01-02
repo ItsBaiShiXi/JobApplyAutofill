@@ -791,7 +791,7 @@ L2 的实现（`lib/llm/trust.ts`，background 算好随答案一起给浮层）
 **给别人用的默认值**（2026-12-27）：自动存申请页、自动导出文件默认都关。
 - 以前就在用的不变：`lib/background/keepSettings.ts` 在后台启动时看一次，已经有 profile 的，没设过的两项写成“开”，自己关过的不动；没有 profile 的是新用户，记下看过了
 
-**提交成功的识别**（`lib/fill/submitWatch.ts`）：网址会变的（Greenhouse、Lever）照旧看确认页网址；网址不变的，我点 Submit 之后的一分钟里看页面：Ashby 看固定的容器 `.ashby-application-form-success-container`；Workday 看新出现的成功提示（没有真实样本，按常见说法认）；Generic 还要求申请表不见了。点之前就有的字不算。提交后整页跳走的 Generic 网站由 background 看新的一页（见 Phase 4“收录所有投递”）；还是认不出来的，在投递页或 popup 里手动记。
+**提交成功的识别**（`lib/fill/submitWatch.ts`）：网址会变的（Greenhouse、Lever）照旧看确认页网址；网址不变的，我点 Submit 之后的一分钟里看页面：Ashby 看固定的容器 `.ashby-application-form-success-container`；Workday 看新出现的成功提示（按常见说法认），或者回到岗位页、上面写着 “You applied for this job on …”（一次真实投递上看到的，当时漏记了）；Generic 还要求申请表不见了。点之前就有的字不算。Workday 还有一层兜底（`watchApplied`）：以后打开岗位页，上面写着哪天投过，填过、没标的就按那天标上；没填过的老岗位不收，日期只认写着月份名字的。提交后整页跳走的 Generic 网站由 background 看新的一页（见 Phase 4“收录所有投递”）；还是认不出来的，在投递页或 popup 里手动记。
 
 **新构建自动生效**（`lib/background/selfUpdate.ts`）：`npm run build` 之后，扩展发现硬盘上的 manifest 构建时间更新了，就在没有申请页、也没有扩展页面开着时自己重新加载（关掉标签页、后台醒来时各看一次）。前提是 chrome://extensions 的开发者模式开着（关着的话 Chrome 本来就会停用 unpacked 扩展）。
 

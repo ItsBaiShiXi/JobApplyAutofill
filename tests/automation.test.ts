@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { localDate } from '@/lib/applications/date';
 import type { Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { exportApplicationsCsv, exportPagesIfDue } from '@/lib/background/autoExport';
@@ -112,6 +113,20 @@ describe('submittedHere (Ashby, Workday, other sites)', () => {
     expect(await getApplication(ASHBY)).toMatchObject({ status: 'submitted' });
   });
 
+  it('with the date the job page shows: that day; never in the future; right after my Submit it is now', async () => {
+    const day = (n: number) => localDate(Date.now() + n * 24 * 60 * 60 * 1000);
+    const mark = async (url: string, date: string) => {
+      await upsertApplication(application(url));
+      expect(await send({ type: 'submittedHere', url, date }, url)).toEqual({ ok: true, submitted: true });
+      return (await getApplication(url))?.submittedAt ?? 0;
+    };
+    expect(await mark(`${ASHBY}1`, day(-3))).toBe(new Date(`${day(-3)}T12:00:00`).getTime());
+    const before = Date.now();
+    expect(await mark(`${ASHBY}2`, day(1))).toBeLessThanOrEqual(Date.now()); // 页面按别的时区算
+    await send({ type: 'submitClicked', url: `${ASHBY}3`, company: 'Acme', title: 'x' }, `${ASHBY}3`);
+    expect(await mark(`${ASHBY}3`, day(-1))).toBeGreaterThanOrEqual(before);
+    expect(await send({ type: 'submittedHere', url: `${ASHBY}4`, date: day(0) }, `${ASHBY}4`)).toEqual({ ok: true, submitted: false }); // 没填过的老岗位不收
+  });
 });
 
 describe('answers typed in several applications', () => {

@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type FormEvent } from 'react';
 import { appliedAt } from '@/lib/applications/stats';
 import type { ApplicationEdit, ApplicationRecord } from '@/utils/db';
-import { localDate, submittedAtFrom } from './ApplicationForm';
+import { localDate, submittedAtFrom } from '@/lib/applications/date';
 import { Button, INPUT } from './components';
 
 const FIELD = `${INPUT} w-full bg-white`;

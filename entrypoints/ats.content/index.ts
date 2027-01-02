@@ -6,7 +6,7 @@ import { problemsOf } from '@/lib/capture/problems';
 import { waitFor } from '@/lib/engine/waitFor';
 import { waitForQuiet } from '@/lib/fill/quiet';
 import { reportConfirmation, reportSubmitClick, reportSubmitted } from '@/lib/fill/submitted';
-import { watchSubmission } from '@/lib/fill/submitWatch';
+import { watchApplied, watchSubmission } from '@/lib/fill/submitWatch';
 import { createOverlayUi, keepAttached, listenToBackground } from '@/lib/overlay/attach';
 import { jobKey } from '@/utils/ids';
 
@@ -14,6 +14,7 @@ import { jobKey } from '@/utils/ids';
 // 填到一半的多步表单不等我点：页面消停以后自己接着填（设置里能关）。
 // 提交后跳到确认页（Greenhouse 的 /confirmation、Lever 的 /thanks）：报告给 background，岗位标成 submitted。
 // 网址不变的（Ashby、Workday）：我点了 Submit 之后看页面上有没有提交成功的提示。
+// 还没认出来的，以后打开岗位页、上面写着我哪天投过（Workday）时补标。
 // 点 Submit 的当下先报告是哪个岗位：全部手填、没按过 Fill 的，提交成功了也收进投递记录。
 // allFrames：公司官网内嵌的 Greenhouse iframe 里也跑；浮层只挂在有申请表的那个 frame 里。
 // 多步表单（Workday，各步网址不变）：adapter.onStepChange 说换了一步就重新挂浮层；这个岗位在这一页上点过 Fill 的，
@@ -96,7 +97,13 @@ export default defineContentScript({
       onSubmitting: (url) => reportSubmitClick(url, adapter.getJobMeta(document)),
       onSubmitted: (url) => reportSubmitted(url),
     });
-    ctx.addEventListener(window, 'wxt:locationchange', (event) => void mountWhenFormAppears(event.newUrl.href));
+    const lookForApplied =
+      adapter.appliedOn && watchApplied(ctx, document, adapter.appliedOn, (url, date) => reportSubmitted(url, date));
+    lookForApplied?.(false);
+    ctx.addEventListener(window, 'wxt:locationchange', (event) => {
+      lookForApplied?.(true);
+      void mountWhenFormAppears(event.newUrl.href);
+    });
     if (adapter.onStepChange) {
       const stop = adapter.onStepChange(document, () => {
         const sameJob = filledJob !== undefined && filledJob === jobKey(location.href);

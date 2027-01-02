@@ -5,7 +5,7 @@ import { ashby } from '@/lib/adapters/ashby';
 import { workday } from '@/lib/adapters/workday';
 import type { AtsAdapter } from '@/lib/adapters/types';
 import { QUIET_MAX_MS, QUIET_MS, waitForQuiet } from '@/lib/fill/quiet';
-import { isSubmitButton, saysSubmitted, watchSubmission, WATCH_MS } from '@/lib/fill/submitWatch';
+import { APPLIED_WATCH_MS, isSubmitButton, saysSubmitted, watchApplied, watchSubmission, WATCH_MS } from '@/lib/fill/submitWatch';
 import type { OverlayEnv } from '@/lib/overlay/dom';
 
 let page = new AbortController();
@@ -120,6 +120,57 @@ describe('watchSubmission', () => {
     document.body.insertAdjacentHTML('beforeend', '\n<div role="dialog">You have submitted your application</div>');
     vi.advanceTimersByTime(2000);
     expect(submitted).toHaveBeenCalledOnce();
+  });
+});
+
+const NOTICE = '<h2>AI Engineer</h2>\n<div>You applied for this job on January 1, 2027.</div>\n<button>View Application</button>';
+
+describe('Workday goes back to the job page, which only says when I applied', () => {
+  it('counts right after my Submit', () => {
+    document.body.innerHTML = '<div data-automation-id="applyFlowPage"><button id="go">Submit</button></div>';
+    const submitted = watch(workday);
+    click('#go');
+    document.body.innerHTML = NOTICE;
+    vi.advanceTimersByTime(2000);
+    expect(submitted).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['You applied for this job on January 1, 2027.', '2027-01-01'],
+    ['You applied for this job on 1 January 2027', '2027-01-01'],
+    ['You applied for this job on 01/02/2027.', undefined], // 分不清哪天
+    ['Apply for this job by January 1, 2027', undefined],
+  ])('%s → %s', (text, date) => {
+    document.body.textContent = text;
+    expect(workday.appliedOn?.(document)).toBe(date);
+  });
+
+  function look() {
+    const applied = vi.fn();
+    return { applied, open: watchApplied(env(), document, (doc) => workday.appliedOn?.(doc), applied) };
+  }
+
+  it('a job page opened later is reported once, when the page has drawn it', () => {
+    const { applied, open } = look();
+    open(false);
+    vi.advanceTimersByTime(3000);
+    expect(applied).not.toHaveBeenCalled();
+    document.body.innerHTML = NOTICE;
+    vi.advanceTimersByTime(APPLIED_WATCH_MS);
+    expect(applied).toHaveBeenCalledExactlyOnceWith(location.href, '2027-01-01');
+  });
+
+  it('going to another job: the notice still there from the last job does not count, a new one does', () => {
+    document.body.innerHTML = NOTICE;
+    const { applied, open } = look();
+    open(true);
+    vi.advanceTimersByTime(3000);
+    expect(applied).not.toHaveBeenCalled();
+    document.body.innerHTML = '<h2>Loading</h2>';
+    vi.advanceTimersByTime(1000);
+    document.body.innerHTML = NOTICE;
+    vi.advanceTimersByTime(1000);
+    expect(applied).toHaveBeenCalledOnce();
   });
 });
 

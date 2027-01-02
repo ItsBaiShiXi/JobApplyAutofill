@@ -102,9 +102,10 @@ export const MessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('submitClicked'), url: z.url(), company: z.string().max(300), title: z.string().max(300) }),
   /**
    * 网址不变的网站（Ashby、Workday、Generic）：我点了 Submit，页面上出现了提交成功的提示（lib/fill/submitWatch.ts）。
-   * url 是岗位页面；同样只标经 Fill 填过、或者刚才点过 Submit 的
+   * url 是岗位页面；同样只标经 Fill 填过、或者刚才点过 Submit 的。
+   * date：岗位页上写着的投递日期（Workday，提交时没认出来、后来打开岗位页才看到的）
    */
-  z.object({ type: z.literal('submittedHere'), url: z.url() }),
+  z.object({ type: z.literal('submittedHere'), url: z.url(), date: z.iso.date().optional() }),
   /** 浮层：这家公司最近投了几个、这个岗位是不是已经交过（投递记录在扩展的 IndexedDB 里） */
   z.object({ type: z.literal('companyHistory'), url: z.url(), company: z.string().max(300) }),
   /** Review 里我确认过、写进页面的答案存进答案库（profile.answers）；url 是岗位页面，按它核对发送方 */
